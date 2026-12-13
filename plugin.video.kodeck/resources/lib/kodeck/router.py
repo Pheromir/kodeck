@@ -29,7 +29,7 @@ def plugin_url(route, **params):
 
 def ask_address():
     """The server's address, asked for the first time; None when the viewer gives none."""
-    address = api.normalize_base(xbmcgui.Dialog().input(kodi.t(30101), "http://"))
+    address = api.normalize_base(xbmcgui.Dialog().input(kodi.t(30101), "https://"))
     if not urlsplit(address).netloc:
         return None
     kodi.set_setting("server_url", address)

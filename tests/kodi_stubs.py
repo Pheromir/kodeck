@@ -1,0 +1,222 @@
+"""Just enough of Kodi's Python modules to run the add-on outside Kodi, keeping what it did."""
+
+import os
+import re
+import sys
+import tempfile
+import threading
+import time
+import types
+
+PLUGIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugin.video.kodideck")
+
+
+def _strings():
+    path = os.path.join(PLUGIN, "resources", "language", "resource.language.en_gb", "strings.po")
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    return {int(i): s.replace('\\"', '"') for i, s in re.findall(r'msgctxt "#(\d+)"\nmsgid "((?:[^"\\]|\\.)*)"', text)}
+
+
+class State:
+    """What Kodi holds and what the add-on asked of it, reset per test."""
+
+    def __init__(self):
+        self.settings = {"server_url": "", "token": "", "verify_tls": "true", "page_size": "50", "report_progress": "true"}
+        self.strings = _strings()
+        self.directory = []
+        self.ended = []
+        self.resolved = []
+        self.content = None
+        self.builtins = []
+        self.notifications = []
+        self.oks = []
+        self.inputs = []
+        self.conditions = {}
+        self.window = {}
+        self.log = []
+        self.temp = tempfile.mkdtemp(prefix="kodideck-test-")
+        self.dialog = None
+
+
+state = State()
+
+
+def reset():
+    global state
+    state = State()
+    return state
+
+
+def _module(name, **members):
+    module = types.ModuleType(name)
+    module.__dict__.update(members)
+    sys.modules[name] = module
+    return module
+
+
+class Addon:
+    def __init__(self, addon_id=None):
+        pass
+
+    def getSetting(self, key):
+        return state.settings.get(key, "")
+
+    def getSettingBool(self, key):
+        return state.settings.get(key) == "true"
+
+    def getSettingInt(self, key):
+        return int(state.settings.get(key) or 0)
+
+    def setSetting(self, key, value):
+        state.settings[key] = value
+
+    def getLocalizedString(self, string_id):
+        return state.strings.get(string_id, "")
+
+    def getAddonInfo(self, key):
+        return {"path": PLUGIN, "version": "0.1.0", "id": "plugin.video.kodideck"}[key]
+
+
+class InfoTag:
+    def __init__(self):
+        self.values = {}
+
+    def __getattr__(self, name):
+        if not name.startswith("set"):
+            raise AttributeError(name)
+        return lambda *args: self.values.__setitem__(name[3:].lower(), args[0] if len(args) == 1 else args)
+
+
+class ListItem:
+    def __init__(self, label="", label2="", path="", offscreen=False):
+        self.label, self.path = label, path
+        self.art, self.properties, self.subtitles, self.mime = {}, {}, [], None
+        self.tag = InfoTag()
+
+    def getVideoInfoTag(self):
+        return self.tag
+
+    def setArt(self, art):
+        self.art.update(art)
+
+    def setProperty(self, key, value):
+        self.properties[key] = value
+
+    def setMimeType(self, mime):
+        self.mime = mime
+
+    def setContentLookup(self, enabled):
+        pass
+
+    def setSubtitles(self, paths):
+        self.subtitles = paths
+
+
+class Dialog:
+    def input(self, heading, defaultt="", type=0):
+        return state.inputs.pop(0) if state.inputs else ""
+
+    def ok(self, heading, message):
+        state.oks.append(message)
+        return True
+
+    def notification(self, heading, message, icon="", time=0, sound=True):
+        state.notifications.append(message)
+
+
+class Window:
+    def __init__(self, window_id):
+        pass
+
+    def getProperty(self, key):
+        return state.window.get(key, "")
+
+    def setProperty(self, key, value):
+        state.window[key] = value
+
+    def clearProperty(self, key):
+        state.window.pop(key, None)
+
+
+class Control:
+    def __init__(self):
+        self.label, self.image, self.visible = "", None, True
+
+    def setLabel(self, label):
+        self.label = label
+
+    def setImage(self, image, use_cache=True):
+        self.image = image
+
+    def setVisible(self, visible):
+        self.visible = visible
+
+
+class WindowXMLDialog:
+    """Runs `onInit` and waits until the dialog closes itself, or until `state.dialog_timeout`."""
+
+    def __init__(self, *args, **kwargs):
+        self.controls = {}
+        self.closed = threading.Event()
+        state.dialog = self
+
+    def getControl(self, control_id):
+        return self.controls.setdefault(control_id, Control())
+
+    def setFocusId(self, control_id):
+        self.focus = control_id
+
+    def close(self):
+        self.closed.set()
+
+    def doModal(self):
+        self.onInit()
+        self.closed.wait(getattr(state, "dialog_timeout", 10))
+
+
+class Monitor:
+    def abortRequested(self):
+        return False
+
+    def waitForAbort(self, timeout=0):
+        time.sleep(min(timeout, 0.05))
+        return getattr(state, "abort", False)
+
+
+class Player:
+    def __init__(self):
+        self.playing_file, self.time, self.playing = "", 0.0, True
+
+    def getPlayingFile(self):
+        return self.playing_file
+
+    def getTime(self):
+        return self.time
+
+    def isPlayingVideo(self):
+        return self.playing
+
+
+def install():
+    _module("xbmcaddon", Addon=Addon)
+    _module(
+        "xbmc", LOGDEBUG=0, LOGINFO=1, LOGWARNING=2, LOGERROR=3, Monitor=Monitor, Player=Player,
+        log=lambda message, level=1: state.log.append((level, message)),
+        getInfoLabel=lambda label: "LibreELEC" if label == "System.FriendlyName" else "",
+        getCondVisibility=lambda condition: state.conditions.get(condition, False),
+        executebuiltin=lambda command, wait=False: state.builtins.append(command),
+    )
+    _module(
+        "xbmcgui", ListItem=ListItem, Dialog=Dialog, Window=Window, WindowXMLDialog=WindowXMLDialog,
+        NOTIFICATION_INFO="info", NOTIFICATION_ERROR="error", ACTION_PREVIOUS_MENU=10, ACTION_NAV_BACK=92,
+    )
+    _module(
+        "xbmcplugin", SORT_METHOD_UNSORTED=0, SORT_METHOD_LABEL_IGNORE_THE=2,
+        addDirectoryItem=lambda handle, url, item, isFolder=False: state.directory.append((url, item, isFolder)),
+        endOfDirectory=lambda handle, succeeded=True, updateListing=False, cacheToDisc=True: state.ended.append(succeeded),
+        setResolvedUrl=lambda handle, succeeded, item: state.resolved.append((succeeded, item)),
+        setContent=lambda handle, content: setattr(state, "content", content),
+        addSortMethod=lambda handle, method: None,
+    )
+    _module("xbmcvfs", translatePath=lambda path: os.path.join(state.temp, path.replace("special://temp/", "")))

@@ -1,0 +1,197 @@
+# Kodi Media Center language file
+# Addon Name: Kodideck
+# Addon id: plugin.video.kodideck
+# Addon Provider: Pheromir
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: en_GB\n"
+
+msgctxt "#30010"
+msgid "Recording now"
+msgstr ""
+
+msgctxt "#30011"
+msgid "Continue watching"
+msgstr ""
+
+msgctxt "#30012"
+msgid "Library"
+msgstr ""
+
+msgctxt "#30013"
+msgid "Starred"
+msgstr ""
+
+msgctxt "#30014"
+msgid "Channels"
+msgstr ""
+
+msgctxt "#30015"
+msgid "Search"
+msgstr ""
+
+msgctxt "#30016"
+msgid "Next page"
+msgstr ""
+
+msgctxt "#30017"
+msgid "Search recordings"
+msgstr ""
+
+msgctxt "#30018"
+msgid "Search: %s"
+msgstr ""
+
+msgctxt "#30100"
+msgid "Server"
+msgstr ""
+
+msgctxt "#30101"
+msgid "Tapedeck address"
+msgstr ""
+
+msgctxt "#30102"
+msgid "The address you open Tapedeck at, such as http://nas:8080."
+msgstr ""
+
+msgctxt "#30103"
+msgid "Check the TLS certificate"
+msgstr ""
+
+msgctxt "#30104"
+msgid "Turn this off only for a server with a self-signed certificate."
+msgstr ""
+
+msgctxt "#30105"
+msgid "Link this device"
+msgstr ""
+
+msgctxt "#30106"
+msgid "Shows a code to confirm on Tapedeck's /link page."
+msgstr ""
+
+msgctxt "#30107"
+msgid "Unlink this device"
+msgstr ""
+
+msgctxt "#30108"
+msgid "Forgets the token on this device. Remove the device in Tapedeck under Login and access as well."
+msgstr ""
+
+msgctxt "#30109"
+msgid "Recordings per page"
+msgstr ""
+
+msgctxt "#30110"
+msgid "Playback"
+msgstr ""
+
+msgctxt "#30111"
+msgid "Save where I stop watching"
+msgstr ""
+
+msgctxt "#30112"
+msgid "Tapedeck shows it under Continue watching, also in the browser."
+msgstr ""
+
+msgctxt "#30200"
+msgid "Link Kodi with Tapedeck"
+msgstr ""
+
+msgctxt "#30201"
+msgid "On your phone or computer, open"
+msgstr ""
+
+msgctxt "#30202"
+msgid "and enter this code:"
+msgstr ""
+
+msgctxt "#30203"
+msgid "Or scan the QR code."
+msgstr ""
+
+msgctxt "#30204"
+msgid "Waiting for confirmation, the code is valid for %s"
+msgstr ""
+
+msgctxt "#30205"
+msgid "Linked."
+msgstr ""
+
+msgctxt "#30206"
+msgid "The code was turned away."
+msgstr ""
+
+msgctxt "#30207"
+msgid "The code expired."
+msgstr ""
+
+msgctxt "#30208"
+msgid "New code"
+msgstr ""
+
+msgctxt "#30209"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "#30210"
+msgid "Tapedeck has no admin password, so Kodi needs no linking."
+msgstr ""
+
+msgctxt "#30211"
+msgid "Getting a code…"
+msgstr ""
+
+msgctxt "#30212"
+msgid "Unlinked."
+msgstr ""
+
+msgctxt "#30300"
+msgid "Tapedeck can't be reached: %s"
+msgstr ""
+
+msgctxt "#30301"
+msgid "Tapedeck refused the request. Open it at a local address, or add this address to ALLOWED_HOSTS."
+msgstr ""
+
+msgctxt "#30302"
+msgid "This device was signed out in Tapedeck. Link it again."
+msgstr ""
+
+msgctxt "#30303"
+msgid "Tapedeck answered with an error: %s"
+msgstr ""
+
+msgctxt "#30304"
+msgid "Viewers may not do this."
+msgstr ""
+
+msgctxt "#30400"
+msgid "LIVE"
+msgstr ""
+
+msgctxt "#30401"
+msgid "Channel: %s"
+msgstr ""
+
+msgctxt "#30402"
+msgid "Started: %s"
+msgstr ""
+
+msgctxt "#30403"
+msgid "Resolution: %s"
+msgstr ""
+
+msgctxt "#30404"
+msgid "Missing: %s"
+msgstr ""
+
+msgctxt "#30405"
+msgid "Game: %s"
+msgstr ""
+
+msgctxt "#30406"
+msgid "%d recordings"
+msgstr ""

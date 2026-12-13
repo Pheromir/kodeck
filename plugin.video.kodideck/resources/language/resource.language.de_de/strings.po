@@ -1,0 +1,197 @@
+# Kodi Media Center language file
+# Addon Name: Kodideck
+# Addon id: plugin.video.kodideck
+# Addon Provider: Pheromir
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: de_DE\n"
+
+msgctxt "#30010"
+msgid "Recording now"
+msgstr "Läuft gerade"
+
+msgctxt "#30011"
+msgid "Continue watching"
+msgstr "Weiterschauen"
+
+msgctxt "#30012"
+msgid "Library"
+msgstr "Bibliothek"
+
+msgctxt "#30013"
+msgid "Starred"
+msgstr "Mit Stern"
+
+msgctxt "#30014"
+msgid "Channels"
+msgstr "Kanäle"
+
+msgctxt "#30015"
+msgid "Search"
+msgstr "Suche"
+
+msgctxt "#30016"
+msgid "Next page"
+msgstr "Nächste Seite"
+
+msgctxt "#30017"
+msgid "Search recordings"
+msgstr "Aufnahmen suchen"
+
+msgctxt "#30018"
+msgid "Search: %s"
+msgstr "Suche: %s"
+
+msgctxt "#30100"
+msgid "Server"
+msgstr "Server"
+
+msgctxt "#30101"
+msgid "Tapedeck address"
+msgstr "Tapedeck-Adresse"
+
+msgctxt "#30102"
+msgid "The address you open Tapedeck at, such as http://nas:8080."
+msgstr "Die Adresse, unter der du Tapedeck öffnest, etwa http://nas:8080."
+
+msgctxt "#30103"
+msgid "Check the TLS certificate"
+msgstr "TLS-Zertifikat prüfen"
+
+msgctxt "#30104"
+msgid "Turn this off only for a server with a self-signed certificate."
+msgstr "Nur für einen Server mit selbst signiertem Zertifikat ausschalten."
+
+msgctxt "#30105"
+msgid "Link this device"
+msgstr "Dieses Gerät verknüpfen"
+
+msgctxt "#30106"
+msgid "Shows a code to confirm on Tapedeck's /link page."
+msgstr "Zeigt einen Code, den du auf Tapedecks Seite /link bestätigst."
+
+msgctxt "#30107"
+msgid "Unlink this device"
+msgstr "Verknüpfung lösen"
+
+msgctxt "#30108"
+msgid "Forgets the token on this device. Remove the device in Tapedeck under Login and access as well."
+msgstr "Vergisst den Token auf diesem Gerät. Entferne das Gerät auch in Tapedeck unter Login und Zugriff."
+
+msgctxt "#30109"
+msgid "Recordings per page"
+msgstr "Aufnahmen pro Seite"
+
+msgctxt "#30110"
+msgid "Playback"
+msgstr "Wiedergabe"
+
+msgctxt "#30111"
+msgid "Save where I stop watching"
+msgstr "Wiedergabeposition in Tapedeck speichern"
+
+msgctxt "#30112"
+msgid "Tapedeck shows it under Continue watching, also in the browser."
+msgstr "Tapedeck zeigt sie unter Weiterschauen, auch im Browser."
+
+msgctxt "#30200"
+msgid "Link Kodi with Tapedeck"
+msgstr "Kodi mit Tapedeck verknüpfen"
+
+msgctxt "#30201"
+msgid "On your phone or computer, open"
+msgstr "Öffne auf dem Handy oder Computer"
+
+msgctxt "#30202"
+msgid "and enter this code:"
+msgstr "und gib diesen Code ein:"
+
+msgctxt "#30203"
+msgid "Or scan the QR code."
+msgstr "Oder scanne den QR-Code."
+
+msgctxt "#30204"
+msgid "Waiting for confirmation, the code is valid for %s"
+msgstr "Warte auf Bestätigung, der Code gilt noch %s"
+
+msgctxt "#30205"
+msgid "Linked."
+msgstr "Verknüpft."
+
+msgctxt "#30206"
+msgid "The code was turned away."
+msgstr "Der Code wurde abgelehnt."
+
+msgctxt "#30207"
+msgid "The code expired."
+msgstr "Der Code ist abgelaufen."
+
+msgctxt "#30208"
+msgid "New code"
+msgstr "Neuer Code"
+
+msgctxt "#30209"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgctxt "#30210"
+msgid "Tapedeck has no admin password, so Kodi needs no linking."
+msgstr "Tapedeck hat kein Admin-Passwort, Kodi muss daher nicht verknüpft werden."
+
+msgctxt "#30211"
+msgid "Getting a code…"
+msgstr "Hole einen Code …"
+
+msgctxt "#30212"
+msgid "Unlinked."
+msgstr "Verknüpfung gelöst."
+
+msgctxt "#30300"
+msgid "Tapedeck can't be reached: %s"
+msgstr "Tapedeck ist nicht erreichbar: %s"
+
+msgctxt "#30301"
+msgid "Tapedeck refused the request. Open it at a local address, or add this address to ALLOWED_HOSTS."
+msgstr "Tapedeck hat die Anfrage abgelehnt. Nutze eine lokale Adresse oder trage diese Adresse in ALLOWED_HOSTS ein."
+
+msgctxt "#30302"
+msgid "This device was signed out in Tapedeck. Link it again."
+msgstr "Dieses Gerät wurde in Tapedeck abgemeldet. Verknüpfe es neu."
+
+msgctxt "#30303"
+msgid "Tapedeck answered with an error: %s"
+msgstr "Tapedeck hat mit einem Fehler geantwortet: %s"
+
+msgctxt "#30304"
+msgid "Viewers may not do this."
+msgstr "Zuschauer dürfen das nicht."
+
+msgctxt "#30400"
+msgid "LIVE"
+msgstr "LIVE"
+
+msgctxt "#30401"
+msgid "Channel: %s"
+msgstr "Kanal: %s"
+
+msgctxt "#30402"
+msgid "Started: %s"
+msgstr "Beginn: %s"
+
+msgctxt "#30403"
+msgid "Resolution: %s"
+msgstr "Auflösung: %s"
+
+msgctxt "#30404"
+msgid "Missing: %s"
+msgstr "Fehlt: %s"
+
+msgctxt "#30405"
+msgid "Game: %s"
+msgstr "Spiel: %s"
+
+msgctxt "#30406"
+msgid "%d recordings"
+msgstr "%d Aufnahmen"

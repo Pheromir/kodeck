@@ -1,0 +1,117 @@
+"""What a list entry shows, from Tapedeck's answers, without anything of Kodi."""
+
+import time
+
+from .api import with_kodi_headers
+
+LIVE_THUMB_SECS = 60  # Tapedeck renews a running recording's thumbnail every 30 s; Kodi caches by address
+
+
+def channel_name(entry):
+    return entry.get("display_name") or entry.get("login") or ""
+
+
+def date_text(ts):
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts))
+
+
+def length_text(seconds):
+    hours, rest = divmod(max(0, int(seconds)), 3600)
+    return "%d:%02d:%02d" % (hours, rest // 60, rest % 60) if hours else "%d:%02d" % divmod(rest, 60)
+
+
+def is_live(entry):
+    return entry.get("status") == "recording"
+
+
+def from_recording(recording):
+    """A running recording of `/recordings` in the shape of a `/history` entry."""
+    entry = dict(recording, id=recording["history_id"], status="recording")
+    entry.setdefault("ended_at", None)
+    return entry
+
+
+def video_seconds(entry, now):
+    end = entry.get("ended_at") or now
+    return max(0, int(end - entry["started_at"] - (entry.get("missing") or 0)))
+
+
+def label(entry):
+    title = (entry.get("title") or "").strip() or date_text(entry["started_at"])
+    return "%s – %s" % (channel_name(entry), title)
+
+
+def plot(entry, t):
+    lines = [(entry.get("title") or "").strip()]
+    lines.append(t(30401) % channel_name(entry))
+    lines.append(t(30402) % date_text(entry["started_at"]))
+    if entry.get("game_name"):
+        lines.append(t(30405) % entry["game_name"])
+    if entry.get("resolution"):
+        lines.append(t(30403) % entry["resolution"])
+    if (entry.get("missing") or 0) >= 60:
+        lines.append(t(30404) % length_text(entry["missing"]))
+    return "\n".join(line for line in lines if line)
+
+
+def resume(entry, now):
+    """`(position, total)` where the viewer stopped, unless they watched it to the end or it is still recording."""
+    position = entry.get("position")
+    if not position or entry.get("watched_at") or is_live(entry):
+        return None
+    total = video_seconds(entry, now)
+    return (float(position), float(max(total, position)))
+
+
+def describe(entry, t, now):
+    started = time.localtime(entry["started_at"])
+    return {
+        "id": entry["id"],
+        "label": label(entry),
+        "title": (entry.get("title") or "").strip() or label(entry),
+        "channel": channel_name(entry),
+        "plot": plot(entry, t),
+        "duration": video_seconds(entry, now),
+        "date_added": time.strftime("%Y-%m-%d %H:%M:%S", started),
+        "premiered": time.strftime("%Y-%m-%d", started),
+        "live": is_live(entry),
+        "watched": bool(entry.get("watched_at")),
+        "resume": resume(entry, now),
+        "transcript": bool(entry.get("transcript")),
+    }
+
+
+def thumbnail_path(entry, now):
+    """The thumbnail's path below `/api`, and a version that changes when the picture does."""
+    version = now // LIVE_THUMB_SECS if is_live(entry) else (entry.get("ended_at") or entry["started_at"])
+    return "/history/%d/thumbnail" % entry["id"], version
+
+
+def picture(client, url):
+    """A channel's picture: Tapedeck's own (`/api/…`, which needs the token) or the platform's."""
+    if not url:
+        return None
+    if url.startswith("/"):
+        return with_kodi_headers(client.base + url, client.headers(), client.verify, client.user_agent)
+    return url
+
+
+def channels(scheduled, unscheduled):
+    """Each channel once: `/channels` has one row per schedule, `/unscheduled` the channels with only recordings."""
+    found = {}
+    for row in list(scheduled) + list(unscheduled):
+        login = row["login"]
+        if login in found:
+            continue
+        found[login] = {
+            "login": login,
+            "name": channel_name(row),
+            "picture": row.get("profile_image_url"),
+            "recordings": row.get("recordings") or 0,
+        }
+    return sorted(found.values(), key=lambda c: c["name"].casefold())
+
+
+def next_before(entries, limit):
+    """The `before` of the next page, when this page was full."""
+    return entries[-1]["id"] if entries and len(entries) >= limit else None

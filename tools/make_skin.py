@@ -388,8 +388,11 @@ def osd_window(theater):
               "<aligny>center</aligny>"),
         label(frame.x, 136, frame.width - 360, 60, "$INFO[%s]" % prop("kodeck.title"), "font30_title", TEXT),
         label(frame.x, 200, frame.width - 360, 40, "$INFO[%s]" % prop("kodeck.chapter"), "font13", ACCENT),
-        label(frame.x, 244, frame.width - 200, 36, "$INFO[%s]$INFO[%s, · ]" % (prop("kodeck.meta"), prop("kodeck.stats")),
-              "font12", MUTED),
+        # the date and what is known of that moment: under the chapter, or in its place where there is none (a
+        # recording without chapters, such as a Chaturbate room's), rather than below a gap
+        *[label(frame.x, top, frame.width - 200, 36, "$INFO[%s]$INFO[%s, · ]" % (prop("kodeck.meta"), prop("kodeck.stats")),
+                "font12", MUTED, visible(shown_when % prop("kodeck.chapter")))
+          for top, shown_when in ((244, "!String.IsEmpty(%s)"), (204, "String.IsEmpty(%s)"))],
         # theater mode has the clock over its chat
         "" if theater else label(right - 400, 50, 400, 56, "$INFO[System.Time]", "font30_title", TEXT,
                                  "<align>right</align>"),

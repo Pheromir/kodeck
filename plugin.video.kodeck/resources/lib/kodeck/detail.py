@@ -4,9 +4,14 @@ import time
 
 import xbmcgui
 
-from . import items, kodi
+from . import items, kodi, timeline
 
 RESUME, FROM_START, CHAPTERS, PROGRESS = 60, 61, 70, 80
+TITLE, PLOT, LONG_TITLE = 81, 82, 83
+TITLE_WIDTH = 1080
+# the room the page has for them, and the font each is drawn in
+BOXES = ((TITLE, 150, "font45_title"), (LONG_TITLE, 150, "font30_title"), (PLOT, 124, "font12"))
+FILLED = 0.9  # how much of a line words fill, when guessing how many lines a title takes
 PLAY_ACTIONS = (79, 229)  # the remote's Play and Play/Pause
 CLOSE_ACTIONS = (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK)
 
@@ -18,12 +23,19 @@ class Detail(xbmcgui.WindowXMLDialog):
 
     def onInit(self):
         entry, now = self.entry, int(time.time())
+        lines = {}
+        for control_id, room, font in BOXES:
+            # as high as whole lines: Kodi cuts a text box's last line where the box ends
+            line = kodi.TEXT.line_height(font)
+            lines[control_id] = int(max(1, room // line)) if line else None
+            if line:
+                self.getControl(control_id).setHeight(int(lines[control_id] * line))
         shown = items.describe(entry, kodi.t, now)
         path, version = items.thumbnail_path(entry, now)
         self.setProperty("kodeck.picture", self.client.kodi_url(path, v=version))
         self.setProperty("kodeck.avatar", items.picture(self.client, entry.get("profile_image_url")) or "")
         self.setProperty("kodeck.channel", shown["channel"])
-        self.setProperty("kodeck.title", shown["title"])
+        self.setProperty("kodeck.title", self.fitted(shown["title"], lines[TITLE] or 2, lines[LONG_TITLE] or 3))
         self.setProperty("kodeck.meta", items.meta_line(entry, now))
         self.setProperty("kodeck.plot", items.plain_lines((entry.get("summary") or {}).get("summary")).strip())
         self.setProperty("kodeck.live", "true" if shown["live"] else "")
@@ -43,6 +55,20 @@ class Detail(xbmcgui.WindowXMLDialog):
             item.setProperty("start", str(chapter["start"]))
             chapters.addItem(item)
         self.setFocusId(RESUME)
+
+    def fitted(self, title, big_lines, small_lines):
+        """The title as the page shows it: in the big font when it fits its lines there; else in a smaller one (a
+        room's long subject, say), and what doesn't fit that either ends with an ellipsis after its last whole line.
+        How wide a text runs is a guess, a little on the wide side."""
+        big = TITLE_WIDTH * FILLED / kodi.TEXT.size("font45_title", 45)  # a line's width in ems
+        if len(timeline.wrap(title, big, big)) <= big_lines:
+            return title
+        self.setProperty("kodeck.longtitle", "1")
+        small = TITLE_WIDTH * FILLED / kodi.TEXT.size("font30_title", 30)
+        wrapped = timeline.wrap(title, small, small)
+        if len(wrapped) <= small_lines:
+            return title
+        return " ".join(wrapped[:small_lines]).rstrip(" .,;:–-") + "…"
 
     def choose(self, start):
         self.start = start

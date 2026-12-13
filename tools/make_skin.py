@@ -252,11 +252,15 @@ def detail_window():
 %(channel)s
 %(live)s
 %(live_label)s
-<control type="textbox"><left>120</left><top>240</top><width>1080</width><height>140</height><font>font45_title</font>
-<textcolor>%(text)s</textcolor><label>$INFO[Window.Property(kodeck.title)]</label></control>
+<control type="textbox" id="81"><left>120</left><top>240</top><width>1080</width><height>122</height><font>font45_title</font>
+<textcolor>%(text)s</textcolor><label>$INFO[Window.Property(kodeck.title)]</label>
+<visible>String.IsEmpty(Window.Property(kodeck.longtitle))</visible></control>
+<control type="textbox" id="83"><left>120</left><top>240</top><width>1080</width><height>122</height><font>font30_title</font>
+<textcolor>%(text)s</textcolor><label>$INFO[Window.Property(kodeck.title)]</label>
+<visible>!String.IsEmpty(Window.Property(kodeck.longtitle))</visible></control>
 %(meta)s
-<control type="textbox"><left>120</left><top>450</top><width>1000</width><height>110</height><font>font12</font>
-<textcolor>%(muted)s</textcolor><label>$INFO[Window.Property(kodeck.plot)]</label></control>
+<control type="textbox" id="82"><left>120</left><top>450</top><width>1000</width><height>102</height><font>font12</font>
+<textcolor>%(muted)s</textcolor><label>$INFO[Window.Property(kodeck.plot)]</label>%(scroll)s</control>
 <control type="progress" id="80"><left>120</left><top>586</top><width>480</width><height>6</height>
 <texturebg colordiffuse="44FFFFFF">kodeck-white.png</texturebg><midtexture colordiffuse="%(accent)s">kodeck-white.png</midtexture>
 <visible>!String.IsEmpty(Window.Property(kodeck.percent))</visible></control>
@@ -284,7 +288,9 @@ def detail_window():
 </controls>
 </window>
 """ % {
-        "background": image(0, 0, 1920, 1080, "kodeck-white.png", BACKGROUND),
+        # twice: Kodi draws a dialog's picture a little see-through (about 6 %), and what is behind the page (the
+        # window's tiles, bright ones most) showed faintly through one
+        "background": image(0, 0, 1920, 1080, "kodeck-white.png", BACKGROUND) * 2,
         "fade": image(560, 0, 1360, 765, "kodeck-fade.png"),
         "channel": label(204, 150, 900, 64, "$INFO[Window.Property(kodeck.channel)]", "font13", TEXT,
                          "<aligny>center</aligny>"),
@@ -299,6 +305,9 @@ def detail_window():
                                 visible("Integer.IsGreater(Container(70).NumItems,0)")),
         "chapter": chapter,
         "text": TEXT, "muted": MUTED, "accent": ACCENT,
+        # the boxes get their heights from the skin's font (detail.py): whole lines. A long title goes in a smaller
+        # font and is cut to its lines there; a long summary scrolls by
+        "scroll": '<autoscroll delay="5000" time="2500" repeat="6000">true</autoscroll>',
     }
 
 

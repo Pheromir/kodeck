@@ -36,6 +36,7 @@ class State:
         self.selects = []
         self.rpc = []
         self.questions = []
+        self.paths = {}  # Kodi's special:// folders, for those a test sets up
         self.answers = []
         self.window_id = 13000
         self.choices = []
@@ -179,6 +180,9 @@ class Control:
     def setPercent(self, percent):
         self.percent = percent
 
+    def setHeight(self, height):
+        self.height = height
+
     def setPosition(self, x, y):
         self.position = (x, y)
 
@@ -296,6 +300,13 @@ class Player:
         state.player["subtitles"] = visible
 
 
+def _translate(path):
+    for prefix, folder in state.paths.items():
+        if path.startswith(prefix):
+            return os.path.join(folder, path[len(prefix):])
+    return os.path.join(state.temp, path.replace("special://temp/", ""))
+
+
 def install():
     _module("xbmcaddon", Addon=Addon)
     _module(
@@ -320,4 +331,4 @@ def install():
         setContent=lambda handle, content: setattr(state, "content", content),
         addSortMethod=lambda handle, method: None,
     )
-    _module("xbmcvfs", translatePath=lambda path: os.path.join(state.temp, path.replace("special://temp/", "")))
+    _module("xbmcvfs", translatePath=_translate)

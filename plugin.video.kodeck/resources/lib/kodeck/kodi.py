@@ -1,11 +1,14 @@
 """The few calls into Kodi the add-on makes, in one place."""
 
+import json
+import os
+
 import xbmc
 import xbmcaddon
 import xbmcgui
 import xbmcvfs
 
-from . import api
+from . import api, fonts, items
 
 ID = "plugin.video.kodeck"
 ADDON = xbmcaddon.Addon(ID)
@@ -69,6 +72,65 @@ def device_name():
 
 def home():
     return xbmcgui.Window(10000)
+
+
+class SkinText:
+    """The fonts of the active skin that Kodeck's windows name: Kodi draws a character a font lacks as an empty box,
+    and cuts a text box's last line where the box ends. Reading the fonts tells which characters to leave out and how
+    high whole lines are (see fonts.py)."""
+
+    NAMES = ("font10", "font12", "font13", "font_flag", "font25_title", "font30_title", "font45_title")
+
+    def __init__(self):
+        self.named = {}  # font name: (fonts.Font, size, line spacing)
+        self.files = []  # the distinct fonts among them
+        try:
+            self.load()
+        except Exception as e:  # an unusual skin or font: Kodeck then guesses (see items.plain)
+            log("The skin's fonts can't be read: %s" % e, xbmc.LOGWARNING)
+            self.named, self.files = {}, []
+
+    def load(self):
+        skin = xbmcvfs.translatePath("special://skin/")
+        font_xml = next(path for path in (os.path.join(skin, folder, "Font.xml") for folder in sorted(os.listdir(skin)))
+                        if os.path.isfile(path))
+        chosen = json.loads(xbmc.executeJSONRPC(json.dumps({
+            "jsonrpc": "2.0", "id": 1, "method": "Settings.GetSettingValue", "params": {"setting": "lookandfeel.font"},
+        }))).get("result")
+        wanted = chosen.get("value") if isinstance(chosen, dict) else None
+        with open(font_xml, encoding="utf-8") as f:
+            table = fonts.fontset(f.read(), wanted)
+        loaded = {}
+        for name in self.NAMES:
+            # a name the skin doesn't have is drawn in its font13, as Kodi does
+            filename, size, spacing = table.get(name) or table["font13"]
+            if filename not in loaded:
+                path = os.path.join(skin, "fonts", filename)
+                if not os.path.isfile(path):
+                    path = xbmcvfs.translatePath("special://xbmc/media/Fonts/" + filename)
+                with open(path, "rb") as f:
+                    loaded[filename] = fonts.Font(f.read())
+            self.named[name] = (loaded[filename], size, spacing)
+        self.files = list(loaded.values())
+
+    def showable(self, codepoint):
+        return all(font.has(codepoint) for font in self.files)
+
+    def size(self, name, default):
+        """A font's size in the window's coordinates, `default` when the skin's fonts couldn't be read."""
+        return self.named[name][1] if name in self.named else default
+
+    def line_height(self, name):
+        """A line's height in a font, in the window's coordinates; None when the skin's fonts couldn't be read."""
+        if name not in self.named:
+            return None
+        font, size, spacing = self.named[name]
+        return font.line * size * spacing
+
+
+TEXT = SkinText()
+if TEXT.files:
+    items.showable = TEXT.showable
 
 
 def explain(error):

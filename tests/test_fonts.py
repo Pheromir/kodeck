@@ -1,0 +1,172 @@
+import os
+import struct
+import tempfile
+import unittest
+
+from . import kodi_stubs
+
+kodi_stubs.install()
+
+from kodeck import detail, fonts, items, kodi  # noqa: E402
+
+
+def table4(ranges, listed=None):
+    """A cmap subtable of format 4 for `ranges` of `(first, last)`; `listed` is one more segment, `(first, glyphs)`,
+    whose glyphs are given one by one (0: none)."""
+    segments = [(first, last, (1 - first) & 0xFFFF, 0) for first, last in ranges]
+    glyphs = b""
+    if listed:
+        first, ids = listed
+        segments.append((first, first + len(ids) - 1, 0, None))
+        glyphs = struct.pack(">%dH" % len(ids), *ids)
+    segments.append((0xFFFF, 0xFFFF, 1, 0))
+    count = len(segments)
+    offsets = [2 * (count - i) if offset is None else offset for i, (_, _, _, offset) in enumerate(segments)]
+    body = struct.pack(">%dH" % count, *[s[1] for s in segments]) + b"\0\0"
+    body += struct.pack(">%dH" % count, *[s[0] for s in segments])
+    body += struct.pack(">%dH" % count, *[s[2] for s in segments])
+    body += struct.pack(">%dH" % count, *offsets) + glyphs
+    return struct.pack(">HHHHHHH", 4, 14 + len(body), 0, 2 * count, 0, 0, 0) + body
+
+
+def table12(ranges):
+    groups = b"".join(struct.pack(">III", first, last, 1) for first, last in ranges)
+    return struct.pack(">HHIII", 12, 0, 16 + len(groups), 0, len(ranges)) + groups
+
+
+def make_font(subtables, units=1000, ascender=1069, descender=-293, gap=0):
+    """A font file with just what fonts.Font reads: head, hhea and a cmap of `(platform, encoding, subtable)`."""
+    head = b"\0" * 18 + struct.pack(">H", units) + b"\0" * 34
+    hhea = b"\0" * 4 + struct.pack(">hhh", ascender, descender, gap) + b"\0" * 26
+    cmap = struct.pack(">HH", 0, len(subtables))
+    at = 4 + 8 * len(subtables)
+    for platform, encoding, subtable in subtables:
+        cmap += struct.pack(">HHI", platform, encoding, at)
+        at += len(subtable)
+    cmap += b"".join(subtable for _, _, subtable in subtables)
+    tables = [(b"cmap", cmap), (b"head", head), (b"hhea", hhea)]
+    out = struct.pack(">IHHHH", 0x00010000, len(tables), 0, 0, 0)
+    at = 12 + 16 * len(tables)
+    data = b""
+    for tag, content in tables:
+        out += struct.pack(">4sIII", tag, 0, at + len(data), len(content))
+        data += content
+    return out + data
+
+
+LATIN = [(0x20, 0x7E), (0xA0, 0xFF), (0x2013, 0x2014)]
+
+
+class FontTest(unittest.TestCase):
+    def test_what_it_has_and_how_high_its_lines_are(self):
+        font = fonts.Font(make_font([(3, 1, table4(LATIN))]))
+        self.assertAlmostEqual(font.line, 1.362)
+        for there in "Aä–":
+            self.assertTrue(font.has(ord(there)), there)
+        for missing in "Ж中♡🔥":
+            self.assertFalse(font.has(ord(missing)), missing)
+
+    def test_the_table_for_all_of_unicode_wins(self):
+        font = fonts.Font(make_font([(3, 1, table4(LATIN)), (3, 10, table12(LATIN + [(0x1F525, 0x1F525)]))]))
+        self.assertTrue(font.has(0x1F525))
+        self.assertFalse(font.has(0x1F4A6))
+
+    def test_a_glyph_listed_as_none_is_not_there(self):
+        font = fonts.Font(make_font([(0, 3, table4(LATIN, listed=(0x400, [5, 0, 7])))]))
+        self.assertEqual([font.has(c) for c in (0x400, 0x401, 0x402, 0x403)], [True, False, True, False])
+
+    def test_a_file_that_is_no_font(self):
+        with self.assertRaises(Exception):
+            fonts.Font(b"not a font at all, but long enough to be read as one")
+
+    def test_fontset(self):
+        text = """<fonts><fontset id="Default"><font><name>font13</name><filename>a.ttf</filename><size>30</size></font>
+            <font><name>font45_title</name><filename>b.ttf</filename><size>45</size><linespacing>1.1</linespacing></font>
+            <font><name>broken</name><filename>c.ttf</filename><size>big</size></font></fontset>
+            <fontset id="Arial"><font><name>font13</name><filename>arial.ttf</filename><size>28</size></font></fontset></fonts>"""
+        self.assertEqual(fonts.fontset(text, "Arial"), {"font13": ("arial.ttf", 28.0, 1.0)})
+        default = fonts.fontset(text, "Gone")  # a fontset the skin doesn't have: its first
+        self.assertEqual(default, {"font13": ("a.ttf", 30.0, 1.0), "font45_title": ("b.ttf", 45.0, 1.1)})
+
+
+class PlainTest(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(setattr, items, "showable", items.showable)
+
+    def test_leaves_out_what_the_font_lacks(self):
+        font = fonts.Font(make_font([(3, 1, table4(LATIN))]))
+        items.showable = font.has
+        self.assertEqual(items.plain("Goal: ride 💦🔥 – später ♡ 中文 ok"), "Goal: ride – später ok")
+        self.assertEqual(items.plain("👩‍👩‍👧 family ❤️"), " family ")
+
+    def test_guesses_without_a_font(self):
+        items.showable = None
+        self.assertEqual(items.plain("hot 🔥 stream ★ 中文 ❤️"), "hot stream 中文 ")
+
+    def test_plain_text_stays_as_it_is(self):
+        items.showable = None
+        self.assertEqual(items.plain("a  b  [EN] – c"), "a  b  [EN] – c")
+
+
+class SkinTextTest(unittest.TestCase):
+    """The active skin's fonts, found as Kodi finds them."""
+
+    def setUp(self):
+        self.kodi = kodi_stubs.reset()
+        self.skin = tempfile.mkdtemp(prefix="kodeck-skin-")
+        self.system = tempfile.mkdtemp(prefix="kodeck-fonts-")
+        os.makedirs(os.path.join(self.skin, "xml"))
+        os.makedirs(os.path.join(self.skin, "fonts"))
+        with open(os.path.join(self.skin, "xml", "Font.xml"), "w", encoding="utf-8") as f:
+            f.write("""<fonts><fontset id="Default">
+                <font><name>font13</name><filename>Skin.ttf</filename><size>30</size></font>
+                <font><name>font12</name><filename>Skin.ttf</filename><size>25</size></font>
+                <font><name>font45_title</name><filename>System.ttf</filename><size>45</size></font>
+                </fontset></fonts>""")
+        with open(os.path.join(self.skin, "fonts", "Skin.ttf"), "wb") as f:
+            f.write(make_font([(3, 1, table4(LATIN + [(0x2661, 0x2661)]))]))
+        with open(os.path.join(self.system, "System.ttf"), "wb") as f:  # not in the skin: one of Kodi's own
+            f.write(make_font([(3, 1, table4(LATIN))], ascender=900, descender=-300))
+        self.kodi.paths.update({"special://skin/": self.skin, "special://xbmc/media/Fonts/": self.system})
+
+    def test_reads_the_fonts_the_windows_name(self):
+        text = kodi.SkinText()
+        self.assertAlmostEqual(text.line_height("font12"), 25 * 1.362)
+        self.assertAlmostEqual(text.line_height("font45_title"), 45 * 1.2)
+        self.assertAlmostEqual(text.line_height("font10"), 30 * 1.362)  # a name the skin lacks: its font13
+        self.assertTrue(text.showable(ord("ä")))
+        self.assertFalse(text.showable(0x2661))  # one of the fonts lacks it
+        self.assertFalse(text.showable(0x1F525))
+
+    def test_a_skin_it_cant_read(self):
+        os.remove(os.path.join(self.skin, "xml", "Font.xml"))
+        text = kodi.SkinText()
+        self.assertEqual(text.files, [])
+        self.assertIsNone(text.line_height("font12"))
+
+    def test_the_detail_page_makes_its_text_boxes_whole_lines_high(self):
+        self.addCleanup(setattr, kodi, "TEXT", kodi.TEXT)
+        kodi.TEXT = kodi.SkinText()
+        self.kodi.dialog_timeout = 0.1
+        entry = {"id": 7, "login": "vexa", "title": "A title", "status": "done", "started_at": 1000, "ended_at": 5000}
+        detail.show(kodi.client(), entry)
+        page = self.kodi.dialog
+        self.assertEqual(page.getControl(detail.TITLE).height, 108)  # two lines of 54 in the room of 150
+        self.assertEqual(page.getControl(detail.PLOT).height, 102)  # three of 34.05 in 124
+        self.assertEqual(page.getControl(detail.LONG_TITLE).height, 122)  # three of 40.86
+        self.assertEqual(page.getProperty("kodeck.longtitle"), "")
+        self.assertEqual(page.getProperty("kodeck.title"), "A title")
+        # too long for two lines of the big font: the smaller one, whole
+        medium = "a rather long subject of a room " * 4
+        detail.show(kodi.client(), dict(entry, title=medium))
+        self.assertEqual(self.kodi.dialog.getProperty("kodeck.longtitle"), "1")
+        self.assertEqual(self.kodi.dialog.getProperty("kodeck.title"), medium.strip())
+        # too long for that too: cut after its third line
+        detail.show(kodi.client(), dict(entry, title="a rather long subject of a room, " * 12))
+        cut = self.kodi.dialog.getProperty("kodeck.title")
+        self.assertTrue(cut.endswith("…") and not cut.endswith(",…"), cut)
+        self.assertLess(len(cut), 260)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -12,14 +12,29 @@ LIVE_THUMB_SECS = 60  # Tapedeck renews a running recording's thumbnail every 30
 KODI_TAGS = re.compile(r"\[/?(?:B|I|LIGHT|UPPERCASE|LOWERCASE|CAPITALIZE|CR|COLOR(?: [^\]]*)?|TABS(?: [^\]]*)?)\]", re.I)
 
 
+# Without the skin's font to ask: what fonts for text usually lack. Emoji and pictographs, their flags and modifiers
+PICTURES = re.compile("[\u2600-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff]")
+# What joins or styles the characters beside it and shows as a box on its own: joiners, variation selectors, skin tones
+INVISIBLE = re.compile("[\u200b-\u200d\u2060\ufe00-\ufe0f\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f]")
+showable = None  # whether the skin's fonts have a character (by code point); set by kodi.py, which can read them
+
+
 def plain(text):
     """A text someone else wrote (a streamer's title, a channel's name, a chat message) for one of Kodi's labels:
-    on one line and without Kodi's formatting tags. Other brackets stay, as in "[EN] Speedruns"."""
+    on one line, without Kodi's formatting tags (other brackets stay, as in "[EN] Speedruns"), and without the
+    characters the skin's font lacks, which Kodi draws as empty boxes: emoji, mostly."""
     text = (text or "").replace("\r", " ").replace("\n", " ")
     previous = None
     while previous != text:  # "[[B]B]" would leave a tag behind
         previous, text = text, KODI_TAGS.sub("", text)
-    return text
+    shown = INVISIBLE.sub("", text)
+    if showable is not None:
+        shown = "".join(c for c in shown if c < "\u0080" or showable(ord(c)))
+    else:
+        shown = PICTURES.sub("", shown)
+    if shown != text:
+        shown = re.sub(" {2,}", " ", shown)  # where something between two blanks went
+    return shown
 
 
 def plain_lines(text):

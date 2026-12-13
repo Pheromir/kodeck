@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.1" provider-name="Pheromir">
+<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.2" provider-name="Pheromir">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -17,7 +17,8 @@
     <license>MIT</license>
     <source>https://github.com/Pheromir/kodeck</source>
     <website>https://github.com/Pheromir/kodeck</website>
-    <news>v0.3.1: running recordings can be paused and gone back in (InputStream Adaptive is turned on), no chat or theater mode for recordings without a chat, theater mode's chat without a line
+    <news>v0.3.2: running recordings start where they are now, seek anywhere and have a Go live button; Home stops playback
+v0.3.1: running recordings can be paused and gone back in (InputStream Adaptive is turned on), no chat or theater mode for recordings without a chat, theater mode's chat without a line
 v0.3.0: a player of its own: the chat's activity, chapters, highlights and bookmarks on the timeline, previews while seeking, the chat beside the video, theater mode
 v0.2.2: previews change frames at an even pace: their sheets are fetched ahead
 v0.2.1: pages named as in Tapedeck, the icon's rounded corners, rows scroll only at their edge

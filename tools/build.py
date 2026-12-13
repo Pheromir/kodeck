@@ -13,21 +13,23 @@ SKIP_DIRS = {"__pycache__"}
 SKIP_SUFFIXES = {".pyc", ".pyi"}
 FIXED_TIME = (2026, 1, 1, 0, 0, 0)  # the same files make the same ZIP
 
-# Kodi's file manager reads a page like a server's folder listing: it keeps only links whose text is their address,
-# so the ZIPs to install sit next to this page and each link names its file
+# Kodi reads these pages like a server's folder listing: it keeps only links whose text is their address. Once it
+# has listed a folder, it takes a file missing from that list for one that doesn't exist, without asking the server:
+# so every page lists all of its folder, or the repository's checksum and index can't be read after browsing here.
+INTRO = """<h1>Kodeck</h1>
+<p>Tapedeck for Kodi. Add this address as a source in Kodi's file manager and install {repo} from a ZIP file,
+then Kodeck from the Kodeck Repository. {plugin} installs the add-on without updates.</p>
+"""
 PAGE = """<!DOCTYPE html>
 <html lang="en">
 <meta charset="utf-8">
 <title>Kodeck</title>
-<h1>Kodeck</h1>
-<p>Tapedeck for Kodi. Add this address as a source in Kodi's file manager and install the repository from a ZIP
-file, then Kodeck from the Kodeck Repository. The add-on's own ZIP installs it without updates.</p>
-<table>
-<tr><td><a href="{repo}">{repo}</a></td></tr>
-<tr><td><a href="{plugin}">{plugin}</a></td></tr>
+{intro}<table>
+{rows}
 </table>
 </html>
 """
+UNLISTED = {"index.html", ".nojekyll"}
 
 
 def addon_info(folder):
@@ -82,13 +84,20 @@ def build(dist):
     (dist / "addons.xml").write_text(index, encoding="utf-8", newline="\n")
     (dist / "addons.xml.md5").write_text(hashlib.md5(index.encode("utf-8")).hexdigest(), encoding="ascii")
     (dist / ".nojekyll").write_text("")
-    listed = {}
-    for addon_id, path in zips.items():
-        listed[addon_id] = Path(path).name
-        shutil.copy2(dist / path, dist / listed[addon_id])
-    page = PAGE.format(repo=listed["repository.kodeck"], plugin=listed["plugin.video.kodeck"])
-    (dist / "index.html").write_text(page, encoding="utf-8", newline="\n")
+    for path in zips.values():
+        shutil.copy2(dist / path, dist / Path(path).name)
+    intro = INTRO.format(repo=Path(zips["repository.kodeck"]).name, plugin=Path(zips["plugin.video.kodeck"]).name)
+    write_listings(dist, intro)
     return zips
+
+
+def write_listings(dist, intro):
+    for folder in [dist] + sorted(p for p in dist.rglob("*") if p.is_dir()):
+        entries = sorted(p.name + "/" for p in folder.iterdir() if p.is_dir())
+        entries += sorted(p.name for p in folder.iterdir() if p.is_file() and p.name not in UNLISTED)
+        rows = "\n".join('<tr><td><a href="%s">%s</a></td></tr>' % (name, name) for name in entries)
+        page = PAGE.format(intro=intro if folder == dist else "", rows=rows)
+        (folder / "index.html").write_text(page, encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

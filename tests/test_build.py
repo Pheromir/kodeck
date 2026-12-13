@@ -41,13 +41,20 @@ class Build(unittest.TestCase):
         self.assertEqual(ids, ["plugin.video.kodeck", "repository.kodeck"])
         self.assertEqual((self.dist / "addons.xml.md5").read_text(), hashlib.md5(index).hexdigest())
 
-    def test_kodis_file_manager_finds_both_zips_on_the_page(self):
-        # what Kodi's HTTP directory reader keeps: links whose text is their address
-        page = (self.dist / "index.html").read_text(encoding="utf-8")
-        listed = [href for href, text in re.findall(r'<a href="([^"]*)"[^>]*>\s*(.*?)\s*</a>', page) if href == text]
-        self.assertEqual(sorted(listed), sorted(Path(p).name for p in self.zips.values()))
-        for name in listed:
-            self.assertEqual((self.dist / name).read_bytes(), (self.dist / name.rsplit("-", 1)[0] / name).read_bytes())
+    def test_each_page_lists_its_whole_folder_as_kodi_reads_it(self):
+        # Kodi keeps links whose text is their address, and after listing a folder takes a file it didn't see for
+        # one that doesn't exist: a repository browsed in the file manager first must still find its checksum
+        for folder in [self.dist] + [p for p in self.dist.rglob("*") if p.is_dir()]:
+            page = (folder / "index.html").read_text(encoding="utf-8")
+            listed = [h for h, t in re.findall(r'<a href="([^"]*)"[^>]*>\s*(.*?)\s*</a>', page) if h == t]
+            present = [p.name + ("/" if p.is_dir() else "") for p in folder.iterdir()
+                       if p.name not in ("index.html", ".nojekyll")]
+            self.assertEqual(sorted(listed), sorted(present), folder)
+        root = (self.dist / "index.html").read_text(encoding="utf-8")
+        for name in ["addons.xml", "addons.xml.md5"] + [Path(p).name for p in self.zips.values()]:
+            self.assertIn('<a href="%s">%s</a>' % (name, name), root)
+        for path in self.zips.values():
+            self.assertEqual((self.dist / Path(path).name).read_bytes(), (self.dist / path).read_bytes())
 
     def test_the_same_files_make_the_same_zip(self):
         again = self.temp_dir() / "dist"

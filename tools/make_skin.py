@@ -95,7 +95,7 @@ def tile(width, height, name, focused, container):
     ]
     if focused:
         parts.append('<control type="image"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
-                     '<texture colordiffuse="%s">kodeck-ring-%s.png</texture>%s</control>'
+                     '<texture colordiffuse="%s">kodeck-focus-%s.png</texture>%s</control>'
                      % (-L.RING, -L.RING, width + 2 * L.RING, height + 2 * L.RING, ACCENT, name,
                         visible("Control.HasFocus(%d)" % container)))
     parts += title_labels(0, height + 10, width, "", focused, container)
@@ -166,7 +166,7 @@ def channels():
         ]
         if focused:
             parts.append('<control type="image"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
-                         '<texture colordiffuse="%s">kodeck-ring-channel.png</texture>%s</control>'
+                         '<texture colordiffuse="%s">kodeck-focus-channel.png</texture>%s</control>'
                          % (left - L.RING, 10 - L.RING, size + 2 * L.RING, size + 2 * L.RING, ACCENT,
                             visible("Control.HasFocus(%d)" % L.CHANNELS)))
         layouts.append('<%s width="%d" height="%d">\n%s\n</%s>' % (tag, L.CHANNEL_ITEM[0], L.CHANNEL_ITEM[1],
@@ -185,7 +185,7 @@ def preview(control_id, tile_size, name):
             '<control type="image" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
             '<aspectratio>scale</aspectratio><texture diffuse="kodeck-mask-%s.png"></texture></control>'
             '<control type="image"><left>0</left><top>0</top><width>%d</width><height>%d</height>'
-            '<texture colordiffuse="%s">kodeck-ring-%s.png</texture></control></control>'
+            '<texture colordiffuse="%s">kodeck-focus-%s.png</texture></control></control>'
             % (control_id, visible("String.IsEqual(Window.Property(kodeck.preview),%d)" % control_id),
                L.PREVIEW_IMAGE[control_id], L.RING, L.RING, w, h, name, w + 2 * L.RING, h + 2 * L.RING, ACCENT, name))
 

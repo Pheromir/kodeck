@@ -293,9 +293,10 @@ if __name__ == "__main__":
     icon(ROOT / "repository.kodeck" / "icon.png")
     for name, size in (("row", layout.ROW_TILE), ("grid", layout.GRID_TILE)):
         mask(media / ("kodeck-mask-%s.png" % name), *size)
-        ring(media / ("kodeck-ring-%s.png" % name), *size)
+        # a new name for the clear-cornered ring: Kodi kept drawing the old one, whose corners were filled, by its name
+        ring(media / ("kodeck-focus-%s.png" % name), *size)
     mask(media / "kodeck-mask-channel.png", layout.CHANNEL_PICTURE, layout.CHANNEL_PICTURE, layout.CHANNEL_PICTURE // 2)
-    ring(media / "kodeck-ring-channel.png", layout.CHANNEL_PICTURE, layout.CHANNEL_PICTURE, layout.CHANNEL_PICTURE // 2)
+    ring(media / "kodeck-focus-channel.png", layout.CHANNEL_PICTURE, layout.CHANNEL_PICTURE, layout.CHANNEL_PICTURE // 2)
     pill(media / "kodeck-pill.png")
     fade(media / "kodeck-fade.png")
     icons = {"home": icon_home, "live": icon_live, "continue": icon_continue, "library": icon_library,

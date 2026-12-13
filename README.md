@@ -8,6 +8,7 @@ Kodeck is a Kodi add-on for Tapedeck, a server that records Twitch, YouTube, Kic
 - A tile you stay on runs through stills from the whole recording, once Tapedeck has made its preview sheets.
 - **OK** opens a recording's page: its picture, channel, date, length, resolution and summary, *Resume from …* or *Play*, *From the beginning*, and its chapters to start from. The remote's **Play** key plays a tile right away, from where you stopped.
 - Saved recordings play from their MP4, so you can seek, and their chapters are shown. Transcripts play as subtitles.
+- **Kodeck's player**: the channel, the stream's title and chapter, viewers and chat messages a minute at that point, and a timeline with the chat's activity, its highlights, chapters, bookmarks and paid messages. **Left/Right** jump 10 s; with the controls open (**OK**), they move a cursor on the timeline with a preview frame, and **OK** goes there. The buttons below go to the previous or next chapter, the next highlight or any chapter, highlight or bookmark, set a bookmark, turn the chat and subtitles on and off, switch theater mode and stop. **Back** closes the controls, and then playback. The chat runs beside the video as it was written, with its times; **theater mode** gives it a column of its own beside the video, as in Tapedeck, so that nothing covers the picture. The controls show only when wanted, in both.
 - Where you stop watching is saved in Tapedeck, and the browser shows it under Continue watching.
 - **Kodi's list view** in the settings shows the same as plain Kodi lists instead, for skins and widgets.
 
@@ -43,6 +44,9 @@ Kodi then sends its own token with every request. To sign it out, remove it in T
 | Recordings per page | 25 to 200 |
 | Kodi's list view | Plain Kodi lists instead of Kodeck's window |
 | Save where I stop watching | Sends the position every 30 s and when playback stops |
+| Kodeck's player | Kodeck's own controls while a recording plays; off: Kodi's player as the skin draws it |
+| Show the chat while playing | The chat over the video at the right; the player's Chat button switches it too |
+| Theater mode | The video at the left and the chat in a column of its own; the player's Theater mode button switches it too |
 
 ## When a recording doesn't start
 
@@ -66,10 +70,10 @@ Plain Python 3 without dependencies; `segno` (BSD-3) is included for the QR code
 python -m unittest discover -s tests -t .   # tests, with stand-ins for Kodi's modules and Tapedeck
 python tools/build.py                       # dist/: both ZIPs, addons.xml and its .md5, index.html
 python tools/make_art.py                    # icon, fanart, the window's textures and icons (needs Pillow)
-python tools/make_skin.py                   # the window's and the detail page's XML, from kodeck/layout.py
+python tools/make_skin.py                   # the window's, the detail page's and the player's XML, from kodeck/layout.py
 ```
 
-`plugin.video.kodeck/` is the add-on: `default.py` opens the window (or the lists), `service.py` saves the position. The code is in `resources/lib/kodeck/`: `api.py` talks to Tapedeck, `device.py` links the device (RFC 8628), `items.py` turns Tapedeck's answers into tiles and list entries, `layout.py` holds the window's sizes; these don't import Kodi. `gui.py` (the window and its previews), `detail.py`, `playback.py`, `link.py`, `router.py` and `progress.py` are the Kodi side. The window's XML is written by `tools/make_skin.py`: a focused tile's preview is a clip with one layout per still, as Kodi neither draws an image a slide animation moves inside a list nor reads window properties in a list's layout.
+`plugin.video.kodeck/` is the add-on: `default.py` opens the window (or the lists), `service.py` saves the position and opens Kodeck's player over the video. The code is in `resources/lib/kodeck/`: `api.py` talks to Tapedeck, `device.py` links the device (RFC 8628), `items.py` turns Tapedeck's answers into tiles and list entries, `layout.py` holds the window's sizes; `timeline.py` holds what the player shows (times in the video, the timeline picture as a PNG, the chat); these don't import Kodi. `gui.py` (the window and its previews), `detail.py`, `osd.py` (the player's windows, which the service opens in place of Kodi's fullscreen video), `sheets.py`, `playback.py`, `link.py`, `router.py` and `progress.py` are the Kodi side. The window's XML is written by `tools/make_skin.py`: a focused tile's preview is a clip with one layout per still, as Kodi neither draws an image a slide animation moves inside a list nor reads window properties in a list's layout.
 
 To release, raise `version` in `plugin.video.kodeck/addon.xml` and add a line to `<news>`. Then run `tools/build.py` and publish `dist/` on the `gh-pages` branch.
 

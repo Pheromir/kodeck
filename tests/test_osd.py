@@ -1,0 +1,249 @@
+import json
+import time
+import unittest
+
+from . import kodi_stubs
+
+kodi_stubs.install()
+
+from kodeck import layout as L  # noqa: E402
+from kodeck import osd, progress  # noqa: E402
+from kodeck.api import Client  # noqa: E402
+
+from .stub_server import StubServer  # noqa: E402
+
+NOW = 1_765_000_000
+ENTRY = {
+    "id": 7, "login": "vexa", "display_name": "VexaPlays", "title": "Speedruns", "status": "done",
+    "started_at": NOW - 7200, "ended_at": NOW - 3600, "missing": 0, "resolution": "1080p60", "previews": 0,
+    "chapters": [{"start": 0, "end": 600, "title": "Intro"}, {"start": 600, "end": 3600, "title": "Any%"}],
+    "titles": [{"start": 0, "end": 3600, "title": "Speedruns all day"}],
+    "viewers": [[0, 100], [60, 120], [120, 140]], "gaps": [],
+}
+HEAT = {"bucket": 30, "counts": [10] * 120, "paid": [],
+        "highlights": [{"at": 1500, "from": 1490, "to": 1530, "strength": 3.5}]}
+
+
+def wait_for(condition, timeout=3.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if condition():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+class Action:
+    def __init__(self, action_id):
+        self.action_id = action_id
+
+    def getId(self):
+        return self.action_id
+
+
+class OsdTest(unittest.TestCase):
+    look = osd.Osd
+
+    def setUp(self):
+        self.kodi = kodi_stubs.reset()
+        self.bookmarks = []
+
+        def add_bookmark(handler):
+            body = json.loads(self.stub.requests[-1][3])
+            self.bookmarks.append({"id": len(self.bookmarks) + 1, "at": body["at"], "note": body["note"]})
+            return 200, {"id": len(self.bookmarks)}
+
+        self.stub = StubServer({
+            ("GET", "/api/history/7"): (200, ENTRY),
+            ("GET", "/api/history/7/heatmap"): (200, HEAT),
+            ("GET", "/api/history/7/bookmarks"): lambda handler: (200, self.bookmarks),
+            ("POST", "/api/history/7/bookmarks"): add_bookmark,
+            ("GET", "/api/history/7/chat"): (200, [{"at": 95, "user": "a", "text": "hi", "color": ""},
+                                                  {"at": 100, "user": "b", "text": "yo", "color": "#1E90FF"}]),
+        })
+        self.addCleanup(self.stub.close)
+        self.kodi.settings.update(server_url=self.stub.base, token="tok", own_player="true")
+        self.kodi.player.update(time=100.0, total=3600.0)
+        self.dialog = self.look(self.look.XML, "", "default", "1080i")
+        self.dialog.client, self.dialog.entry = Client(self.stub.base, "tok"), dict(ENTRY)
+        self.dialog.onInit()
+        self.addCleanup(self.dialog.finish)
+        self.assertTrue(wait_for(lambda: self.dialog.length == 3600.0 and self.dialog.heat))
+
+    def prop(self, key):
+        return self.dialog.getProperty(key)
+
+    def test_shows_the_recording_and_where_it_plays(self):
+        self.assertTrue(wait_for(lambda: self.prop("kodeck.stats")))
+        self.assertEqual(self.prop("kodeck.channel"), "VexaPlays")
+        self.assertEqual(self.prop("kodeck.title"), "Speedruns all day")
+        self.assertEqual(self.prop("kodeck.chapter"), "Intro")
+        self.assertEqual(self.prop("kodeck.position"), "1:40")
+        self.assertEqual(self.prop("kodeck.remaining"), "-58:20")
+        self.assertEqual(self.prop("kodeck.stats"), "120 viewers · 20 messages/min")
+        self.assertAlmostEqual(self.dialog.getControl(L.OSD_PROGRESS).percent, 100 / 36)
+        self.assertTrue(self.dialog.getControl(L.OSD_TIMELINE).image.endswith(".png"))
+        self.assertEqual(len(self.dialog.getControl(L.OSD_BUTTONS).items), len(osd.buttons(self.look.theater)))
+
+    def test_player_keys_are_kodis(self):
+        # Kodi pauses and stops itself, also with these windows in front: they only show the controls
+        self.dialog.onAction(Action(12))
+        self.assertFalse(self.kodi.player["paused"])
+        self.assertEqual(self.prop("kodeck.osd"), "1")
+
+    def test_buttons_have_the_chat(self):
+        self.assertIn("chat", [i.getProperty("action") for i in self.dialog.getControl(L.OSD_BUTTONS).items])
+
+    def test_left_and_right_jump_while_the_controls_are_hidden(self):
+        self.dialog.onAction(Action(osd.RIGHT))
+        self.assertEqual(self.kodi.player["seeks"], [110.0])
+        self.assertEqual(self.prop("kodeck.osd"), "1")  # shown for a moment
+        self.dialog.show_osd(False)
+        self.dialog.onAction(Action(osd.LEFT))
+        self.assertEqual(self.kodi.player["seeks"][-1], 100.0)
+
+    def test_seeking_on_the_track(self):
+        self.dialog.onClick(L.OSD_SEEKBAR)  # OK shows the controls
+        self.assertEqual(self.prop("kodeck.osd"), "1")
+        for _ in range(3):
+            self.dialog.onAction(Action(osd.RIGHT))
+        self.assertEqual(self.prop("kodeck.seektime"), "2:10")
+        self.assertEqual(self.kodi.player["seeks"], [])
+        self.assertEqual(self.dialog.getControl(L.OSD_CURSOR).position[0], self.look.frame.at(130 / 3600) - 2)
+        self.dialog.onClick(L.OSD_SEEKBAR)  # OK seeks there
+        self.assertEqual(self.kodi.player["seeks"], [130.0])
+        self.assertEqual(self.prop("kodeck.seeking"), "")
+
+    def test_back_cancels_a_seek_then_hides_then_stops(self):
+        self.dialog.onClick(L.OSD_SEEKBAR)
+        self.dialog.onAction(Action(osd.RIGHT))
+        self.dialog.onAction(Action(osd.CLOSE[1]))
+        self.assertEqual(self.prop("kodeck.seeking"), "")
+        self.assertEqual(self.prop("kodeck.osd"), "1")
+        self.dialog.onAction(Action(osd.CLOSE[1]))
+        self.assertEqual(self.prop("kodeck.osd"), "")
+        self.assertEqual(self.kodi.player["stops"], 0)
+        self.dialog.onAction(Action(osd.CLOSE[1]))
+        self.assertEqual(self.kodi.player["stops"], 1)
+        self.assertEqual(self.kodi.player["seeks"], [])
+
+    def test_chapter_keys_and_buttons(self):
+        self.dialog.onAction(Action(osd.CHAPTER_FORWARD))
+        self.assertEqual(self.kodi.player["seeks"], [600])
+        self.dialog.press("highlight")
+        self.assertEqual(self.kodi.player["seeks"][-1], 1500)
+        self.dialog.press("previous")
+        self.assertEqual(self.kodi.player["seeks"][-1], 600)
+
+    def test_moments_list(self):
+        self.kodi.choices.append(2)
+        self.dialog.press("moments")
+        labels, preselect = self.kodi.selects[0]
+        self.assertEqual(labels, ["0:00   Chapter: Intro", "10:00   Chapter: Any%", "25:00   Highlight: 3.5× the chat"])
+        self.assertEqual(preselect, 0)
+        self.assertEqual(self.kodi.player["seeks"], [1500.0])
+
+    def test_bookmark(self):
+        self.dialog.press("bookmark")
+        self.assertEqual(self.bookmarks, [{"id": 1, "at": 100.0, "note": ""}])
+        self.assertEqual(self.dialog.bookmarks, self.bookmarks)
+        self.assertEqual(self.kodi.notifications, ["Bookmark set at 1:40"])
+
+    def test_chat(self):
+        self.assertEqual(self.prop("kodeck.chat"), "")
+        self.dialog.press("chat")
+        self.assertEqual(self.kodi.settings["osd_chat"], "true")
+        chat = self.dialog.getControl(L.OSD_CHAT)
+        self.assertTrue(wait_for(lambda: len(chat.items) == 2))
+        self.assertEqual(chat.selected, 1)
+        self.assertIn("[B]b[/B]", chat.items[1].label)
+        requests = [r[1] for r in self.stub.requests if r[1].startswith("/api/history/7/chat")]
+        self.assertIn("from=100.0", requests[0])
+        self.assertIn("earlier=40", requests[0])
+
+    def test_closes_once_playback_stops(self):
+        closed = self.dialog.closed
+        self.kodi.player["playing"] = False
+        self.assertTrue(closed.wait(5))
+
+
+class TheaterTest(OsdTest):
+    """Theater mode: the same controls, over the video at the left, with the chat always in its column."""
+
+    look = osd.Theater
+
+    # the chat is always on: no button for it
+    test_chat = None
+    test_buttons_have_the_chat = None
+
+    def test_shows_the_recording_and_where_it_plays(self):
+        super().test_shows_the_recording_and_where_it_plays()
+        actions = [i.getProperty("action") for i in self.dialog.getControl(L.OSD_BUTTONS).items]
+        self.assertNotIn("chat", actions)
+        self.assertIn("theater", actions)
+
+    def test_the_chat_is_always_there(self):
+        self.assertEqual(self.prop("kodeck.chat"), "1")
+        self.assertEqual(self.prop("kodeck.osd"), "")  # the controls only when wanted
+        chat = self.dialog.getControl(L.OSD_CHAT)
+        self.assertTrue(wait_for(lambda: len(chat.items) == 2))
+
+    def test_theater_button_switches_back(self):
+        self.dialog.press("theater")
+        self.assertTrue(self.dialog.switch)
+        self.assertTrue(self.dialog.closed.is_set())
+
+
+class ServiceTest(unittest.TestCase):
+    def setUp(self):
+        self.kodi = kodi_stubs.reset()
+        self.stub = StubServer({("GET", "/api/history/7"): (200, ENTRY)})
+        self.addCleanup(self.stub.close)
+        self.kodi.settings.update(server_url=self.stub.base, token="tok", own_player="true")
+
+    def start(self, live=False):
+        tracker = progress.Tracker()
+        tracker.playing_file = self.stub.base + "/api/history/7/media"
+        self.kodi.window[progress.kodi.PLAYING] = json.dumps({"id": 7, "live": live})
+        tracker.onAVStarted()
+        self.addCleanup(tracker.close_controls)
+        return tracker
+
+    def test_opens_the_controls_over_the_video(self):
+        self.kodi.conditions["Window.IsActive(fullscreenvideo)"] = True
+        self.kodi.dialog_timeout = 0.5
+        tracker = self.start()
+        self.assertIsNotNone(tracker.session)
+        self.assertTrue(wait_for(lambda: isinstance(self.kodi.dialog, osd.Osd)))
+        self.assertEqual(self.kodi.dialog.entry["id"], 7)
+        self.assertEqual(tracker.history_id, 7)
+
+    def test_running_recordings_get_the_controls_too(self):
+        tracker = self.start(live=True)
+        self.assertIsNotNone(tracker.session)
+        self.assertIsNone(tracker.history_id)  # but no position is saved
+
+    def test_switches_between_the_looks(self):
+        self.kodi.conditions["Window.IsActive(fullscreenvideo)"] = True
+        self.kodi.dialog_timeout = 5
+        self.kodi.settings["theater"] = "true"
+        tracker = self.start()
+        self.assertTrue(wait_for(lambda: isinstance(self.kodi.dialog, osd.Theater) and self.kodi.dialog.ready))
+        self.kodi.dialog.press("theater")
+        self.assertTrue(wait_for(lambda: isinstance(self.kodi.dialog, osd.Osd) and self.kodi.dialog.ready))
+        self.assertEqual(self.kodi.settings["theater"], "false")
+        self.kodi.dialog.press("theater")
+        self.assertTrue(wait_for(lambda: isinstance(self.kodi.dialog, osd.Theater) and self.kodi.dialog.ready))
+        self.assertEqual(self.kodi.settings["theater"], "true")
+        tracker.close_controls()
+
+    def test_off_in_the_settings(self):
+        self.kodi.settings["own_player"] = "false"
+        self.assertIsNone(self.start().session)
+
+    def test_stopping_closes_them(self):
+        tracker = self.start()
+        session = tracker.session
+        tracker.onPlayBackStopped()
+        self.assertIsNone(tracker.session)
+        self.assertTrue(session.cancelled.is_set())

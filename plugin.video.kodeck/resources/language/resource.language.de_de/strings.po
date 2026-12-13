@@ -255,3 +255,119 @@ msgstr "Zeigt Kodeck als einfache Kodi-Listen statt im eigenen Fenster."
 msgctxt "#30407"
 msgid "1 recording"
 msgstr "1 Aufnahme"
+
+msgctxt "#30115"
+msgid "Kodeck's player"
+msgstr "Kodecks Player"
+
+msgctxt "#30116"
+msgid "Shows Kodeck's own controls while a recording plays: the chat's activity, chapters, highlights, bookmarks, previews while seeking and the chat. Off: Kodi's player as the skin draws it."
+msgstr "Zeigt beim Abspielen Kodecks eigene Bedienung: Chat-Aktivität, Kapitel, Highlights, Lesezeichen, Vorschaubilder beim Spulen und den Chat. Aus: Kodis Player, wie der Skin ihn zeichnet."
+
+msgctxt "#30117"
+msgid "Show the chat while playing"
+msgstr "Chat beim Abspielen zeigen"
+
+msgctxt "#30118"
+msgid "The chat beside the video, as it was written at that point. The player's Chat button turns it on and off too."
+msgstr "Der Chat neben dem Video, so wie er an dieser Stelle geschrieben wurde. Auch der Chat-Knopf im Player schaltet ihn ein und aus."
+
+msgctxt "#30500"
+msgid "Play"
+msgstr "Abspielen"
+
+msgctxt "#30501"
+msgid "Pause"
+msgstr "Pause"
+
+msgctxt "#30502"
+msgid "Back 10 s"
+msgstr "10 s zurück"
+
+msgctxt "#30503"
+msgid "Forward 10 s"
+msgstr "10 s vor"
+
+msgctxt "#30504"
+msgid "Previous chapter"
+msgstr "Voriges Kapitel"
+
+msgctxt "#30505"
+msgid "Next chapter"
+msgstr "Nächstes Kapitel"
+
+msgctxt "#30507"
+msgid "Next highlight"
+msgstr "Nächstes Highlight"
+
+msgctxt "#30508"
+msgid "Bookmark"
+msgstr "Lesezeichen"
+
+msgctxt "#30509"
+msgid "Chat"
+msgstr "Chat"
+
+msgctxt "#30510"
+msgid "Subtitles"
+msgstr "Untertitel"
+
+msgctxt "#30511"
+msgid "Stop"
+msgstr "Beenden"
+
+msgctxt "#30512"
+msgid "Chapters and moments"
+msgstr "Kapitel und Momente"
+
+msgctxt "#30513"
+msgid "%s viewers"
+msgstr "%s Zuschauer"
+
+msgctxt "#30514"
+msgid "%s messages/min"
+msgstr "%s Nachrichten/min"
+
+msgctxt "#30515"
+msgid "Ends at %s"
+msgstr "Endet um %s"
+
+msgctxt "#30516"
+msgid "Bookmark set at %s"
+msgstr "Lesezeichen bei %s gesetzt"
+
+msgctxt "#30517"
+msgid "No chat up to here"
+msgstr "Bis hier noch kein Chat"
+
+msgctxt "#30518"
+msgid "No chat for this recording"
+msgstr "Kein Chat zu dieser Aufnahme"
+
+msgctxt "#30519"
+msgid "Chapter: %s"
+msgstr "Kapitel: %s"
+
+msgctxt "#30520"
+msgid "Highlight: %s× the chat"
+msgstr "Highlight: %s× so viel Chat"
+
+msgctxt "#30521"
+msgid "Bookmark: %s"
+msgstr "Lesezeichen: %s"
+
+msgctxt "#30522"
+msgid "No chapters, highlights or bookmarks"
+msgstr "Keine Kapitel, Highlights oder Lesezeichen"
+
+msgctxt "#30119"
+msgid "Theater mode"
+msgstr "Kinomodus"
+
+msgctxt "#30120"
+msgid "The video smaller at the top left, the chat in a column beside it and the controls under it, so that nothing covers the picture. The player's Theater mode button switches it too."
+msgstr "Das Video verkleinert oben links, der Chat in einer eigenen Spalte daneben und die Bedienung darunter, sodass nichts das Bild verdeckt. Auch der Kinomodus-Knopf im Player schaltet ihn um."
+
+msgctxt "#30523"
+msgid "Theater mode"
+msgstr "Kinomodus"

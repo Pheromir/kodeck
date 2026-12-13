@@ -33,11 +33,15 @@ class State:
         self.notifications = []
         self.oks = []
         self.inputs = []
+        self.selects = []
+        self.choices = []
         self.conditions = {}
         self.window = {}
         self.log = []
         self.temp = tempfile.mkdtemp(prefix="kodeck-test-")
         self.dialog = None
+        self.player = {"time": 0.0, "total": 0.0, "playing": True, "paused": False, "seeks": [], "stops": 0,
+                       "subtitles": False}
 
 
 state = State()
@@ -113,6 +117,12 @@ class ListItem:
     def setSubtitles(self, paths):
         self.subtitles = paths
 
+    def setLabel(self, label):
+        self.label = label
+
+    def getProperty(self, key):
+        return self.properties.get(key, "")
+
 
 class Dialog:
     def input(self, heading, defaultt="", type=0):
@@ -121,6 +131,10 @@ class Dialog:
     def ok(self, heading, message):
         state.oks.append(message)
         return True
+
+    def select(self, heading, labels, autoclose=0, preselect=-1, useDetails=False):
+        state.selects.append((labels, preselect))
+        return state.choices.pop(0) if state.choices else -1
 
     def notification(self, heading, message, icon="", time=0, sound=True):
         state.notifications.append(message)
@@ -143,12 +157,40 @@ class Window:
 class Control:
     def __init__(self):
         self.label, self.image, self.visible = "", None, True
+        self.items, self.selected, self.percent, self.position = [], 0, 0.0, (0, 0)
 
     def setLabel(self, label):
         self.label = label
 
     def setImage(self, image, use_cache=True):
         self.image = image
+
+    def setPercent(self, percent):
+        self.percent = percent
+
+    def setPosition(self, x, y):
+        self.position = (x, y)
+
+    def reset(self):
+        self.items, self.selected = [], 0
+
+    def addItems(self, items):
+        self.items += list(items)
+
+    def addItem(self, item):
+        self.items.append(item)
+
+    def size(self):
+        return len(self.items)
+
+    def selectItem(self, position):
+        self.selected = position
+
+    def getSelectedPosition(self):
+        return self.selected
+
+    def getSelectedItem(self):
+        return self.items[self.selected] if 0 <= self.selected < len(self.items) else None
 
     def setVisible(self, visible):
         self.visible = visible
@@ -159,6 +201,8 @@ class WindowXMLDialog:
 
     def __init__(self, *args, **kwargs):
         self.controls = {}
+        self.properties = {}
+        self.focus = None
         self.closed = threading.Event()
         state.dialog = self
 
@@ -167,6 +211,15 @@ class WindowXMLDialog:
 
     def setFocusId(self, control_id):
         self.focus = control_id
+
+    def getFocusId(self):
+        return self.focus
+
+    def setProperty(self, key, value):
+        self.properties[key] = value
+
+    def getProperty(self, key):
+        return self.properties.get(key, "")
 
     def close(self):
         self.closed.set()
@@ -190,17 +243,44 @@ class Monitor:
 
 
 class Player:
+    """Shares what plays across instances, as Kodi's one player does."""
+
     def __init__(self):
-        self.playing_file, self.time, self.playing = "", 0.0, True
+        self.playing_file, self.playing = "", True
+
+    @property
+    def time(self):
+        return state.player["time"]
+
+    @time.setter
+    def time(self, value):
+        state.player["time"] = value
 
     def getPlayingFile(self):
         return self.playing_file
 
     def getTime(self):
-        return self.time
+        return state.player["time"]
+
+    def getTotalTime(self):
+        return state.player["total"]
 
     def isPlayingVideo(self):
-        return self.playing
+        return self.playing and state.player["playing"]
+
+    def seekTime(self, secs):
+        state.player["time"] = secs
+        state.player["seeks"].append(secs)
+
+    def pause(self):
+        state.player["paused"] = not state.player["paused"]
+
+    def stop(self):
+        state.player["playing"] = False
+        state.player["stops"] += 1
+
+    def showSubtitles(self, visible):
+        state.player["subtitles"] = visible
 
 
 def install():

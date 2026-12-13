@@ -255,3 +255,119 @@ msgstr ""
 msgctxt "#30407"
 msgid "1 recording"
 msgstr ""
+
+msgctxt "#30115"
+msgid "Kodeck's player"
+msgstr ""
+
+msgctxt "#30116"
+msgid "Shows Kodeck's own controls while a recording plays: the chat's activity, chapters, highlights, bookmarks, previews while seeking and the chat. Off: Kodi's player as the skin draws it."
+msgstr ""
+
+msgctxt "#30117"
+msgid "Show the chat while playing"
+msgstr ""
+
+msgctxt "#30118"
+msgid "The chat beside the video, as it was written at that point. The player's Chat button turns it on and off too."
+msgstr ""
+
+msgctxt "#30500"
+msgid "Play"
+msgstr ""
+
+msgctxt "#30501"
+msgid "Pause"
+msgstr ""
+
+msgctxt "#30502"
+msgid "Back 10 s"
+msgstr ""
+
+msgctxt "#30503"
+msgid "Forward 10 s"
+msgstr ""
+
+msgctxt "#30504"
+msgid "Previous chapter"
+msgstr ""
+
+msgctxt "#30505"
+msgid "Next chapter"
+msgstr ""
+
+msgctxt "#30507"
+msgid "Next highlight"
+msgstr ""
+
+msgctxt "#30508"
+msgid "Bookmark"
+msgstr ""
+
+msgctxt "#30509"
+msgid "Chat"
+msgstr ""
+
+msgctxt "#30510"
+msgid "Subtitles"
+msgstr ""
+
+msgctxt "#30511"
+msgid "Stop"
+msgstr ""
+
+msgctxt "#30512"
+msgid "Chapters and moments"
+msgstr ""
+
+msgctxt "#30513"
+msgid "%s viewers"
+msgstr ""
+
+msgctxt "#30514"
+msgid "%s messages/min"
+msgstr ""
+
+msgctxt "#30515"
+msgid "Ends at %s"
+msgstr ""
+
+msgctxt "#30516"
+msgid "Bookmark set at %s"
+msgstr ""
+
+msgctxt "#30517"
+msgid "No chat up to here"
+msgstr ""
+
+msgctxt "#30518"
+msgid "No chat for this recording"
+msgstr ""
+
+msgctxt "#30519"
+msgid "Chapter: %s"
+msgstr ""
+
+msgctxt "#30520"
+msgid "Highlight: %s× the chat"
+msgstr ""
+
+msgctxt "#30521"
+msgid "Bookmark: %s"
+msgstr ""
+
+msgctxt "#30522"
+msgid "No chapters, highlights or bookmarks"
+msgstr ""
+
+msgctxt "#30119"
+msgid "Theater mode"
+msgstr ""
+
+msgctxt "#30120"
+msgid "The video smaller at the top left, the chat in a column beside it and the controls under it, so that nothing covers the picture. The player's Theater mode button switches it too."
+msgstr ""
+
+msgctxt "#30523"
+msgid "Theater mode"
+msgstr ""

@@ -1,4 +1,4 @@
-"""Writes Kodeck's window and detail page (resources/skins/default/1080i) from the sizes in kodeck/layout.py.
+"""Writes Kodeck's window, detail page and player controls (resources/skins/default/1080i) from the sizes in kodeck/layout.py.
 
 Run after changing either; the XML files are committed as written here.
 """
@@ -154,28 +154,35 @@ def channels():
                                     L.SIDEBAR_LIST, visible("String.IsEqual(%s,channels)" % PAGE), "\n".join(layouts)))
 
 
-def preview(control_id, tile_size, name):
-    """A clip the size of a focused tile and its ring, holding one item: its sheet (the item's art) drawn ten tiles wide
-    and high, placed so the frame in the item's property cell (row * 10 + column) sits under the clip; the ring covers
-    the sheet's edges around it. One layout per cell: Kodi draws nothing of an image a slide animation moves inside a
-    list's layout, nor reads Window.Property in one, so the window gives the clip a new item for every frame. The sheet
-    is a local file (see gui.Sheets), loaded as it is drawn: in the background, the clip would be empty for a moment."""
-    w, h = tile_size
-    size = (w + 2 * L.RING, h + 2 * L.RING)
-    ring = ('<control type="image"><left>0</left><top>0</top><width>%d</width><height>%d</height>'
-            '<texture colordiffuse="%s">kodeck-ring-%s.png</texture></control>' % (size[0], size[1], ACCENT, name))
+def sheet_clip(control_id, frame, ring, ring_texture, extra):
+    """A clip the size of one frame (and the ring around it), holding one item: its sheet (the item's art) drawn ten
+    frames wide and high, placed so the frame in the item's property cell (row * 10 + column) sits under the clip.
+    One layout per cell: Kodi draws nothing of an image a slide animation moves inside a list's layout, nor reads
+    Window.Property in one, so the code gives the clip a new item for every frame. The sheet is a local file (see
+    kodeck/sheets.py), loaded as it is drawn: in the background, the clip would be empty for a moment."""
+    w, h = frame
+    size = (w + 2 * ring, h + 2 * ring)
+    overlay = ""
+    if ring_texture:
+        overlay = ('<control type="image"><left>0</left><top>0</top><width>%d</width><height>%d</height>'
+                   '<texture colordiffuse="%s">%s</texture></control>' % (size[0], size[1], ACCENT, ring_texture))
     layouts = []
     for cell in range(L.SHEET * L.SHEET):
         row, column = divmod(cell, L.SHEET)
         content = ('<control type="image"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
                    '<texture>$INFO[ListItem.Art(thumb)]</texture></control>%s'
-                   % (L.RING - column * w, L.RING - row * h, w * L.SHEET, h * L.SHEET, ring))
+                   % (ring - column * w, ring - row * h, w * L.SHEET, h * L.SHEET, overlay))
         for tag in ("itemlayout", "focusedlayout"):
             layouts.append('<%s width="%d" height="%d" condition="String.IsEqual(ListItem.Property(cell),%d)">%s</%s>'
                            % (tag, size[0], size[1], cell, content, tag))
     return ('<control type="list" id="%d"><left>0</left><top>0</top><width>%d</width><height>%d</height>%s\n%s\n</control>'
-            % (control_id, size[0], size[1], visible("String.IsEqual(Window.Property(kodeck.preview),%d)" % control_id),
-               "\n".join(layouts)))
+            % (control_id, size[0], size[1], extra, "\n".join(layouts)))
+
+
+def preview(control_id, tile_size, name):
+    """A focused tile's preview, the ring around it covering the sheet's edges."""
+    return sheet_clip(control_id, tile_size, L.RING, "kodeck-ring-%s.png" % name,
+                      visible("String.IsEqual(Window.Property(kodeck.preview),%d)" % control_id))
 
 
 def sidebar():
@@ -313,7 +320,168 @@ def detail_window():
     }
 
 
+def osd_window(theater):
+    """Kodeck's player windows (kodeck/osd.py), each showing the video itself: the recording's status at the top, the
+    timeline and buttons at the bottom, which fade out rather than hide, so that they keep focus. With the video over
+    the whole screen the chat is a panel at the right when it is on; in theater mode the video is at the left and the
+    chat in a column of its own beside it, and the controls go over the video only."""
+    frame = L.THEATER if theater else L.OVERLAY
+    prop = "Window.Property(%s)".__mod__
+    shown = "String.IsEqual(%s,1)" % prop("kodeck.osd")
+    seeking = "String.IsEqual(%s,1)" % prop("kodeck.seeking")
+    is_live = visible("String.IsEqual(%s,true)" % prop("kodeck.live"))
+    timeline_height = L.OSD_TIMELINE_HEIGHT
+    cx, cy, cw, ch = frame.chat
+
+    line = label(0, 0, cw - 44, L.CHAT_LINE, "$INFO[ListItem.Label]", "font10", TEXT, "<aligny>center</aligny>")
+    chat_layouts = ['<%s width="%d" height="%d">%s</%s>' % (tag, cw - 40, L.CHAT_LINE, line, tag)
+                    for tag in ("itemlayout", "focusedlayout")]
+    chat = "\n".join([
+        '<control type="group"><left>%d</left><top>%d</top>' % (cx, cy),
+        "" if theater else visible("String.IsEqual(%s,1)" % prop("kodeck.chat"))
+        + '<animation effect="fade" time="200">VisibleChange</animation>',
+        image(0, 0, cw, ch, "kodeck-white.png", "FF0E0E10") + image(0, 0, 1, ch, "kodeck-white.png", "FF26272D")
+        if theater else
+        '<control type="image"><left>0</left><top>0</top><width>%d</width><height>%d</height>'
+        '<texture border="20" colordiffuse="B4000000">kodeck-pill.png</texture></control>' % (cw, ch),
+        image(24, 22, 32, 32, "kodeck-osd-chat.png", MUTED),
+        label(68, 16, 200, 44, s(30509), "font13", TEXT, "<aligny>center</aligny>"),
+        label(cw - 224, 16, 200, 44, "$INFO[System.Time]", "font13", MUTED, "<align>right</align><aligny>center</aligny>")
+        if theater else "",
+        label(24, 300, cw - 48, 120, "$INFO[%s]" % prop("kodeck.chatnote"), "font12", MUTED,
+              "<align>center</align><wrapmultiline>true</wrapmultiline>"),
+        # as many lines as the window gives it, so it never scrolls: the newest at the bottom
+        '<control type="list" id="%d"><left>20</left><top>%d</top><width>%d</width><height>%d</height>'
+        '<orientation>vertical</orientation><scrolltime>0</scrolltime>\n%s\n</control>'
+        % (L.OSD_CHAT, L.CHAT_TOP, cw - 40, frame.chat_lines * L.CHAT_LINE, "\n".join(chat_layouts)),
+        '</control>',
+    ])
+
+    bw, bh = L.OSD_BUTTON
+    button_layouts = []
+    for focused in (False, True):
+        tag = "focusedlayout" if focused else "itemlayout"
+        parts = []
+        if focused:
+            parts.append('<control type="image"><left>%d</left><top>0</top><width>80</width><height>80</height>'
+                         '<texture colordiffuse="%s">kodeck-dot.png</texture>%s</control>'
+                         % ((bw - 80) // 2, ACCENT, visible("Control.HasFocus(%d)" % L.OSD_BUTTONS)))
+        parts.append(image((bw - 48) // 2, 16, 48, 48, "$INFO[ListItem.Art(icon)]", TEXT if focused else "D8FFFFFF"))
+        button_layouts.append('<%s width="%d" height="%d">%s</%s>' % (tag, bw, bh, "".join(parts), tag))
+    count = len([b for b in osd_buttons() if not (theater and b == "chat")])
+    buttons = ('<control type="list" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+               '<orientation>horizontal</orientation><onup>%d</onup><scrolltime>0</scrolltime>\n%s\n</control>'
+               % (L.OSD_BUTTONS, frame.x - (bw - 80) // 2, frame.buttons_y, bw * count, bh, L.OSD_SEEKBAR,
+                  "\n".join(button_layouts)))
+    focused_button = "$INFO[Container(%d).ListItem.Label]" % L.OSD_BUTTONS
+    if theater:
+        # no room beside the buttons: the focused one's name goes between the times
+        button_name = label(frame.x + 400, frame.times_y, frame.width - 800, 36, focused_button, "font12", TEXT,
+                            "<align>center</align>" + visible("Control.HasFocus(%d)" % L.OSD_BUTTONS))
+    else:
+        left = frame.x + (bw - 80) // 2 + bw * count
+        button_name = label(left, frame.buttons_y + 20, 1900 - left, 40, focused_button,
+                            "font12", TEXT, "<aligny>center</aligny>" + visible("Control.HasFocus(%d)" % L.OSD_BUTTONS))
+
+    right = frame.x + frame.width  # the right edge of the controls
+    status = [
+        image(0, 0, frame.video[2] if theater else 1920, 320, "kodeck-shade-top.png"),
+        image(0, 640, frame.video[2] if theater else 1920, 440, "kodeck-shade-bottom.png"),
+        '<control type="image"><left>%d</left><top>56</top><width>64</width><height>64</height>'
+        '<aspectratio>scale</aspectratio><texture diffuse="kodeck-mask-channel.png" background="true">$INFO[%s]'
+        '</texture></control>' % (frame.x, prop("kodeck.avatar")),
+        label(frame.x + 84, 56, 900, 64, "$INFO[%s]" % prop("kodeck.channel"), "font13", TEXT,
+              "<aligny>center</aligny>"),
+        label(frame.x, 136, frame.width - 360, 60, "$INFO[%s]" % prop("kodeck.title"), "font30_title", TEXT),
+        label(frame.x, 200, frame.width - 360, 40, "$INFO[%s]" % prop("kodeck.chapter"), "font13", ACCENT),
+        label(frame.x, 244, frame.width - 200, 36, "$INFO[%s]$INFO[%s, · ]" % (prop("kodeck.meta"), prop("kodeck.stats")),
+              "font12", MUTED),
+        # theater mode has the clock over its chat
+        "" if theater else label(right - 400, 50, 400, 56, "$INFO[System.Time]", "font30_title", TEXT,
+                                 "<align>right</align>"),
+        label(right - 400, 108 if not theater else 64, 400, 36, "$INFO[%s]" % prop("kodeck.ends"), "font12", MUTED,
+              "<align>right</align>"),
+        '<control type="image"><left>%d</left><top>%d</top><width>86</width><height>34</height>'
+        '<texture border="17" colordiffuse="%s">kodeck-pill.png</texture>%s</control>'
+        % (right - 86, 110 if not theater else 64, LIVE, is_live),
+        label(right - 86, 110 if not theater else 64, 86, 34, s(30400), "font_flag", TEXT,
+              "<align>center</align><aligny>center</aligny>" + is_live),
+    ]
+
+    knob = L.OSD_KNOB_SIZE
+    controls = [
+        # the video itself, in place of Kodi's fullscreen video
+        image(0, 0, 1920, 1080, "kodeck-white.png", "FF000000"),
+        '<control type="videowindow"><left>%d</left><top>%d</top><width>%d</width><height>%d</height></control>'
+        % frame.video,
+        chat,
+        '<control type="group">',
+        '<animation effect="fade" start="100" end="0" time="250" condition="!%s">Conditional</animation>' % shown,
+        *status,
+        # the timeline: Kodi's progress under the picture of the chat's activity and the markers
+        image(frame.x, frame.track_y, frame.width, L.OSD_TRACK, "kodeck-white.png", "40FFFFFF"),
+        '<control type="progress" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+        '<texturebg colordiffuse="00FFFFFF">kodeck-white.png</texturebg><midtexture colordiffuse="%s">kodeck-white.png'
+        '</midtexture></control>' % (L.OSD_PROGRESS, frame.x, frame.track_y, frame.width, L.OSD_TRACK, ACCENT),
+        '<control type="image" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+        '<texture></texture></control>' % (L.OSD_TIMELINE, frame.x, frame.timeline_y, frame.width, timeline_height),
+        '<control type="image" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+        '<texture colordiffuse="%s">kodeck-dot.png</texture>%s</control>'
+        % (L.OSD_KNOB_RING, frame.x - L.OSD_KNOB_RING_SIZE // 2, frame.track_y + (L.OSD_TRACK - L.OSD_KNOB_RING_SIZE) // 2,
+           L.OSD_KNOB_RING_SIZE, L.OSD_KNOB_RING_SIZE, ACCENT,
+           visible("Control.HasFocus(%d) + !%s" % (L.OSD_SEEKBAR, seeking))),
+        '<control type="image" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+        '<texture colordiffuse="%s">kodeck-dot.png</texture></control>'
+        % (L.OSD_KNOB, frame.x - knob // 2, frame.track_y + (L.OSD_TRACK - knob) // 2, knob, knob, TEXT),
+        # the track has focus through this button over it
+        '<control type="button" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+        '<texturefocus></texturefocus><texturenofocus></texturenofocus><label></label><ondown>%d</ondown></control>'
+        % (L.OSD_SEEKBAR, frame.x, frame.timeline_y, frame.width, timeline_height, L.OSD_BUTTONS),
+        label(frame.x, frame.times_y, 400, 36, "$INFO[%s]" % prop("kodeck.position"), "font12", TEXT),
+        label(frame.x + frame.width - 400, frame.times_y, 400, 36, "$INFO[%s]" % prop("kodeck.remaining"), "font12",
+              MUTED, "<align>right</align>"),
+        # where a seek goes, and its frame
+        '<control type="image" id="%d"><left>0</left><top>%d</top><width>4</width><height>%d</height>'
+        '<texture colordiffuse="%s">kodeck-white.png</texture>%s</control>'
+        % (L.OSD_CURSOR, frame.timeline_y - 8, timeline_height + 8, TEXT, visible(seeking)),
+        '<control type="group" id="%d"><left>0</left><top>%d</top>%s' % (L.OSD_PREVIEW_GROUP, frame.preview_y,
+                                                                        visible(seeking)),
+        '<control type="image"><left>-4</left><top>-4</top><width>%d</width><height>%d</height>'
+        '<texture border="20" colordiffuse="FF000000">kodeck-pill.png</texture></control>'
+        % (L.OSD_PREVIEW[0] + 8, L.OSD_PREVIEW[1] + 92),
+        sheet_clip(L.OSD_PREVIEW_CLIP, L.OSD_PREVIEW, 0, None,
+                   visible("String.IsEqual(%s,1)" % prop("kodeck.previewready"))),
+        label(0, L.OSD_PREVIEW[1] + 8, L.OSD_PREVIEW[0], 40, "$INFO[%s]" % prop("kodeck.seektime"), "font13", TEXT,
+              "<align>center</align>"),
+        label(0, L.OSD_PREVIEW[1] + 46, L.OSD_PREVIEW[0], 30, "$INFO[%s]" % prop("kodeck.seekchapter"), "font10", MUTED,
+              "<align>center</align>"),
+        '</control>',
+        buttons,
+        button_name,
+        '</control>',
+    ]
+    return """<?xml version="1.0" encoding="UTF-8"?>
+<!-- written by tools/make_skin.py -->
+<window>
+<defaultcontrol always="true">%d</defaultcontrol>
+<controls>
+%s
+</controls>
+</window>
+""" % (L.OSD_SEEKBAR, "\n".join(c for c in controls if c))
+
+
+def osd_buttons():
+    """The player's buttons, by name, as kodeck/osd.py lists them (read from there, as it imports Kodi)."""
+    import re
+    source = (PLUGIN / "resources" / "lib" / "kodeck" / "osd.py").read_text(encoding="utf-8")
+    block = source[source.index("BUTTONS = ("):source.index(")\n\n\n", source.index("BUTTONS = ("))]
+    return re.findall(r'\("(\w+)", \d+\)', block)
+
+
 if __name__ == "__main__":
     out = PLUGIN / "resources" / "skins" / "default" / "1080i"
     (out / "script-kodeck-main.xml").write_text(main_window(), encoding="utf-8", newline="\n")
     (out / "script-kodeck-detail.xml").write_text(detail_window(), encoding="utf-8", newline="\n")
+    (out / "script-kodeck-osd.xml").write_text(osd_window(False), encoding="utf-8", newline="\n")
+    (out / "script-kodeck-theater.xml").write_text(osd_window(True), encoding="utf-8", newline="\n")

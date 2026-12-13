@@ -176,6 +176,124 @@ def icon_settings(d, u):
     d.ellipse((24 * u, 24 * u, 40 * u, 40 * u), fill=(0, 0, 0, 0))
 
 
+def shade(path, top, width=8, height=256, strongest=215):
+    """Behind the player's controls, over the video: dark at the screen's edge, clear towards the middle."""
+    image = Image.new("RGBA", (width, height))
+    pixels = image.load()
+    for y in range(height):
+        t = (height - 1 - y) / (height - 1) if top else y / (height - 1)
+        alpha = int(strongest * (t * t * (3 - 2 * t)))
+        for x in range(width):
+            pixels[x, y] = (0, 0, 0, alpha)
+    image.save(path, optimize=True)
+
+
+def dot(path, size=80):
+    image = Image.new("RGBA", (size * SCALE, size * SCALE), (0, 0, 0, 0))
+    ImageDraw.Draw(image).ellipse((0, 0, size * SCALE - 1, size * SCALE - 1), fill=WHITE)
+    save(image, path, (size, size))
+
+
+def _triangle(d, u, left, right, flip=False):
+    points = [(left * u, 16 * u), (left * u, 48 * u), (right * u, 32 * u)]
+    if flip:
+        points = [(64 * u - x, y) for x, y in points]
+    d.polygon(points, fill=WHITE)
+
+
+@line_icon
+def osd_play(d, u):
+    _triangle(d, u, 20, 50)
+
+
+@line_icon
+def osd_pause(d, u):
+    d.rounded_rectangle((17 * u, 14 * u, 27 * u, 50 * u), 2 * u, fill=WHITE)
+    d.rounded_rectangle((37 * u, 14 * u, 47 * u, 50 * u), 2 * u, fill=WHITE)
+
+
+@line_icon
+def osd_back(d, u):
+    _triangle(d, u, 8, 32, flip=True)
+    _triangle(d, u, 32, 56, flip=True)
+
+
+@line_icon
+def osd_forward(d, u):
+    _triangle(d, u, 8, 32)
+    _triangle(d, u, 32, 56)
+
+
+@line_icon
+def osd_previous(d, u):
+    d.rectangle((12 * u, 16 * u, 18 * u, 48 * u), fill=WHITE)
+    _triangle(d, u, 14, 46, flip=True)
+
+
+@line_icon
+def osd_next(d, u):
+    d.rectangle((46 * u, 16 * u, 52 * u, 48 * u), fill=WHITE)
+    _triangle(d, u, 14, 46)
+
+
+@line_icon
+def osd_highlight(d, u):
+    d.polygon([(36 * u, 6 * u), (14 * u, 36 * u), (30 * u, 36 * u), (26 * u, 58 * u), (50 * u, 26 * u),
+               (34 * u, 26 * u)], fill=WHITE)
+
+
+@line_icon
+def osd_moments(d, u):
+    for y in (17, 32, 47):
+        d.ellipse((9 * u, (y - 4) * u, 17 * u, (y + 4) * u), fill=WHITE)
+        d.line([(24 * u, y * u), (55 * u, y * u)], fill=WHITE, width=_width(u))
+
+
+@line_icon
+def osd_bookmark(d, u):
+    d.line([(18 * u, 56 * u), (18 * u, 10 * u), (46 * u, 10 * u), (46 * u, 56 * u), (32 * u, 43 * u), (18 * u, 56 * u)],
+           fill=WHITE, width=_width(u), joint="curve")
+
+
+@line_icon
+def osd_chat(d, u):
+    d.rounded_rectangle((8 * u, 10 * u, 56 * u, 44 * u), 8 * u, outline=WHITE, width=_width(u))
+    d.polygon([(18 * u, 42 * u), (18 * u, 56 * u), (32 * u, 42 * u)], fill=WHITE)
+
+
+@line_icon
+def osd_subtitles(d, u):
+    d.rounded_rectangle((6 * u, 12 * u, 58 * u, 52 * u), 7 * u, outline=WHITE, width=_width(u))
+    d.line([(16 * u, 32 * u), (40 * u, 32 * u)], fill=WHITE, width=_width(u))
+    d.line([(16 * u, 42 * u), (30 * u, 42 * u)], fill=WHITE, width=_width(u))
+    d.line([(36 * u, 42 * u), (48 * u, 42 * u)], fill=WHITE, width=_width(u))
+
+
+@line_icon
+def osd_theater(d, u):
+    d.rounded_rectangle((5 * u, 12 * u, 59 * u, 52 * u), 5 * u, outline=WHITE, width=_width(u))
+    d.rectangle((8 * u, 15 * u, 41 * u, 34 * u), fill=WHITE)
+    d.line([(44 * u, 14 * u), (44 * u, 50 * u)], fill=WHITE, width=round(3 * u))
+    for y in (22, 30, 38):
+        d.line([(48 * u, y * u), (55 * u, y * u)], fill=WHITE, width=round(3 * u))
+
+
+@line_icon
+def osd_stop(d, u):
+    d.rounded_rectangle((16 * u, 16 * u, 48 * u, 48 * u), 4 * u, fill=WHITE)
+
+
+def player_art(media):
+    shade(media / "kodeck-shade-top.png", True)
+    shade(media / "kodeck-shade-bottom.png", False)
+    dot(media / "kodeck-dot.png")
+    icons = {"play": osd_play, "pause": osd_pause, "back": osd_back, "forward": osd_forward, "previous": osd_previous,
+             "next": osd_next, "highlight": osd_highlight, "moments": osd_moments, "bookmark": osd_bookmark,
+             "chat": osd_chat, "theater": osd_theater, "subtitles": osd_subtitles, "stop": osd_stop}
+    for name, draw_it in icons.items():
+        draw_it(media / ("kodeck-osd-%s.png" % name))
+
+
 if __name__ == "__main__":
     plugin = ROOT / "plugin.video.kodeck"
     media = plugin / "resources" / "skins" / "default" / "media"
@@ -195,3 +313,4 @@ if __name__ == "__main__":
              "starred": icon_starred, "channels": icon_channels, "search": icon_search, "settings": icon_settings}
     for name, draw_it in icons.items():
         draw_it(media / ("kodeck-icon-%s.png" % name))
+    player_art(media)

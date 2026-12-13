@@ -44,3 +44,56 @@ def row_y(index):
 
 def grid_position(column, row):
     return CONTENT_X + column * GRID_ITEM[0], GRID_TOP + row * GRID_ITEM[1]
+
+
+# The player's own controls: over the video, or in theater mode under a smaller video with the chat beside it
+OSD_HEAT = 56  # the chat's activity, over the track
+OSD_TRACK = 8
+OSD_MARKS = 16  # highlights, bookmarks and paid messages, under the track
+OSD_TIMELINE_HEIGHT = OSD_HEAT + OSD_TRACK + OSD_MARKS
+OSD_BUTTON = (112, 96)
+OSD_PREVIEW = (320, 180)  # a frame while seeking: a sheet's 160×90, twice as large
+OSD_KNOB_SIZE = 22
+CHAT_LINE = 35
+CHAT_TOP = 70  # the chat's lines below its panel's top
+CHAT_EM = 22.5  # the chat's font size in pixels, measured in Kodi, for its line breaks
+
+
+class Frame:
+    """Where one of the player's two looks puts its parts."""
+
+    def __init__(self, x, width, timeline_y, buttons_y, chat, video=None):
+        self.x, self.width = x, width
+        self.timeline_y = timeline_y
+        self.track_y = timeline_y + OSD_HEAT
+        self.times_y = self.track_y + OSD_TRACK + OSD_MARKS + 2
+        self.buttons_y = buttons_y
+        self.preview_y = timeline_y - OSD_PREVIEW[1] - 92
+        self.chat = chat  # x, y, width, height of its panel
+        # how wide its lines are in ems, a little narrower than they are so that Kodi doesn't cut one short
+        self.chat_width = (chat[2] - 48) / CHAT_EM * 0.95
+        self.chat_lines = (chat[3] - CHAT_TOP - 16) // CHAT_LINE
+        self.video = video  # theater mode's picture: x, y, width, height
+
+    def at(self, fraction):
+        """The x of a point on the track."""
+        return self.x + int(round(max(0.0, min(1.0, fraction)) * self.width))
+
+
+OVERLAY = Frame(120, 1680, 812, 958, (1436, 172, 444, 612), video=(0, 0, 1920, 1080))
+# the video at the left, as large as the room beside the chat's column lets it be; the controls over it when shown
+THEATER_CHAT = 400
+THEATER = Frame(60, 1920 - THEATER_CHAT - 120, 812, 958, (1920 - THEATER_CHAT, 0, THEATER_CHAT, 1080),
+                video=(0, 0, 1920 - THEATER_CHAT, 1080))
+
+OSD_SEEKBAR = 300  # a button over the track that has focus while the track does
+OSD_PROGRESS = 301
+OSD_TIMELINE = 302
+OSD_CURSOR = 303
+OSD_PREVIEW_GROUP = 304
+OSD_PREVIEW_CLIP = 305
+OSD_KNOB = 306
+OSD_KNOB_RING = 307  # around the knob while the track has focus
+OSD_KNOB_RING_SIZE = 38
+OSD_BUTTONS = 310
+OSD_CHAT = 330

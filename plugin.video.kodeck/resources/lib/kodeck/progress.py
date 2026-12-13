@@ -5,7 +5,7 @@ import time
 
 import xbmc
 
-from . import kodi
+from . import kodi, osd
 from .api import ApiError, Unreachable
 
 REPORT_EVERY = 30
@@ -14,6 +14,7 @@ REPORT_EVERY = 30
 class Tracker(xbmc.Player):
     def __init__(self):
         super().__init__()
+        self.session = None  # Kodeck's own controls over the video
         self.reset()
 
     def reset(self):
@@ -25,6 +26,7 @@ class Tracker(xbmc.Player):
     def onAVStarted(self):
         self.report()
         self.reset()
+        self.close_controls()
         started = kodi.home().getProperty(kodi.PLAYING)
         kodi.home().clearProperty(kodi.PLAYING)
         if not started:
@@ -34,8 +36,14 @@ class Tracker(xbmc.Player):
             playing = self.getPlayingFile()
         except RuntimeError:
             return
-        # a running recording has no place to come back to yet; and the property may be left from a start that failed
-        if started["live"] or "/history/%d/" % started["id"] not in playing:
+        # the property may be left from a start that failed
+        if "/history/%d/" % started["id"] not in playing:
+            return
+        if kodi.setting_bool("own_player"):
+            self.session = osd.Session(started["id"])
+            self.session.start()
+        # a running recording has no place to come back to yet
+        if started["live"]:
             return
         self.history_id = started["id"]
         self.reported_at = time.monotonic()
@@ -63,15 +71,23 @@ class Tracker(xbmc.Player):
         except (ApiError, Unreachable) as e:
             kodi.log("Saving the position of %d failed: %s" % (self.history_id, e), xbmc.LOGWARNING)
 
+    def close_controls(self):
+        if self.session is not None:
+            self.session.close()
+            self.session = None
+
     def onPlayBackStopped(self):
+        self.close_controls()
         self.report()
         self.reset()
 
     def onPlayBackEnded(self):
+        self.close_controls()
         self.report()
         self.reset()
 
     def onPlayBackError(self):
+        self.close_controls()
         self.reset()
 
 
@@ -80,4 +96,5 @@ def run():
     tracker = Tracker()
     while not monitor.waitForAbort(1):
         tracker.sample()
+    tracker.close_controls()
     tracker.report()

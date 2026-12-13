@@ -73,6 +73,27 @@
           <default>true</default>
           <control type="toggle"/>
         </setting>
+        <setting id="own_player" type="boolean" label="30115" help="30116">
+          <level>0</level>
+          <default>true</default>
+          <control type="toggle"/>
+        </setting>
+        <setting id="osd_chat" type="boolean" label="30117" help="30118">
+          <level>0</level>
+          <default>false</default>
+          <dependencies>
+            <dependency type="enable" setting="own_player">true</dependency>
+          </dependencies>
+          <control type="toggle"/>
+        </setting>
+        <setting id="theater" type="boolean" label="30119" help="30120">
+          <level>0</level>
+          <default>false</default>
+          <dependencies>
+            <dependency type="enable" setting="own_player">true</dependency>
+          </dependencies>
+          <control type="toggle"/>
+        </setting>
       </group>
     </category>
   </section>

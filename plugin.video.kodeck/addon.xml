@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodeck" name="Kodeck" version="0.2.2" provider-name="Pheromir">
+<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.0" provider-name="Pheromir">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -16,7 +16,8 @@
     <license>MIT</license>
     <source>https://github.com/Pheromir/kodeck</source>
     <website>https://github.com/Pheromir/kodeck</website>
-    <news>v0.2.2: previews change frames at an even pace: their sheets are fetched ahead
+    <news>v0.3.0: a player of its own: the chat's activity, chapters, highlights and bookmarks on the timeline, previews while seeking, the chat beside the video, theater mode
+v0.2.2: previews change frames at an even pace: their sheets are fetched ahead
 v0.2.1: pages named as in Tapedeck, the icon's rounded corners, rows scroll only at their edge
 v0.2.0: a window of its own: sidebar, home rows, grids, previews on focused tiles, a page per recording, the Play key
 v0.1.1: the address field starts with https://

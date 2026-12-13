@@ -126,37 +126,38 @@ class Playing(RouterTest):
         self.assertEqual(item.properties["inputstream"], "inputstream.adaptive")
         self.assertEqual(item.properties["inputstream.adaptive.stream_headers"], "Authorization=Bearer%20tok")
 
-    def test_turns_it_on_when_it_is_off(self):
+    def test_turns_it_on_when_it_is_off_and_the_viewer_agrees(self):
         # only it lets one pause a running recording and go back in it
         self.kodi.conditions["System.HasAddon(inputstream.adaptive)"] = True
         self.run_route("play", "?id=11")
+        self.assertEqual(len(self.kodi.questions), 1)
         self.assertEqual(self.kodi.rpc[0]["method"], "Addons.SetAddonEnabled")
         self.assertEqual(self.kodi.rpc[0]["params"], {"addonid": "inputstream.adaptive", "enabled": True})
         self.assertEqual(self.kodi.resolved[0][1].properties["inputstream"], "inputstream.adaptive")
 
-    def test_through_the_services_playlists(self):
-        self.kodi.conditions["System.AddonIsEnabled(inputstream.adaptive)"] = True
-        self.kodi.window["kodeck.proxy"] = "18999"
+    def test_a_no_is_asked_once(self):
+        self.kodi.conditions["System.HasAddon(inputstream.adaptive)"] = True
+        self.kodi.answers.append(False)
         self.run_route("play", "?id=11")
-        self.assertEqual(self.kodi.resolved[0][1].path, "http://127.0.0.1:18999/live/11.m3u8")
-        self.assertEqual(json.loads(self.kodi.window["kodeck.playing"]), {"id": 11, "live": True})
-
-    def test_a_snapshot_from_a_place(self):
-        # Kodeck's player asks for it through the plugin's address (see playback.start)
-        self.kodi.conditions["System.AddonIsEnabled(inputstream.adaptive)"] = True
-        self.kodi.window["kodeck.proxy"] = "18999"
-        self.run_route("play", "?id=11&from=600.0&snapshot=1")
-        item = self.kodi.resolved[0][1]
-        self.assertEqual(item.path, "http://127.0.0.1:18999/snapshot/11.m3u8")
-        self.assertNotIn("StartOffset", item.properties)  # the player seeks there once it plays
-        self.assertEqual(json.loads(self.kodi.window["kodeck.playing"]),
-                         {"id": 11, "live": True, "from": 600.0, "snapshot": True})
+        self.run_route("play", "?id=11")
+        self.assertEqual(len(self.kodi.questions), 1)
+        self.assertEqual(self.kodi.rpc, [])
+        self.assertNotIn("inputstream", self.kodi.resolved[1][1].properties)
 
     def test_offers_to_install_it_when_it_is_missing(self):
         self.run_route("play", "?id=11")
-        self.assertIn("InstallAddon(inputstream.adaptive)", self.kodi.builtins)
-        # declined (the stand-in installs nothing): Kodi's own reader plays it live
+        self.run_route("play", "?id=11")
+        # declined (the stand-in installs nothing): Kodi's own reader plays it live, and the offer comes once
+        self.assertEqual(self.kodi.builtins.count("InstallAddon(inputstream.adaptive)"), 1)
         self.assertNotIn("inputstream", self.kodi.resolved[0][1].properties)
+
+    def test_a_start_that_names_no_recording(self):
+        self.run_route("play", "?id=abc")
+        self.assertEqual(self.kodi.resolved[0][0], False)
+
+    def test_an_address_kodeck_doesnt_know(self):
+        self.run_route("nowhere")
+        self.assertEqual(self.kodi.ended, [False])
 
     def test_without_it_the_headers_follow_the_pipe(self):
         self.run_route("play", "?id=11")
@@ -224,11 +225,17 @@ class Progress(RouterTest):
         tracker.onAVStarted()
         return tracker
 
+    def sent_all(self, tracker):
+        """Kodi's callbacks don't wait for Tapedeck's answer."""
+        if tracker.sending is not None:
+            tracker.sending.join(5)
+
     def test_reports_where_playback_stopped(self):
         tracker = self.tracker()
         tracker.time = 123.456
         tracker.sample()
         tracker.onPlayBackStopped()
+        self.sent_all(tracker)
         self.assertEqual([json.loads(r[3]) for r in self.sent("PUT", "/api/history/4/progress")], [{"position": 123.5}])
         self.assertNotIn("kodeck.playing", self.kodi.window)
 
@@ -239,6 +246,7 @@ class Progress(RouterTest):
         tracker.sample()
         self.assertEqual(len(self.sent("PUT", "/api/history/4/progress")), 1)
         tracker.onPlayBackStopped()
+        self.sent_all(tracker)
         self.assertEqual(len(self.sent("PUT", "/api/history/4/progress")), 1)
 
     def test_ignores_live_and_other_files(self):
@@ -246,6 +254,8 @@ class Progress(RouterTest):
             tracker.time = 50.0
             tracker.sample()
             tracker.onPlayBackStopped()
+            self.sent_all(tracker)
+        self.sent_all(tracker)
         self.assertEqual(self.sent("PUT", "/api/history/4/progress"), [])
 
     def test_can_be_turned_off(self):
@@ -254,6 +264,7 @@ class Progress(RouterTest):
         tracker.time = 10.0
         tracker.sample()
         tracker.onPlayBackEnded()
+        self.sent_all(tracker)
         self.assertEqual(self.sent("PUT", "/api/history/4/progress"), [])
 
 

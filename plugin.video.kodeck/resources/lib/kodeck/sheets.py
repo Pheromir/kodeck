@@ -29,6 +29,7 @@ class Sheets(threading.Thread):
         self.generation = 0
         self.lock = threading.Lock()
         self.frames = []  # frames cut out, oldest first
+        self.unreadable = set()  # sheets Pillow couldn't read: said once, not for each of their frames
         shutil.rmtree(folder, ignore_errors=True)
         os.makedirs(folder, exist_ok=True)
 
@@ -45,16 +46,18 @@ class Sheets(threading.Thread):
         with self.lock:
             if os.path.exists(target):
                 return target
-            if Image is None or not self.ready(entry, sheet):
+            source = self.path(entry, sheet)
+            if Image is None or source in self.unreadable or not os.path.exists(source):
                 return None
             try:
-                with Image.open(self.path(entry, sheet)) as picture:
+                with Image.open(source) as picture:
                     width, height = picture.size[0] // items.SHEET_SIDE, picture.size[1] // items.SHEET_SIDE
                     box = (column * width, row * height, (column + 1) * width, (row + 1) * height)
                     picture.crop(box).convert("RGB").save(target + ".part", "JPEG", quality=88)
                 os.replace(target + ".part", target)
             except (OSError, ValueError) as e:
-                kodi.log("Preview frame %d of %d: %s" % (frame, entry["id"], e), xbmc.LOGWARNING)
+                self.unreadable.add(source)
+                kodi.log("Preview sheet %d of %d can't be read: %s" % (sheet, entry["id"], e), xbmc.LOGWARNING)
                 return None
             self.frames.append(target)
             while len(self.frames) > KEEP_FRAMES:
@@ -87,9 +90,13 @@ class Sheets(threading.Thread):
             except (api.ApiError, api.Unreachable) as e:
                 kodi.log("Preview sheet %d of %d: %s" % (sheet, entry["id"], e), xbmc.LOGWARNING)
                 continue
-            with open(target + ".part", "wb") as f:
-                f.write(data)
-            os.replace(target + ".part", target)
+            try:
+                with open(target + ".part", "wb") as f:
+                    f.write(data)
+                os.replace(target + ".part", target)
+            except OSError as e:
+                # the folder went with `stop` while this sheet was on its way, or the disk is full
+                kodi.log("Preview sheet %d of %d: %s" % (sheet, entry["id"], e), xbmc.LOGDEBUG)
 
     def stop(self):
         self.wanted.put((None, None, None, None))

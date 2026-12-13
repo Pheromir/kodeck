@@ -353,7 +353,7 @@ def osd_window(theater):
                            visible("!" + off)))
         parts.append(image((bw - 48) // 2, 16, 48, 48, "$INFO[ListItem.Art(icon)]", "50FFFFFF", visible(off)))
         button_layouts.append('<%s width="%d" height="%d">%s</%s>' % (tag, bw, bh, "".join(parts), tag))
-    count = len([b for b in osd_buttons() if not (theater and b == "chat")])
+    count = len(L.osd_buttons(theater))
     buttons = ('<control type="list" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
                '<orientation>horizontal</orientation><onup>%d</onup><scrolltime>0</scrolltime>\n%s\n</control>'
                % (L.OSD_BUTTONS, frame.x - (bw - 80) // 2, frame.buttons_y, bw * count, bh, L.OSD_SEEKBAR,
@@ -462,14 +462,6 @@ def osd_window(theater):
 </controls>
 </window>
 """ % (L.OSD_SEEKBAR, "\n".join(c for c in controls if c))
-
-
-def osd_buttons():
-    """The player's buttons, by name, as kodeck/osd.py lists them (read from there, as it imports Kodi)."""
-    import re
-    source = (PLUGIN / "resources" / "lib" / "kodeck" / "osd.py").read_text(encoding="utf-8")
-    block = source[source.index("BUTTONS = ("):source.index(")\n\n\n", source.index("BUTTONS = ("))]
-    return re.findall(r'\("(\w+)", \d+\)', block)
 
 
 if __name__ == "__main__":

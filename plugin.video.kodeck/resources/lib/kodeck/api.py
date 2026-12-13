@@ -1,8 +1,10 @@
+import gzip
+import http.client
 import json
 import ssl
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 TIMEOUT = 20
 
@@ -46,14 +48,27 @@ def _query(params):
     return urlencode([(k, v) for k, v in params.items() if v is not None and v != ""])
 
 
+class SameHostRedirect(HTTPRedirectHandler):
+    """Follows redirects, but keeps the token for the host it was meant for: urllib sends a request's headers on to
+    wherever the server redirects it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urlsplit(newurl).netloc.lower() != urlsplit(req.full_url).netloc.lower():
+            new.remove_header("Authorization")
+        return new
+
+
 class Client:
-    def __init__(self, base, token=None, verify=True, user_agent="Kodeck", opener=urlopen):
+    def __init__(self, base, token=None, verify=True, user_agent="Kodeck"):
         self.base = normalize_base(base)
         self.token = token or None
         self.verify = verify
         self.user_agent = user_agent
-        self._open = opener
-        self._context = None if verify else ssl._create_unverified_context()
+        handlers = [SameHostRedirect()]
+        if not verify:
+            handlers.append(HTTPSHandler(context=ssl._create_unverified_context()))
+        self._opener = build_opener(*handlers)
 
     def url(self, path, **params):
         query = _query(params)
@@ -71,7 +86,8 @@ class Client:
         return urlencode(self.headers(), quote_via=quote)
 
     def request(self, method, path, body=None, raw=False, **params):
-        headers = dict(self.headers(), Accept="application/json")
+        # gzip: a long list or a running recording's playlist, asked for again and again, is a fifth of its size
+        headers = dict(self.headers(), Accept="application/json", **{"Accept-Encoding": "gzip"})
         if self.user_agent:
             headers["User-Agent"] = self.user_agent
         data = None
@@ -80,16 +96,20 @@ class Client:
             headers["Content-Type"] = "application/json"
         request = Request(self.url(path, **params), data=data, headers=headers, method=method)
         try:
-            with self._open(request, timeout=TIMEOUT, context=self._context) as answer:
-                content = answer.read()
+            with self._opener.open(request, timeout=TIMEOUT) as answer:
+                content, status = _decoded(answer), answer.status
         except HTTPError as e:
             with e:
-                raise _error(e.code, e.read()) from None
-        except (URLError, OSError) as e:
+                raise _error(e.code, _decoded(e)) from None
+        except (URLError, OSError, http.client.HTTPException) as e:
             raise Unreachable(str(getattr(e, "reason", e))) from None
         if raw:
             return content
-        return json.loads(content.decode("utf-8")) if content else None
+        try:
+            return json.loads(content.decode("utf-8")) if content else None
+        except ValueError:
+            # a login page of a proxy in front, a captive portal, another server at that address
+            raise ApiError(status, "an answer that isn't Tapedeck's (no JSON): is the address right?") from None
 
     def get(self, path, **params):
         return self.request("GET", path, **params)
@@ -102,6 +122,16 @@ class Client:
 
     def delete(self, path):
         return self.request("DELETE", path)
+
+
+def _decoded(answer):
+    content = answer.read()
+    if (answer.headers.get("Content-Encoding") or "").lower() == "gzip":
+        try:
+            content = gzip.decompress(content)
+        except (OSError, EOFError):
+            raise Unreachable("the answer's compression is broken") from None
+    return content
 
 
 def with_kodi_headers(url, headers, verify=True, user_agent=None):

@@ -7,7 +7,7 @@ from . import kodi_stubs
 kodi_stubs.install()
 
 from kodeck import layout as L  # noqa: E402
-from kodeck import osd, progress  # noqa: E402
+from kodeck import chatview, live, osd, progress, timeline  # noqa: E402
 from kodeck.api import Client  # noqa: E402
 
 from .stub_server import StubServer  # noqa: E402
@@ -74,7 +74,8 @@ class OsdTest(unittest.TestCase):
         return self.dialog.getProperty(key)
 
     def test_shows_the_recording_and_where_it_plays(self):
-        self.assertTrue(wait_for(lambda: self.prop("kodeck.stats")))
+        # the heatmap comes from the worker: the tick after it has the chat's rate too
+        self.assertTrue(wait_for(lambda: "messages" in self.prop("kodeck.stats")))
         self.assertEqual(self.prop("kodeck.channel"), "VexaPlays")
         self.assertEqual(self.prop("kodeck.title"), "Speedruns all day")
         self.assertEqual(self.prop("kodeck.chapter"), "Intro")
@@ -83,7 +84,7 @@ class OsdTest(unittest.TestCase):
         self.assertEqual(self.prop("kodeck.stats"), "120 viewers · 20 messages/min")
         self.assertAlmostEqual(self.dialog.getControl(L.OSD_PROGRESS).percent, 100 / 36)
         self.assertTrue(self.dialog.getControl(L.OSD_TIMELINE).image.endswith(".png"))
-        self.assertEqual(len(self.dialog.getControl(L.OSD_BUTTONS).items), len(osd.buttons(self.look.theater)))
+        self.assertEqual(len(self.dialog.getControl(L.OSD_BUTTONS).items), len(L.osd_buttons(self.look.theater, False)))
 
     def test_player_keys_are_kodis(self):
         # Kodi pauses and stops itself, also with these windows in front: they only show the controls
@@ -166,10 +167,10 @@ class OsdTest(unittest.TestCase):
         self.assertEqual(len([b for b in self.kodi.builtins if b.startswith("ActivateWindow")]), 1)
 
     def test_bookmark(self):
-        self.dialog.press("bookmark")
+        self.dialog.press("bookmark")  # saved on the worker, not while the key's thread waits
+        self.assertTrue(wait_for(lambda: self.kodi.notifications == ["Bookmark set at 1:40"]))
         self.assertEqual(self.bookmarks, [{"id": 1, "at": 100.0, "note": ""}])
         self.assertEqual(self.dialog.bookmarks, self.bookmarks)
-        self.assertEqual(self.kodi.notifications, ["Bookmark set at 1:40"])
 
     def test_chat(self):
         self.assertEqual(self.prop("kodeck.chat"), "")
@@ -195,6 +196,35 @@ class OsdTest(unittest.TestCase):
         self.assertTrue(self.dialog.closed.wait(5))
         self.assertEqual(self.kodi.player["stops"], 0)
         self.assertTrue(self.dialog.reopen)
+
+    def test_the_ticker_survives_what_goes_wrong(self):
+        calls = []
+
+        def broken(position):
+            calls.append(position)
+            raise TypeError("something unforeseen")
+
+        self.dialog.show_position = broken
+        self.assertTrue(wait_for(lambda: len(calls) >= 3))  # tick after tick, though each fails
+        errors = [m for level, m in self.kodi.log if "something unforeseen" in m]
+        self.assertEqual(len(errors), 1)  # and the same error is logged once, not four times a second
+
+    def test_the_chat_is_asked_for_again_after_an_error(self):
+        chatview.RETRY = 0.3
+        self.addCleanup(setattr, chatview, "RETRY", 30)
+        chat = self.stub.routes[("GET", "/api/history/7/chat")]
+        self.stub.routes[("GET", "/api/history/7/chat")] = (502, "Bad gateway")
+        self.dialog.chat.feed = timeline.ChatFeed(self.dialog.chat.fetch)  # theater mode has fetched it already
+        if not self.look.theater:
+            self.dialog.press("chat")
+        self.assertTrue(wait_for(lambda: self.prop("kodeck.chatnote") == "The chat can't be reached right now"))
+        self.stub.routes[("GET", "/api/history/7/chat")] = chat
+        self.assertTrue(wait_for(lambda: len(self.dialog.getControl(L.OSD_CHAT).items) == 2))
+        self.assertEqual(self.prop("kodeck.chatnote"), "")
+
+    def test_titles_lose_kodis_formatting(self):
+        self.dialog.entry["titles"] = [{"start": 0, "end": 3600, "title": "[COLOR red]LOUD[/COLOR] [EN] run"}]
+        self.assertTrue(wait_for(lambda: self.prop("kodeck.title") == "LOUD [EN] run"))
 
     def test_closes_once_playback_stops(self):
         closed = self.dialog.closed
@@ -242,23 +272,23 @@ class LiveTest(unittest.TestCase):
         self.addCleanup(self.stub.close)
         self.kodi.settings.update(server_url=self.stub.base, token="tok")
         self.kodi.player.update(time=3500.0, total=3590.0)
-        self.kodi.window[osd.kodi.PROXY] = "18999"
+        self.kodi.window[osd.kodi.PROXY] = "http://127.0.0.1:18999/s3cret"
         self.kodi.conditions["System.AddonIsEnabled(inputstream.adaptive)"] = True
-        osd.xbmc.Player.playing_file = "http://127.0.0.1:18999/live/7.m3u8"
+        osd.xbmc.Player.playing_file = "http://127.0.0.1:18999/s3cret/live/7.m3u8"
         self.addCleanup(setattr, osd.xbmc.Player, "playing_file", "")
         self.entry = dict(ENTRY, status="recording", ended_at=None, started_at=int(time.time()) - 3600)
         self.stall = False
         test = self
-        osd.PROXY = type("Proxy", (), {"last_part": {7: 1800.0}, "length": {7: 3590.0},
+        osd.PROXY = type("Proxy", (), {"last_part": {7: 1800.0}, "length": {7: 3590.0}, "ended": set(),
                                        "stalled": lambda proxy, history_id, after: test.stall})()
         self.addCleanup(setattr, osd, "PROXY", None)
         self.played = []
-        osd.playback.xbmc.Player.play = lambda player, path, item=None: self.played.append((path, item))
-        self.addCleanup(delattr, osd.playback.xbmc.Player, "play")
+        osd.xbmc.Player.play = lambda player, path, item=None: self.played.append((path, item))
+        self.addCleanup(delattr, osd.xbmc.Player, "play")
 
     def open(self, **extra):
         if extra.get("snapshot"):
-            osd.xbmc.Player.playing_file = "http://127.0.0.1:18999/snapshot/7.m3u8"
+            osd.xbmc.Player.playing_file = "http://127.0.0.1:18999/s3cret/snapshot/7.m3u8"
         dialog = osd.Osd(osd.Osd.XML, "", "default", "1080i")
         dialog.client, dialog.entry = Client(self.stub.base, "tok"), dict(self.entry)
         for key, value in extra.items():
@@ -316,7 +346,7 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(dialog.getProperty("kodeck.held"), "1")
         # it grows again: on it goes
         self.kodi.conditions["Player.Paused"] = True
-        self.stall = False
+        osd.PROXY.length[7] = 3650.0
         self.assertTrue(wait_for(lambda: not self.kodi.player["paused"]))
         self.assertEqual(dialog.getProperty("kodeck.held"), "")
 
@@ -327,8 +357,8 @@ class LiveTest(unittest.TestCase):
         self.assertFalse(self.kodi.player["paused"])
 
     def test_goes_to_the_chosen_place_once_it_plays(self):
-        osd.START_AFTER = 0.2
-        self.addCleanup(setattr, osd, "START_AFTER", 3.0)
+        live.START_AFTER = 0.2
+        self.addCleanup(setattr, live, "START_AFTER", 3.0)
         self.open(start_at=2400.0)
         self.assertTrue(wait_for(lambda: self.kodi.player["seeks"] == [2400.0]))
 

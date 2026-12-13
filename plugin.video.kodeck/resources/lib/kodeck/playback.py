@@ -11,6 +11,8 @@ import xbmcgui
 from . import api, items, kodi
 
 FANART = os.path.join(kodi.PATH, "fanart.jpg")
+ADAPTIVE = "inputstream.adaptive"
+ADAPTIVE_DECLINED = "kodeck.adaptive.declined"  # home window property: asked since Kodi started, and it was a no
 
 
 def save_subtitles(client, history_id):
@@ -25,31 +27,38 @@ def save_subtitles(client, history_id):
 def adaptive():
     """Whether inputstream.adaptive can play a running recording: only it lets one pause it and go back in it, Kodi's
     own HLS reader plays it live only. One that is missing (LibreELEC doesn't bring it) Kodi offers to install from
-    its repository, asking first; one that is installed but off is turned on."""
-    if xbmc.getCondVisibility("System.AddonIsEnabled(inputstream.adaptive)"):
+    its repository; one that is turned off is turned on, once the viewer agrees. A no holds until Kodi starts again,
+    so the question doesn't come with every running recording."""
+    if xbmc.getCondVisibility("System.AddonIsEnabled(%s)" % ADAPTIVE):
         return True
-    if not xbmc.getCondVisibility("System.HasAddon(inputstream.adaptive)"):
-        kodi.log("inputstream.adaptive is missing: asking to install it for running recordings")
-        xbmc.executebuiltin("InstallAddon(inputstream.adaptive)", True)
-        if not xbmc.getCondVisibility("System.HasAddon(inputstream.adaptive)"):
-            kodi.log("inputstream.adaptive not installed: the running recording plays live only", xbmc.LOGWARNING)
-            return False
-        if xbmc.getCondVisibility("System.AddonIsEnabled(inputstream.adaptive)"):
+    home = kodi.home()
+    if home.getProperty(ADAPTIVE_DECLINED):
+        return False
+    if xbmc.getCondVisibility("System.HasAddon(%s)" % ADAPTIVE):
+        if xbmcgui.Dialog().yesno("Kodeck", kodi.t(30531)):
+            answer = json.loads(xbmc.executeJSONRPC(json.dumps({
+                "jsonrpc": "2.0", "id": 1, "method": "Addons.SetAddonEnabled",
+                "params": {"addonid": ADAPTIVE, "enabled": True},
+            })))
+            kodi.log("Turning %s on for running recordings: %s" % (ADAPTIVE, answer.get("result", answer.get("error"))))
+            if answer.get("result") == "OK":
+                return True
+    else:
+        kodi.log("%s is missing: asking to install it for running recordings" % ADAPTIVE)
+        xbmc.executebuiltin("InstallAddon(%s)" % ADAPTIVE, True)
+        if xbmc.getCondVisibility("System.AddonIsEnabled(%s)" % ADAPTIVE):
             return True
-    answer = json.loads(xbmc.executeJSONRPC(json.dumps({
-        "jsonrpc": "2.0", "id": 1, "method": "Addons.SetAddonEnabled",
-        "params": {"addonid": "inputstream.adaptive", "enabled": True},
-    })))
-    kodi.log("Turning inputstream.adaptive on for running recordings: %s" % answer.get("result", answer.get("error")))
-    return answer.get("result") == "OK"
+    kodi.log("Without %s the running recording plays live only" % ADAPTIVE, xbmc.LOGWARNING)
+    home.setProperty(ADAPTIVE_DECLINED, "1")
+    return False
 
 
 def proxy_url(history_id, snapshot=False):
     """The service's playlist for a running recording (see liveproxy.py), None while the service doesn't run."""
-    port = kodi.home().getProperty(kodi.PROXY)
-    if not port:
+    address = kodi.home().getProperty(kodi.PROXY)
+    if not address:
         return None
-    return "http://127.0.0.1:%s/%s/%d.m3u8" % (port, "snapshot" if snapshot else "live", history_id)
+    return "%s/%s/%d.m3u8" % (address, "snapshot" if snapshot else "live", history_id)
 
 
 def playable_item(client, entry, snapshot=False):
@@ -97,21 +106,19 @@ def announce(entry, offset=None, snapshot=False):
     kodi.home().setProperty(kodi.PLAYING, json.dumps(started))
 
 
-def start(client, entry, offset=None, snapshot=False):
-    """Plays `entry` from Kodeck's window or player, from `offset` seconds when given. A running recording goes
-    through the plugin's address, which resolves to the service's playlist: Kodi keeps what it saves about a played
-    item under the address it was asked to play, and asking the service's playlist for it when playback stops would
-    keep Kodi waiting (it asks while the service can't answer)."""
-    if items.is_live(entry):
-        query = {"id": entry["id"]}
-        if offset:
-            query["from"] = "%.1f" % offset
-        if snapshot:
-            query["snapshot"] = "1"
-        xbmc.Player().play("plugin://%s/play?%s" % (kodi.ID, urlencode(query)))
-        return
-    item = playable_item(client, entry)
+def start(entry, offset=None, snapshot=False):
+    """Plays `entry` from Kodeck's window or player, from `offset` seconds when given, through the plugin's address,
+    which resolves to what plays (router.play). Kodi writes the address it is asked to play into its log, and keeps
+    what it saves about a played item under it: the recording's own address carries the device's token, and asking
+    the service's playlist of a running recording when playback stops would keep Kodi waiting."""
+    query = {"id": entry["id"]}
     if offset:
+        query["from"] = "%.1f" % offset
+    if snapshot:
+        query["snapshot"] = "1"
+    address = "plugin://%s/play?%s" % (kodi.ID, urlencode(query))
+    item = xbmcgui.ListItem(path=address, offscreen=True)
+    if offset and (snapshot or not items.is_live(entry)):
+        # Kodi keeps the start of the item it was asked to play for what the address resolves to
         item.setProperty("StartOffset", "%.1f" % offset)
-    announce(entry)
-    xbmc.Player().play(item.getPath(), item)
+    xbmc.Player().play(address, item)

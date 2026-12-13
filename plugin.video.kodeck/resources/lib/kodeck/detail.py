@@ -25,7 +25,7 @@ class Detail(xbmcgui.WindowXMLDialog):
         self.setProperty("kodeck.channel", shown["channel"])
         self.setProperty("kodeck.title", shown["title"])
         self.setProperty("kodeck.meta", items.meta_line(entry, now))
-        self.setProperty("kodeck.plot", ((entry.get("summary") or {}).get("summary") or "").strip())
+        self.setProperty("kodeck.plot", items.plain_lines((entry.get("summary") or {}).get("summary")).strip())
         self.setProperty("kodeck.live", "true" if shown["live"] else "")
         resume = shown["resume"]
         if shown["live"]:
@@ -39,7 +39,7 @@ class Detail(xbmcgui.WindowXMLDialog):
             self.setProperty("kodeck.button60", kodi.t(30030))
         chapters = self.getControl(CHAPTERS)
         for chapter in entry.get("chapters") or []:
-            item = xbmcgui.ListItem(chapter.get("title") or "", items.length_text(chapter["start"]), offscreen=True)
+            item = xbmcgui.ListItem(items.plain(chapter.get("title")), items.length_text(chapter["start"]), offscreen=True)
             item.setProperty("start", str(chapter["start"]))
             chapters.addItem(item)
         self.setFocusId(RESUME)

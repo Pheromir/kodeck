@@ -21,7 +21,7 @@ Kodeck is a Kodi add-on for Tapedeck, a server that records Twitch, YouTube, Kic
 
 With the repository, Kodi keeps Kodeck up to date:
 
-1. Download [repository.kodeck-1.0.0.zip](https://pheromir.github.io/kodeck/repository.kodeck-1.0.0.zip) and copy it to the Kodi device, or add `https://pheromir.github.io/kodeck/` as a file source in Kodi's file manager.
+1. Download [repository.kodeck-1.0.1.zip](https://pheromir.github.io/kodeck/repository.kodeck-1.0.1.zip) and copy it to the Kodi device, or add `https://pheromir.github.io/kodeck/` as a file source in Kodi's file manager.
 2. **Settings → Add-ons → Install from zip file**, and pick the ZIP. Allow unknown sources if Kodi asks.
 3. **Install from repository → Kodeck Repository → Video add-ons → Kodeck**.
 
@@ -63,18 +63,26 @@ If Kodi gives up on a saved recording after about 10 seconds (its log says `erro
 
 Turning HTTP/2 off for Tapedeck's host in the proxy works too.
 
+## Security
+
+- The device's token is kept in the add-on's settings, as Kodi keeps all settings: in plain text in its profile. Remove the device in Tapedeck to end it.
+- Everything plays through the plugin's own address (`plugin://plugin.video.kodeck/play?id=…`), which resolves to the recording: Kodi writes the address it is asked to play into its log, and the recording's carries the token. Kodi's debug log still shows the requests' headers.
+- The token is sent to Tapedeck's host only, not to one a redirect leads to. With **Check the TLS certificate** off, nothing proves that host is Tapedeck.
+- The service's playlists for running recordings answer on 127.0.0.1 only, under an address with a secret of this Kodi session.
+- The repository gives a SHA-256 hash for each ZIP, which Kodi checks after downloading.
+
 ## Development
 
 Plain Python 3 without dependencies; `segno` (BSD-3) is included for the QR code.
 
 ```sh
 python -m unittest discover -s tests -t .   # tests, with stand-ins for Kodi's modules and Tapedeck
-python tools/build.py                       # dist/: both ZIPs, addons.xml and its .md5, index.html
+python tools/build.py                       # dist/: both ZIPs with their .sha256, addons.xml and its .md5, index.html
 python tools/make_art.py                    # icon, fanart, the window's textures and icons (needs Pillow)
 python tools/make_skin.py                   # the window's, the detail page's and the player's XML, from kodeck/layout.py
 ```
 
-`plugin.video.kodeck/` is the add-on: `default.py` opens the window (or the lists), `service.py` saves the position and opens Kodeck's player over the video. The code is in `resources/lib/kodeck/`: `api.py` talks to Tapedeck, `device.py` links the device (RFC 8628), `items.py` turns Tapedeck's answers into tiles and list entries, `layout.py` holds the window's sizes; `timeline.py` holds what the player shows (times in the video, the timeline picture as a PNG, the chat), `liveproxy.py` the playlists the service serves for running recordings (InputStream Adaptive starts Tapedeck's at its last part and fails seeking across its parts: the live form leaves the parts' boundaries out, a snapshot with an end reaches the earlier parts); these don't import Kodi. `gui.py` (the window and its previews), `detail.py`, `osd.py` (the player's windows, which the service opens in place of Kodi's fullscreen video), `sheets.py`, `playback.py`, `link.py`, `router.py` and `progress.py` are the Kodi side. The windows' XML is written by `tools/make_skin.py`. Previews (a focused tile's stills, the frame over the seek bar) are frames `sheets.py` cuts out of Tapedeck's preview sheets with Pillow, which Kodi brings: Kodi can't show part of a picture, and a list's item layouts, chosen once rather than per item, can't place a sheet under a clip.
+`plugin.video.kodeck/` is the add-on: `default.py` opens the window (or the lists), `service.py` saves the position and opens Kodeck's player over the video. The code is in `resources/lib/kodeck/`: `api.py` talks to Tapedeck, `device.py` links the device (RFC 8628), `items.py` turns Tapedeck's answers into tiles and list entries, `layout.py` holds the window's sizes; `timeline.py` holds what the player shows (times in the video, the timeline picture as a PNG, the chat), `worker.py` runs what asks Tapedeck off the threads that draw, `liveproxy.py` the playlists the service serves for running recordings (InputStream Adaptive starts Tapedeck's at its last part and fails seeking across its parts: the live form leaves the parts' boundaries out, a snapshot with an end reaches the earlier parts); these don't import Kodi. `gui.py` (the window and its previews), `detail.py`, `osd.py` (the player's windows, which the service opens in place of Kodi's fullscreen video) with `live.py` (a running recording's own steps) and `chatview.py`, `sheets.py`, `playback.py`, `link.py`, `router.py` and `progress.py` are the Kodi side. The windows' XML is written by `tools/make_skin.py`. Previews (a focused tile's stills, the frame over the seek bar) are frames `sheets.py` cuts out of Tapedeck's preview sheets with Pillow, which Kodi brings: Kodi can't show part of a picture, and a list's item layouts, chosen once rather than per item, can't place a sheet under a clip.
 
 To release, raise `version` in `plugin.video.kodeck/addon.xml` and add a line to `<news>`. Then run `tools/build.py` and publish `dist/` on the `gh-pages` branch.
 

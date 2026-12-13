@@ -399,3 +399,11 @@ msgstr ""
 msgctxt "#30122"
 msgid "On the player's timeline, presses close together move further each time: 10 s, then 30 s, 1 min and 5 min. Off: every press moves 10 s."
 msgstr ""
+
+msgctxt "#30530"
+msgid "The chat can't be reached right now"
+msgstr ""
+
+msgctxt "#30531"
+msgid "InputStream Adaptive is turned off. Only with it can a running recording be paused and gone back in. Turn it on?"
+msgstr ""

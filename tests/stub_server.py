@@ -8,6 +8,7 @@ class StubServer:
 
     def __init__(self, routes):
         self.routes = routes
+        self.headers = {}  # extra answer headers per `(method, path)`
         self.requests = []
         stub = self
 
@@ -21,6 +22,8 @@ class StubServer:
                 data = payload if isinstance(payload, bytes) else (
                     json.dumps(payload).encode() if not isinstance(payload, str) else payload.encode())
                 self.send_response(status)
+                for name, value in (stub.headers.get((self.command, self.path.split("?")[0])) or {}).items():
+                    self.send_header(name, value)
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)

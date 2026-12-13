@@ -6,7 +6,10 @@ Chapters, titles, highlights, bookmarks, paid messages, chat and the heatmap cou
 
 import bisect
 import struct
+import threading
 import zlib
+
+from .items import plain
 
 ACCENT = (124, 58, 237)
 LIVE = (229, 72, 77)
@@ -197,11 +200,6 @@ def chat_color(message):
     return "FF%02X%02X%02X" % (r, g, b)
 
 
-def plain(text):
-    """Text as Kodi shows it as is: its formatting tags start with `[`, which a chat message may have."""
-    return (text or "").replace("[", "(").replace("]", ")").replace("\n", " ")
-
-
 NARROW = set("ijlI.,;:'!|`")
 SLIM = set("frt()[]{}/\\-\"* ")
 WIDE = set("mwMW@%")
@@ -295,27 +293,41 @@ class ChatFeed:
         self.fetch = fetch
         self.messages = []
         self.start = self.end = None
+        self.lock = threading.Lock()  # the player fetches on its worker and shows from its ticker
+
+    def needs(self, secs):
+        """Whether `update` would fetch for `secs`."""
+        with self.lock:
+            return self.start is None or not self.start <= secs <= self.end - 20
 
     def update(self, secs):
         """Fetches what `secs` needs; True when the messages changed."""
-        if self.start is not None and self.start <= secs <= self.end - 20:
+        with self.lock:
+            start, end, messages = self.start, self.end, self.messages
+        if start is not None and start <= secs <= end - 20:
             return False
-        if self.start is not None and self.start <= secs <= self.end:
-            found = self.fetch(self.end, secs + self.AHEAD, 0)
-            seen = {(m["at"], m.get("user"), m.get("text")) for m in self.messages if m["at"] >= self.end - 1}
-            self.messages += [m for m in found if (m["at"], m.get("user"), m.get("text")) not in seen]
-            self.messages = self.messages[-3 * self.LIMIT:]
+        if start is not None and start <= secs <= end:
+            found = self.fetch(end, secs + self.AHEAD, 0)
+            seen = {(m["at"], m.get("user"), m.get("text")) for m in messages if m["at"] >= end - 1}
+            messages = (messages + [m for m in found if (m["at"], m.get("user"), m.get("text")) not in seen])
+            messages = messages[-3 * self.LIMIT:]
+            # what was cut off the front is no longer here to show
+            start = max(start, messages[0]["at"]) if len(messages) == 3 * self.LIMIT else start
         else:
             found = self.fetch(max(0, secs), secs + self.AHEAD, self.EARLIER)
-            self.messages = list(found)
-            self.start = min([secs] + [m["at"] for m in found])
-        self.end = secs + self.AHEAD
+            messages = list(found)
+            start = min([secs] + [m["at"] for m in found])
+        end = secs + self.AHEAD
         if len(found) >= self.LIMIT:
             # more than a fetch gives: go on from the last one there is
-            self.end = max(secs + 1, found[-1]["at"])
+            end = max(secs + 1, found[-1]["at"])
+        with self.lock:
+            self.start, self.end, self.messages = start, end, messages
         return True
 
     def shown(self, secs, count):
         """The last `count` messages up to `secs`."""
-        index = bisect.bisect_right([m["at"] for m in self.messages], secs)
-        return self.messages[max(0, index - count):index]
+        with self.lock:
+            messages = self.messages
+        index = bisect.bisect_right([m["at"] for m in messages], secs)
+        return messages[max(0, index - count):index]

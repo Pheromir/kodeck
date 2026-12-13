@@ -35,6 +35,8 @@ class State:
         self.inputs = []
         self.selects = []
         self.rpc = []
+        self.questions = []
+        self.answers = []
         self.window_id = 13000
         self.choices = []
         self.conditions = {}
@@ -136,6 +138,10 @@ class Dialog:
     def ok(self, heading, message):
         state.oks.append(message)
         return True
+
+    def yesno(self, heading, message, nolabel="", yeslabel="", autoclose=0):
+        state.questions.append(message)
+        return state.answers.pop(0) if state.answers else True
 
     def select(self, heading, labels, autoclose=0, preselect=-1, useDetails=False):
         state.selects.append((labels, preselect))

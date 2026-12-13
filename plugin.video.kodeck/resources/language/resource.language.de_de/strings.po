@@ -399,3 +399,11 @@ msgstr "Beim Spulen schneller werden"
 msgctxt "#30122"
 msgid "On the player's timeline, presses close together move further each time: 10 s, then 30 s, 1 min and 5 min. Off: every press moves 10 s."
 msgstr "Auf der Zeitleiste des Players springen schnell aufeinanderfolgende Tastendrücke immer weiter: 10 s, dann 30 s, 1 min und 5 min. Aus: Jeder Druck springt 10 s."
+
+msgctxt "#30530"
+msgid "The chat can't be reached right now"
+msgstr "Der Chat ist gerade nicht erreichbar"
+
+msgctxt "#30531"
+msgid "InputStream Adaptive is turned off. Only with it can a running recording be paused and gone back in. Turn it on?"
+msgstr "InputStream Adaptive ist ausgeschaltet. Nur damit lässt sich eine laufende Aufnahme pausieren und zurückspulen. Einschalten?"

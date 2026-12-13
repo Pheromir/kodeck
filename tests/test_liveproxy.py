@@ -90,5 +90,25 @@ class ProxyTest(unittest.TestCase):
     def test_errors(self):
         for path, status in (("/live/9.m3u8", 502), ("/other/7.m3u8", 404), ("/live/x.m3u8", 404)):
             with self.assertRaises(Exception) as caught:
-                urlopen("http://127.0.0.1:%d%s" % (self.proxy.port, path))
+                urlopen(self.proxy.address + path)
             self.assertEqual(caught.exception.code, status)
+
+    def test_only_with_the_secret(self):
+        from urllib.request import Request
+        for address in ("http://127.0.0.1:%d/live/7.m3u8" % self.proxy.port,
+                        "http://127.0.0.1:%d/wrong/live/7.m3u8" % self.proxy.port):
+            with self.assertRaises(Exception) as caught:
+                urlopen(address)
+            self.assertEqual(caught.exception.code, 404)
+        with self.assertRaises(Exception) as caught:
+            urlopen(Request("http://127.0.0.1:%d/wrong/live/7.m3u8" % self.proxy.port, method="HEAD"))
+        self.assertEqual(caught.exception.code, 404)
+        self.assertEqual(self.fetched, [])
+
+    def test_only_for_this_host(self):
+        # a page elsewhere reaching 127.0.0.1 through a name of its own (DNS rebinding) names that host
+        from urllib.request import Request
+        with self.assertRaises(Exception) as caught:
+            urlopen(Request(self.proxy.url(7), headers={"Host": "evil.example:%d" % self.proxy.port}))
+        self.assertEqual(caught.exception.code, 404)
+        self.assertEqual(self.fetched, [])

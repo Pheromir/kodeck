@@ -59,6 +59,33 @@ class ClientAgainstServer(unittest.TestCase):
             self.client.post("/auth/device/token", {"device_code": "x"})
         self.assertEqual((e.exception.status, e.exception.body), (400, {"error": "authorization_pending"}))
 
+    def test_an_answer_that_isnt_json(self):
+        # a proxy's login page, say
+        self.stub.routes[("GET", "/api/history")] = (200, "<html>Sign in</html>")
+        with self.assertRaises(api.ApiError) as e:
+            self.client.get("/history")
+        self.assertIn("no JSON", e.exception.message)
+
+    def test_reads_gzip(self):
+        import gzip
+        self.stub.routes[("GET", "/api/history")] = (200, gzip.compress(b'[{"id": 4}]'))
+        self.stub.headers[("GET", "/api/history")] = {"Content-Encoding": "gzip"}
+        self.assertEqual(self.client.get("/history"), [{"id": 4}])
+        self.assertEqual(self.stub.requests[-1][2]["Accept-Encoding"], "gzip")
+
+    def test_the_token_stays_with_its_host(self):
+        other = StubServer({("GET", "/elsewhere"): (200, {"ok": True})})
+        self.addCleanup(other.close)
+        self.stub.routes[("GET", "/api/history")] = (302, b"")
+        self.stub.headers[("GET", "/api/history")] = {"Location": other.base + "/elsewhere"}
+        self.stub.routes[("GET", "/api/continue")] = (302, b"")
+        self.stub.headers[("GET", "/api/continue")] = {"Location": self.stub.base + "/api/channels2"}
+        self.stub.routes[("GET", "/api/channels2")] = (200, [])
+        self.assertEqual(self.client.get("/history"), {"ok": True})
+        self.assertNotIn("Authorization", other.requests[-1][2])  # redirected to another host: without the token
+        self.assertEqual(self.client.get("/continue"), [])
+        self.assertEqual(self.stub.requests[-1][2]["Authorization"], "Bearer tok en")  # the same host: with it
+
     def test_no_server_is_unreachable(self):
         self.stub.close()
         with self.assertRaises(api.Unreachable):

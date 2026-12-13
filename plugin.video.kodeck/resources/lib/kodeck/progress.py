@@ -2,6 +2,7 @@
 plays, and serves running recordings' playlists (see liveproxy.py)."""
 
 import json
+import threading
 import time
 
 import xbmc
@@ -16,6 +17,7 @@ class Tracker(xbmc.Player):
     def __init__(self):
         super().__init__()
         self.session = None  # Kodeck's own controls over the video
+        self.sending = None  # the thread telling Tapedeck where playback stopped
         self.reset()
 
     def reset(self):
@@ -25,7 +27,7 @@ class Tracker(xbmc.Player):
         self.reported_at = 0.0
 
     def onAVStarted(self):
-        self.report()
+        self.report(wait=False)
         self.reset()
         self.close_controls()
         started = kodi.home().getProperty(kodi.PLAYING)
@@ -60,18 +62,29 @@ class Tracker(xbmc.Player):
         if time.monotonic() - self.reported_at >= REPORT_EVERY:
             self.report()
 
-    def report(self):
+    def report(self, wait=True):
+        """Tells Tapedeck where playback is. From Kodi's callbacks without waiting for the answer: a slow network
+        would hold up the next one, such as another recording starting and its player opening."""
         if self.history_id is None or not kodi.setting_bool("report_progress"):
             return
         self.reported_at = time.monotonic()
-        position = round(self.position, 1)
+        history_id, position = self.history_id, round(self.position, 1)
         if position == self.reported:
             return
+        self.reported = position
+        if wait:
+            self.send(history_id, position)
+        else:
+            self.sending = threading.Thread(target=self.send, args=(history_id, position), daemon=True)
+            self.sending.start()
+
+    def send(self, history_id, position):
         try:
-            kodi.client().put("/history/%d/progress" % self.history_id, {"position": position})
-            self.reported = position
+            kodi.client().put("/history/%d/progress" % history_id, {"position": position})
         except (ApiError, Unreachable) as e:
-            kodi.log("Saving the position of %d failed: %s" % (self.history_id, e), xbmc.LOGWARNING)
+            kodi.log("Saving the position of %d failed: %s" % (history_id, e), xbmc.LOGWARNING)
+            if self.history_id == history_id and self.reported == position:
+                self.reported = None  # the next report tries again
 
     def close_controls(self):
         if self.session is not None:
@@ -80,12 +93,12 @@ class Tracker(xbmc.Player):
 
     def onPlayBackStopped(self):
         self.close_controls()
-        self.report()
+        self.report(wait=False)
         self.reset()
 
     def onPlayBackEnded(self):
         self.close_controls()
-        self.report()
+        self.report(wait=False)
         self.reset()
 
     def onPlayBackError(self):
@@ -94,7 +107,7 @@ class Tracker(xbmc.Player):
 
 
 def start_proxy():
-    """The playlists for running recordings, on a free port the plugin finds in a home window property."""
+    """The playlists for running recordings, at an address the plugin finds in a home window property."""
 
     def fetch(history_id):
         return kodi.client().request("GET", "/history/%d/live.m3u8" % history_id, raw=True).decode("utf-8")
@@ -104,7 +117,7 @@ def start_proxy():
 
     proxy = liveproxy.Proxy(fetch, base)
     osd.PROXY = proxy
-    kodi.home().setProperty(kodi.PROXY, str(proxy.port))
+    kodi.home().setProperty(kodi.PROXY, proxy.address)
     return proxy
 
 
@@ -116,5 +129,7 @@ def run():
         tracker.sample()
     tracker.close_controls()
     tracker.report()
+    if tracker.sending is not None:
+        tracker.sending.join(5)  # Kodi stopped playback as it shuts down: let that last position reach Tapedeck
     kodi.home().clearProperty(kodi.PROXY)
     proxy.close()

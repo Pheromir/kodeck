@@ -1,5 +1,6 @@
 """What a list entry shows, from Tapedeck's answers, without anything of Kodi."""
 
+import re
 import time
 
 from .api import with_kodi_headers
@@ -7,8 +8,27 @@ from .api import with_kodi_headers
 LIVE_THUMB_SECS = 60  # Tapedeck renews a running recording's thumbnail every 30 s; Kodi caches by address
 
 
+# What Kodi's labels take as formatting; a title, a name or a chat message with one would restyle the text around it
+KODI_TAGS = re.compile(r"\[/?(?:B|I|LIGHT|UPPERCASE|LOWERCASE|CAPITALIZE|CR|COLOR(?: [^\]]*)?|TABS(?: [^\]]*)?)\]", re.I)
+
+
+def plain(text):
+    """A text someone else wrote (a streamer's title, a channel's name, a chat message) for one of Kodi's labels:
+    on one line and without Kodi's formatting tags. Other brackets stay, as in "[EN] Speedruns"."""
+    text = (text or "").replace("\r", " ").replace("\n", " ")
+    previous = None
+    while previous != text:  # "[[B]B]" would leave a tag behind
+        previous, text = text, KODI_TAGS.sub("", text)
+    return text
+
+
+def plain_lines(text):
+    """`plain` for a text of several lines, which keeps them."""
+    return "\n".join(plain(line) for line in (text or "").splitlines())
+
+
 def channel_name(entry):
-    return entry.get("display_name") or entry.get("login") or ""
+    return plain(entry.get("display_name") or entry.get("login") or "")
 
 
 def date_text(ts):
@@ -44,16 +64,16 @@ def video_seconds(entry, now):
 
 
 def label(entry):
-    title = (entry.get("title") or "").strip() or date_text(entry["started_at"])
+    title = plain(entry.get("title")).strip() or date_text(entry["started_at"])
     return "%s – %s" % (channel_name(entry), title)
 
 
 def plot(entry, t):
-    lines = [(entry.get("title") or "").strip()]
+    lines = [plain(entry.get("title")).strip()]
     lines.append(t(30401) % channel_name(entry))
     lines.append(t(30402) % date_text(entry["started_at"]))
     if entry.get("game_name"):
-        lines.append(t(30405) % entry["game_name"])
+        lines.append(t(30405) % plain(entry["game_name"]))
     if entry.get("resolution"):
         lines.append(t(30403) % entry["resolution"])
     if (entry.get("missing") or 0) >= 60:
@@ -75,7 +95,7 @@ def describe(entry, t, now):
     return {
         "id": entry["id"],
         "label": label(entry),
-        "title": (entry.get("title") or "").strip() or label(entry),
+        "title": plain(entry.get("title")).strip() or label(entry),
         "channel": channel_name(entry),
         "plot": plot(entry, t),
         "duration": video_seconds(entry, now),

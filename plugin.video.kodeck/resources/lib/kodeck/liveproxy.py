@@ -11,8 +11,11 @@ a seek across a discontinuity brings Kodi down. So the proxy serves it in two fo
   anywhere, for going back to an earlier part.
 
 Segments come straight from Tapedeck (their addresses are made absolute), with the token inputstream.adaptive sends.
+The playlists are for this Kodi only: their address has a secret no other program on the machine knows, and a request
+must name 127.0.0.1 as its host, so a web page can't reach them through a name that resolves there.
 Nothing here imports Kodi."""
 
+import secrets
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -60,11 +63,13 @@ def playlist_length(playlist):
 
 
 class Proxy:
-    """Serves the two forms on 127.0.0.1 at a free port; `fetch(history_id)` returns Tapedeck's playlist text and
-    `base(history_id)` its segments' base address. Keeps where each recording's last part begins, for the player."""
+    """Serves the two forms on 127.0.0.1 at a free port, below a secret path; `fetch(history_id)` returns Tapedeck's
+    playlist text and `base(history_id)` its segments' base address. Keeps where each recording's last part begins
+    and how long its playlist is, for the player."""
 
     def __init__(self, fetch, base, clock=time.monotonic):
         self.fetch, self.base, self.clock = fetch, base, clock
+        self.secret = secrets.token_urlsafe(16)
         self.last_part = {}
         self.length = {}  # how long each recording's playlist is, in seconds of the video
         self.grown_at = {}  # when it last grew (clock)
@@ -72,22 +77,32 @@ class Proxy:
         proxy = self
 
         class Handler(BaseHTTPRequestHandler):
+            def asked(self):
+                """`(form, history_id)` of a request that may be answered, else None."""
+                if (self.headers.get("Host") or "").lower() not in proxy.hosts:
+                    return None
+                try:
+                    secret, form, name = self.path.split("?")[0].strip("/").split("/")
+                    history_id = int(name.split(".")[0])
+                except ValueError:
+                    return None
+                if not secrets.compare_digest(secret, proxy.secret) or form not in ("live", "snapshot"):
+                    return None
+                return form, history_id
+
             def do_HEAD(self):
                 # Kodi asks when it saves what it knows of a played item: no need to ask Tapedeck for that
-                self.send_response(200)
+                self.send_response(200 if self.asked() else 404)
                 self.send_header("Content-Type", "application/vnd.apple.mpegurl")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
 
             def do_GET(self):
-                try:
-                    form, name = self.path.split("?")[0].strip("/").split("/")
-                    history_id = int(name.split(".")[0])
-                    if form not in ("live", "snapshot"):
-                        raise ValueError(form)
-                except ValueError:
+                asked = self.asked()
+                if asked is None:
                     self.answer(404, b"Not found", "text/plain")
                     return
+                form, history_id = asked
                 try:
                     text = proxy.fetch(history_id)
                 except Exception as e:  # Tapedeck's answer, whatever went wrong: the player retries
@@ -114,6 +129,8 @@ class Proxy:
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
+        self.hosts = ("127.0.0.1:%d" % self.port, "localhost:%d" % self.port)
+        self.address = "http://127.0.0.1:%d/%s" % (self.port, self.secret)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def note_length(self, history_id, length):
@@ -128,7 +145,7 @@ class Proxy:
         return grown_at is not None and history_id not in self.ended and self.clock() - grown_at >= after
 
     def url(self, history_id, snapshot=False):
-        return "http://127.0.0.1:%d/%s/%d.m3u8" % (self.port, "snapshot" if snapshot else "live", history_id)
+        return "%s/%s/%d.m3u8" % (self.address, "snapshot" if snapshot else "live", history_id)
 
     def close(self):
         self.server.shutdown()

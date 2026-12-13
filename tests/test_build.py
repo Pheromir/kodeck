@@ -41,6 +41,15 @@ class Build(unittest.TestCase):
         self.assertEqual(ids, ["plugin.video.kodeck", "repository.kodeck"])
         self.assertEqual((self.dist / "addons.xml.md5").read_text(), hashlib.md5(index).hexdigest())
 
+    def test_each_zip_has_its_hash_beside_it(self):
+        # the repository asks Kodi to check what it downloads (<hashes>sha256</hashes>)
+        repository = ET.parse(ROOT / "repository.kodeck" / "addon.xml").getroot()
+        self.assertEqual(repository.find(".//hashes").text, "sha256")
+        for path in self.zips.values():
+            archive = self.dist / path
+            text = (archive.parent / (archive.name + ".sha256")).read_text()
+            self.assertEqual(text.split(" ")[0], hashlib.sha256(archive.read_bytes()).hexdigest())
+
     def test_each_page_lists_its_whole_folder_as_kodi_reads_it(self):
         # Kodi keeps links whose text is their address, and after listing a folder takes a file it didn't see for
         # one that doesn't exist: a repository browsed in the file manager first must still find its checksum
@@ -67,7 +76,7 @@ class Build(unittest.TestCase):
         used = set()
         for path in list(plugin.rglob("*.py")) + list(plugin.rglob("*.xml")):
             if "segno" not in path.parts:
-                used |= set(int(n) for n in re.findall(r"\b(30[0-4]\d\d)\b", path.read_text(encoding="utf-8")))
+                used |= set(int(n) for n in re.findall(r"\b(30[0-5]\d\d)\b", path.read_text(encoding="utf-8")))
         for language in ("resource.language.en_gb", "resource.language.de_de"):
             po = (plugin / "resources" / "language" / language / "strings.po").read_text(encoding="utf-8")
             missing = sorted(n for n in used if '"#%d"' % n not in po)

@@ -86,6 +86,19 @@ THEATER_CHAT = 400
 THEATER = Frame(60, 1920 - THEATER_CHAT - 120, 812, 958, (1920 - THEATER_CHAT, 0, THEATER_CHAT, 1080),
                 video=(0, 0, 1920 - THEATER_CHAT, 1080))
 
+# The player's buttons in their order, with their names' string ids
+OSD_BUTTON_LIST = (
+    ("playpause", 30501), ("live", 30524), ("back", 30502), ("forward", 30503), ("previous", 30504), ("next", 30505),
+    ("highlight", 30507), ("moments", 30512), ("bookmark", 30508), ("chat", 30509), ("theater", 30523),
+    ("subtitles", 30510), ("settings", 30526), ("stop", 30511),
+)
+
+
+def osd_buttons(theater, live=True):
+    """Theater mode always has the chat; only a running recording has a live point to go to."""
+    return [b for b in OSD_BUTTON_LIST if not (theater and b[0] == "chat") and (live or b[0] != "live")]
+
+
 OSD_SEEKBAR = 300  # a button over the track that has focus while the track does
 OSD_PROGRESS = 301
 OSD_TIMELINE = 302

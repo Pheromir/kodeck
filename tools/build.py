@@ -76,6 +76,11 @@ def build(dist):
         out.mkdir()
         target = out / ("%s-%s.zip" % (addon_id, version))
         zip_addon(folder, target)
+        # Kodi checks an add-on it downloads against this (the repository's <hashes>sha256</hashes>): the text up to
+        # the first blank is the hash
+        digest = hashlib.sha256(target.read_bytes()).hexdigest()
+        target.with_name(target.name + ".sha256").write_text("%s  %s\n" % (digest, target.name), encoding="ascii",
+                                                             newline="\n")
         for asset in ("icon.png", "fanart.jpg"):
             if (folder / asset).exists():
                 shutil.copy2(folder / asset, out / asset)

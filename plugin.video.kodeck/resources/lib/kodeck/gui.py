@@ -38,6 +38,8 @@ class Window(xbmcgui.WindowXML):
             threading.Thread(target=self.refresh, args=(1.5,), daemon=True).start()
             return
         self.ready = True
+        # a page is loaded from Kodi's thread (a click) and, after playback, from a thread of its own: one at a time
+        self.loading = threading.RLock()
         self.entries = {}
         self.rows = []
         self.page, self.query, self.more = None, {}, None
@@ -70,7 +72,8 @@ class Window(xbmcgui.WindowXML):
         self.setProperty("kodeck.nav", NAV.get(page, page))
         self.setProperty("kodeck.empty", "")
         try:
-            self.load()
+            with self.loading:
+                self.load()
         except (api.ApiError, api.Unreachable) as e:
             kodi.log("Loading %s failed: %s" % (page, e), xbmc.LOGERROR)
             self.setProperty("kodeck.empty", kodi.explain(e))
@@ -80,15 +83,16 @@ class Window(xbmcgui.WindowXML):
         time.sleep(delay)
         focus = self.played_from or self.getFocusId()
         self.played_from = None
-        positions = {cid: self.getControl(cid).getSelectedPosition() for cid in TILES + (L.CHANNELS,)}
         try:
-            self.load()
+            with self.loading:
+                positions = {cid: self.getControl(cid).getSelectedPosition() for cid in TILES + (L.CHANNELS,)}
+                self.load()
+                for cid, position in positions.items():
+                    if position > 0:
+                        self.getControl(cid).selectItem(position)
         except (api.ApiError, api.Unreachable) as e:
             kodi.log("Refreshing %s failed: %s" % (self.page, e), xbmc.LOGWARNING)
             return
-        for cid, position in positions.items():
-            if position > 0:
-                self.getControl(cid).selectItem(position)
         if focus in TILES + (L.CHANNELS,) and self.getControl(focus).size():
             self.setFocusId(focus)
 
@@ -240,7 +244,13 @@ class Window(xbmcgui.WindowXML):
             self.play(entry, resume[0] if resume else None)
         elif focus == L.GRID and self.more and action_id == xbmcgui.ACTION_MOVE_DOWN:
             if self.getControl(L.GRID).getSelectedPosition() >= len(self.entries[L.GRID]) - 2 * L.GRID_COLUMNS:
-                self.fetch(self.load_more)
+                try:
+                    with self.loading:
+                        self.fetch(self.load_more)
+                except (api.ApiError, api.Unreachable) as e:
+                    # what is listed stays; the next step down asks again
+                    kodi.log("Loading more of %s failed: %s" % (self.page, e), xbmc.LOGWARNING)
+                    kodi.notify(kodi.explain(e), error=True)
 
     def onClick(self, control_id):
         if control_id == L.SIDEBAR_LIST:
@@ -266,10 +276,7 @@ class Window(xbmcgui.WindowXML):
     def play(self, entry, start):
         self.setProperty("kodeck.preview", "")
         self.played_from = self.getFocusId()
-        try:
-            playback.start(self.client, entry, start)
-        except (api.ApiError, api.Unreachable) as e:
-            kodi.notify(kodi.explain(e), error=True)
+        playback.start(entry, start)
 
     # -- the focused tile's preview
 
@@ -312,6 +319,11 @@ class Preview(threading.Thread):
         sheets.start()
         shown, frames, index, next_at = None, [], 0, 0.0
         while not self.stopped.wait(0.1) and not monitor.abortRequested():
+            if xbmc.getCondVisibility("Player.HasVideo"):
+                # the player is in front: no tile to preview, and no need to ask Kodi ten times a second
+                shown = None
+                self.stopped.wait(1.0)
+                continue
             try:
                 tile = self.window.focused_tile()
             except (RuntimeError, ValueError):

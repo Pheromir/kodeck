@@ -135,13 +135,29 @@ def show_search(client, handle, params):
         xbmc.executebuiltin("Container.Update(%s)" % plugin_url("history", q=query))
 
 
+def seconds(text):
+    """A place in a video from an address's `from`; None for none or anything else."""
+    try:
+        value = float(text)
+    except (TypeError, ValueError):
+        return None
+    return value if 0 < value < 10 ** 7 else None
+
+
 def play(client, handle, params):
-    """Resolves a recording to what Kodi plays; a running one from Kodeck's player may ask for a place to start from
-    (`from`, seconds, which the player seeks to once it plays) and for a snapshot (see liveproxy.py)."""
-    entry = client.get("/history/%d" % int(params["id"]))
+    """Resolves a recording to what Kodi plays. Kodeck's window and player start everything through here (see
+    playback.start), with the place to start from as `from` (seconds: Kodi takes it from the item they play; in a
+    running recording the player seeks to it once it plays) and `snapshot` for a running recording's snapshot (see
+    liveproxy.py)."""
+    try:
+        history_id = int(params.get("id", ""))
+    except ValueError:
+        fail(handle, "play")
+        return
+    entry = client.get("/history/%d" % history_id)
     snapshot = params.get("snapshot") == "1"
     item = playback.playable_item(client, entry, snapshot)
-    playback.announce(entry, float(params["from"]) if params.get("from") else None, snapshot)
+    playback.announce(entry, seconds(params.get("from")), snapshot)
     xbmcplugin.setResolvedUrl(handle, True, item)
 
 
@@ -192,7 +208,7 @@ def run(argv):
     handle = int(argv[1])
     params = dict(parse_qsl(argv[2].lstrip("?")))
     try:
-        client = connect()
+        client = connect() if route in VIEWS else None
         if client is None:
             fail(handle, route)
             return

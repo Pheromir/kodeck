@@ -7,18 +7,27 @@ nothing covers the picture but the controls, and those only when wanted.
 
 The service opens them when a recording Kodeck started plays (see progress.py) and closes them when playback stops.
 Kodi still handles the keys it handles everywhere while something plays (Play/Pause, Play, Stop, volume, subtitles):
-the controls only show what they did."""
+the controls only show what they did.
+
+Three threads meet here: Kodi's, which brings keys and clicks (onAction, onClick); the ticker (`run`), which shows
+where playback is four times a second; and a worker for what asks Tapedeck (the chat, the heatmap, bookmarks), so
+that neither of the others waits for the network. A running recording's own steps are in live.py, the chat's view in
+chatview.py."""
 
 import os
 import threading
 import time
+import traceback
 
 import xbmc
 import xbmcgui
 
-from . import api, items, kodi, playback, timeline
+from . import api, items, kodi, timeline
 from . import layout as L
+from .chatview import Chat
+from .live import Live
 from .sheets import Sheets
+from .worker import Worker
 
 # Kodi's action ids
 LEFT, RIGHT, UP, DOWN = 1, 2, 3, 4
@@ -33,21 +42,12 @@ HIDE_AFTER = 4.0
 PEEK = 2.5  # how long the controls show after a jump made without them
 TICK = 0.25
 LIVE_REFRESH = 60
-START_AFTER = 3.0  # seconds of playback before a running recording goes to the place chosen to start from
-AT_EDGE = 30  # seconds from where a running recording is now that count as live
-HOLD_BEFORE = 6  # seconds before the end of what was recorded where the player pauses while the recording doesn't grow
-STALLED_AFTER = 20  # seconds without a new segment after which a running recording counts as not growing
+SAME_ERROR_EVERY = 30  # seconds before an error the ticker keeps running into is logged again
 PROXY = None  # the service's playlists for running recordings (liveproxy.Proxy), which know where their parts begin
 AWAY = 1.0  # seconds another window is in front before the player stops (or comes back over Kodi's video)
 FULLSCREEN_VIDEO = 12005
 SEEK_PRESS_GAP = 0.7  # presses closer than this count as one held key, which seeks further
-CHAT_SHOWN = 40
 
-BUTTONS = (
-    ("playpause", 30501), ("live", 30524), ("back", 30502), ("forward", 30503), ("previous", 30504), ("next", 30505),
-    ("highlight", 30507), ("moments", 30512), ("bookmark", 30508), ("chat", 30509), ("theater", 30523),
-    ("subtitles", 30510), ("settings", 30526), ("stop", 30511),
-)
 # Kodi's own dialogs for what plays, as its fullscreen video opens them
 SETTINGS = (("osdvideosettings", 30527), ("osdaudiosettings", 30528), ("osdsubtitlesettings", 30510))
 
@@ -80,30 +80,32 @@ class Controls:
         self.accelerate = kodi.setting_bool("seek_accelerate")
         self.preview_sheet = self.preview_frame = None
         self.chat_on = self.has_chat and (self.theater or kodi.setting_bool("osd_chat"))
-        self.feed = timeline.ChatFeed(self.fetch_chat)
-        self.chat_failed = False
-        self.chat_key = None
+        self.chat = Chat(self)
         self.timeline_path, self.drawn = None, 0
-        self.loaded_at = 0.0
+        self.draw_lock = threading.Lock()  # the ticker and the worker both draw the timeline
+        self.errors = {}  # what the ticker ran into, and when it was last logged
         self.idle = 0.0
         self.window_id = xbmcgui.getCurrentWindowId()  # this window, active as it opens
-        self.opened_at = time.monotonic()
-        self.restarting = False
-        self.held = False
+        self.away = 0.0
+        self.live = items.is_live(self.entry)  # still recording: says the badge, and it is read again every minute
         try:
-            # a running recording through the service's playlists (with inputstream.adaptive), not Kodi's HLS reader
             playing = self.player.getPlayingFile()
         except RuntimeError:
             playing = ""
-        self.proxied = "/live/%d.m3u8" % self.entry["id"] in playing or "/snapshot/%d.m3u8" % self.entry["id"] in playing
-        self.away = 0.0
-        self.live = items.is_live(self.entry)
+        # a running recording through the service's playlists (with inputstream.adaptive) has steps of its own; one
+        # through Kodi's HLS reader can't seek at all. It stays so when the recording ends while it plays.
+        proxied = any(name % self.entry["id"] in playing for name in ("/live/%d.m3u8", "/snapshot/%d.m3u8"))
+        self.running = Live(self, PROXY, self.snapshot, self.start_at) if proxied and PROXY is not None else None
         self.sheets = Sheets(os.path.join(kodi.temp_dir(), "osd-previews"))
         self.sheets.start()
+        self.worker = Worker(self.job_failed)
+        self.worker.start()
         self.show_entry()
         self.fill_buttons()
         self.set("kodeck.chat", "1" if self.chat_on else "")
         self.setFocusId(L.OSD_SEEKBAR)
+        self.loaded_at = time.monotonic()
+        self.worker.submit("extras", self.load_extras)
         threading.Thread(target=self.run, daemon=True).start()
 
     # -- what it shows
@@ -127,7 +129,7 @@ class Controls:
     def fill_buttons(self):
         self.buttons = {}
         listed = []
-        for name, string_id in buttons(self.theater, self.live):
+        for name, string_id in L.osd_buttons(self.theater, self.live):
             item = xbmcgui.ListItem(kodi.t(string_id), offscreen=True)
             icon = {"playpause": "kodeck-osd-pause.png", "live": "kodeck-icon-live.png",
                     "settings": "kodeck-icon-settings.png"}.get(name)
@@ -153,39 +155,55 @@ class Controls:
     def draw_timeline(self):
         if self.length <= 0:
             return
-        picture = timeline.timeline_png(self.frame.width, L.OSD_HEAT, L.OSD_TRACK, L.OSD_MARKS, self.length, self.entry,
-                                        self.heat, self.bookmarks)
-        folder = kodi.temp_dir()
-        os.makedirs(folder, exist_ok=True)
-        # a new name each time, as Kodi keeps a picture it loaded by its path
-        self.drawn += 1
-        path = os.path.join(folder, "timeline-%d-%d.png" % (self.entry["id"], self.drawn))
-        with open(path, "wb") as f:
-            f.write(picture)
-        self.getControl(L.OSD_TIMELINE).setImage(path, False)
-        if self.timeline_path:
+        with self.draw_lock:
+            picture = timeline.timeline_png(self.frame.width, L.OSD_HEAT, L.OSD_TRACK, L.OSD_MARKS, self.length,
+                                            self.entry, self.heat, self.bookmarks)
+            folder = kodi.temp_dir()
+            # a new name each time, as Kodi keeps a picture it loaded by its path
+            self.drawn += 1
+            path = os.path.join(folder, "timeline-%d-%d.png" % (self.entry["id"], self.drawn))
             try:
-                os.remove(self.timeline_path)
-            except OSError:
-                pass
-        self.timeline_path = path
+                os.makedirs(folder, exist_ok=True)
+                with open(path, "wb") as f:
+                    f.write(picture)
+            except OSError as e:
+                kodi.log("The timeline's picture: %s" % e, xbmc.LOGWARNING)
+                return
+            self.getControl(L.OSD_TIMELINE).setImage(path, False)
+            if self.timeline_path:
+                try:
+                    os.remove(self.timeline_path)
+                except OSError:
+                    pass
+            self.timeline_path = path
 
     # -- the ticker
 
     def run(self):
         monitor = xbmc.Monitor()
-        self.load_extras()
         while not self.stopped.is_set() and not monitor.abortRequested():
             try:
                 self.tick()
-            except (RuntimeError, ValueError, ZeroDivisionError) as e:
+            except RuntimeError as e:
                 # Kodi's calls fail while playback starts or ends
-                kodi.log("OSD: %s" % e, xbmc.LOGDEBUG)
+                kodi.log("Player: %s" % e, xbmc.LOGDEBUG)
+            except Exception:  # whatever went wrong in one tick: the next still shows where playback is
+                self.note_error(traceback.format_exc())
             self.stopped.wait(TICK)
 
+    def note_error(self, text):
+        """Logs what went wrong, but an error that comes with every tick only now and then."""
+        now = time.monotonic()
+        if now - self.errors.get(text, -SAME_ERROR_EVERY) >= SAME_ERROR_EVERY:
+            self.errors[text] = now
+            kodi.log("Player: %s" % text, xbmc.LOGERROR)
+
+    def job_failed(self, key, error):
+        self.note_error("%s: %s" % (key, "".join(traceback.format_exception(type(error), error, error.__traceback__))))
+
     def load_extras(self):
-        """The heatmap and bookmarks, and for a running recording what came since: chapters, gaps, viewers."""
-        self.loaded_at = time.monotonic()
+        """The heatmap and bookmarks, and for a running recording what came since: chapters, gaps, viewers. On the
+        worker."""
         history_id = self.entry["id"]
         try:
             if self.live:
@@ -216,10 +234,9 @@ class Controls:
         if self.left():
             return
         position = self.player.getTime()
-        if self.live:
-            # inputstream.adaptive misjudges the length of a running recording of several parts; the service's
-            # playlist knows it, else Tapedeck's (which counts on while a stream is away)
-            known = PROXY.length.get(self.entry["id"]) if self.proxied and PROXY is not None else None
+        if self.running is not None or self.live:
+            # the service's playlist knows a running recording's length (see live.py), else Tapedeck's
+            known = self.running.length() if self.running is not None else None
             total = max(position + 1.0, known or float(items.video_seconds(self.entry, int(time.time()))))
         else:
             total = self.player.getTotalTime()
@@ -227,9 +244,10 @@ class Controls:
             self.length = total
             self.draw_timeline()
         if self.live and time.monotonic() - self.loaded_at >= LIVE_REFRESH:
-            self.load_extras()
-        if self.live and self.proxied:
-            position = self.follow(position)
+            self.loaded_at = time.monotonic()
+            self.worker.submit("extras", self.load_extras)
+        if self.running is not None:
+            position = self.running.follow(position)
             if position is None:
                 return
         self.show_position(position)
@@ -242,7 +260,7 @@ class Controls:
         if self.osd and not self.paused and self.seeking is None and time.monotonic() >= self.hide_at:
             self.show_osd(False)
         if self.chat_on:
-            self.show_chat(position)
+            self.chat.show(position)
         if self.seeking is not None:
             self.show_preview()
 
@@ -284,9 +302,9 @@ class Controls:
             self.set("kodeck.remaining", "-" + items.length_text(left))
             self.set("kodeck.ends", kodi.t(30515) % time.strftime("%H:%M", time.localtime(time.time() + left)))
         title = timeline.span_at(self.entry.get("titles"), position)
-        self.set("kodeck.title", (title or {}).get("title") or self.default_title)
+        self.set("kodeck.title", items.plain((title or {}).get("title")) or self.default_title)
         chapter = timeline.span_at(self.entry.get("chapters"), position)
-        self.set("kodeck.chapter", (chapter or {}).get("title") or "")
+        self.set("kodeck.chapter", items.plain((chapter or {}).get("title")))
         stats = []
         viewers = timeline.viewers_at(self.entry.get("viewers"), self.entry.get("gaps"), position)
         if viewers:
@@ -296,41 +314,7 @@ class Controls:
             stats.append(kodi.t(30514) % rate)
         self.set("kodeck.stats", " · ".join(stats))
 
-    # -- the chat
-
-    def fetch_chat(self, start, end, earlier):
-        params = {"from": "%.1f" % start, "to": "%.1f" % end, "earlier": earlier or None}
-        return self.client.get("/history/%d/chat" % self.entry["id"], **params) or []
-
-    def show_chat(self, position):
-        if self.chat_failed:
-            return
-        try:
-            self.feed.update(position)
-        except (api.ApiError, api.Unreachable) as e:
-            kodi.log("No chat for %d: %s" % (self.entry["id"], e), xbmc.LOGWARNING)
-            self.chat_failed = True
-            self.set("kodeck.chatnote", kodi.t(30518))
-            return
-        shown = self.feed.shown(position, CHAT_SHOWN)
-        key = (len(shown),) + tuple((m["at"], m.get("user")) for m in shown[-1:] + shown[:1])
-        if key == self.chat_key:
-            return
-        self.chat_key = key
-        # whole messages only, the newest at the bottom, as many as fit
-        lines = []
-        for message in reversed(shown):
-            more = timeline.chat_lines(message, self.frame.chat_width)
-            if lines and len(lines) + len(more) > self.frame.chat_lines:
-                break
-            lines = more + lines
-        listed = [xbmcgui.ListItem(line, offscreen=True) for line in lines[-self.frame.chat_lines:]]
-        control = self.getControl(L.OSD_CHAT)
-        control.reset()
-        control.addItems(listed)
-        if listed:
-            control.selectItem(len(listed) - 1)
-        self.set("kodeck.chatnote", "" if listed else kodi.t(30517))
+    # -- the chat (chatview.py shows it)
 
     def toggle_chat(self):
         if self.theater:
@@ -338,7 +322,7 @@ class Controls:
         self.chat_on = not self.chat_on
         kodi.set_setting("osd_chat", "true" if self.chat_on else "false")
         self.set("kodeck.chat", "1" if self.chat_on else "")
-        self.chat_key = None
+        self.chat.redraw()
 
     # -- seeking
 
@@ -346,70 +330,13 @@ class Controls:
         if self.length > 0:
             secs = min(secs, self.length - 2)
         secs = max(0.0, secs)
-        if self.live and self.proxied and PROXY is not None and not self.restarting:
-            # the live playlist reaches only its last part, the snapshot only what there was when it began
-            last_part = PROXY.last_part.get(self.entry["id"], 0.0)
-            if not self.snapshot and secs < last_part - 1:
-                self.restart(secs, True)
-                return
-            if self.snapshot and secs > self.player.getTotalTime() - 20:
-                self.restart(secs, False)
-                return
+        if self.running is not None and self.running.seek(secs):
+            return
         self.player.seekTime(secs)
 
-    def restart(self, secs, snapshot):
-        """Plays the running recording anew, live (from `secs`, or where it is now) or as a snapshot from `secs`;
-        the service then opens the controls over it again."""
-        self.restarting = True
-        kodi.log("Running recording %d: %s from %s" % (self.entry["id"], "snapshot" if snapshot else "live", secs))
-        playback.start(self.client, self.entry, secs, snapshot)
-
-    def follow(self, position):
-        """A running recording's own steps: going to where it should start, leaving a snapshot before it ends to go on
-        live, and whether it is live now. The position, or None while it starts anew."""
-        if self.restarting:
-            return None
-        if self.start_at is not None and time.monotonic() - self.opened_at >= START_AFTER:
-            start_at, self.start_at = self.start_at, None
-            self.seek(start_at)
-            return None
-        end = self.player.getTotalTime()
-        if self.snapshot and end > 0 and position >= end - 20:
-            self.restart(position, False)
-            return None
-        if not self.snapshot:
-            self.hold(position)
-        self.set("kodeck.atedge", "1" if not self.snapshot and end - position < AT_EDGE else "")
-        return position
-
-    def hold(self, position):
-        """At the end of what was recorded while the recording doesn't grow (its stream is away, and Tapedeck waits
-        a while for it to come back), Kodi would wait for more and hang: the player pauses before, says why, and goes
-        on once there is more."""
-        history_id = self.entry["id"]
-        end = PROXY.length.get(history_id) if PROXY is not None else None
-        if not end:
-            return
-        if self.held:
-            if not PROXY.stalled(history_id, 0) or end - position > HOLD_BEFORE + 5:
-                self.held = False
-                self.set("kodeck.held", "")
-                if xbmc.getCondVisibility("Player.Paused"):
-                    self.player.pause()
-            return
-        if end - position <= HOLD_BEFORE and PROXY.stalled(history_id, STALLED_AFTER):
-            self.held = True
-            self.set("kodeck.held", "1")
-            if not xbmc.getCondVisibility("Player.Paused"):
-                self.player.pause()
-            kodi.notify(kodi.t(30525))
-            self.show_osd()
-
     def go_live(self):
-        if self.snapshot:
-            self.restart(None, False)
-        else:
-            self.player.seekTime(max(0.0, self.player.getTotalTime() - 8))
+        if self.running is not None:
+            self.running.go_live()
         self.show_osd(True, HIDE_AFTER if self.osd else PEEK)
 
     def jump(self, delta):
@@ -444,12 +371,15 @@ class Controls:
         self.set("kodeck.seeking", "1")
         self.set("kodeck.seektime", items.length_text(self.seeking))
         chapter = timeline.span_at(self.entry.get("chapters"), self.seeking)
-        self.set("kodeck.seekchapter", (chapter or {}).get("title") or "")
+        self.set("kodeck.seekchapter", items.plain((chapter or {}).get("title")))
         self.show_preview()
 
     def show_preview(self):
+        seeking = self.seeking  # the keys' thread ends a seek while the ticker is here
+        if seeking is None:
+            return
         sheets = self.entry.get("previews") or 0
-        frame = int(self.seeking // items.FRAME_SECS)
+        frame = int(seeking // items.FRAME_SECS)
         if not sheets or frame >= sheets * items.SHEET_FRAMES:
             self.set("kodeck.previewready", "")
             return
@@ -460,10 +390,11 @@ class Controls:
             self.sheets.want(self.client, self.entry, wanted)
         if frame == self.preview_frame or not self.sheets.ready(self.entry, sheet):
             return
+        self.preview_frame = frame  # also when its sheet can't be read: it isn't tried again with every tick
         path = self.sheets.frame_path(self.entry, frame)
         if not path:
+            self.set("kodeck.previewready", "")
             return
-        self.preview_frame = frame
         self.getControl(L.OSD_PREVIEW_IMAGE).setImage(path, False)
         self.set("kodeck.previewready", "1")
 
@@ -573,11 +504,11 @@ class Controls:
         labels = []
         for secs, kind, text in found:
             if kind == "chapter":
-                text = kodi.t(30519) % text
+                text = kodi.t(30519) % items.plain(text)
             elif kind == "highlight":
                 text = kodi.t(30520) % ("%.1f" % text)
             else:
-                text = kodi.t(30521) % text if text else kodi.t(30508)
+                text = kodi.t(30521) % items.plain(text) if text else kodi.t(30508)
             labels.append("%s   %s" % (items.length_text(secs), text))
         position = self.player.getTime()
         preselect = max([i for i, m in enumerate(found) if m[0] <= position] or [0])
@@ -587,6 +518,9 @@ class Controls:
 
     def add_bookmark(self):
         position = round(self.player.getTime(), 1)
+        self.worker.submit("bookmark", lambda: self.save_bookmark(position))
+
+    def save_bookmark(self, position):
         try:
             self.client.post("/history/%d/bookmarks" % self.entry["id"], {"at": position, "note": ""})
             self.bookmarks = self.client.get("/history/%d/bookmarks" % self.entry["id"]) or []
@@ -600,6 +534,7 @@ class Controls:
         self.stopped.set()
         if self.ready:
             self.sheets.stop()
+            self.worker.stop()
         if self.timeline_path:
             try:
                 os.remove(self.timeline_path)
@@ -610,11 +545,6 @@ class Controls:
 def has_chat(heat):
     """Whether a recording has a chat, as Tapedeck tells: some of its heatmap counts a message."""
     return any((heat or {}).get("counts") or [])
-
-
-def buttons(theater, live=False):
-    """Theater mode always has the chat; only a running recording has a live point to go to."""
-    return [b for b in BUTTONS if not (theater and b[0] == "chat") and (live or b[0] != "live")]
 
 
 class Osd(Controls, xbmcgui.WindowXML):

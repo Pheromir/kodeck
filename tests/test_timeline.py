@@ -116,8 +116,8 @@ class TimelinePictureTest(unittest.TestCase):
 
 class ChatTest(unittest.TestCase):
     def test_lines_with_colour(self):
-        lines = timeline.chat_lines({"at": 3725, "user": "vexa", "color": "#FF4500", "text": "hello [b]there"}, 20)
-        self.assertEqual(lines, ["[COLOR FF6E7079]1:02:05[/COLOR]  [COLOR FFFF4500][B]vexa[/B][/COLOR]  hello (b)there"])
+        lines = timeline.chat_lines({"at": 3725, "user": "vexa", "color": "#FF4500", "text": "hello [b]there [x]"}, 24)
+        self.assertEqual(lines, ["[COLOR FF6E7079]1:02:05[/COLOR]  [COLOR FFFF4500][B]vexa[/B][/COLOR]  hello there [x]"])
 
     def test_long_messages_wrap_at_words(self):
         text = "the quick brown fox jumps over the lazy dog " * 3

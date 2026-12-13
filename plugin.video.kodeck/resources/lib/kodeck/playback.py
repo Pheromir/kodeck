@@ -21,11 +21,26 @@ def save_subtitles(client, history_id):
     return path
 
 
+def adaptive():
+    """Whether inputstream.adaptive can play a running recording: only it lets one pause it and go back in it, Kodi's
+    own HLS reader plays it live only. One that is installed but off is turned on."""
+    if xbmc.getCondVisibility("System.AddonIsEnabled(inputstream.adaptive)"):
+        return True
+    if not xbmc.getCondVisibility("System.HasAddon(inputstream.adaptive)"):
+        return False
+    answer = json.loads(xbmc.executeJSONRPC(json.dumps({
+        "jsonrpc": "2.0", "id": 1, "method": "Addons.SetAddonEnabled",
+        "params": {"addonid": "inputstream.adaptive", "enabled": True},
+    })))
+    kodi.log("Turning inputstream.adaptive on for running recordings: %s" % answer.get("result", answer.get("error")))
+    return answer.get("result") == "OK"
+
+
 def playable_item(client, entry):
     """A ListItem that plays `entry` (a `/history/{id}` answer) with the device's token."""
     history_id = entry["id"]
     live = items.is_live(entry)
-    if live and xbmc.getCondVisibility("System.AddonIsEnabled(inputstream.adaptive)"):
+    if live and adaptive():
         item = xbmcgui.ListItem(path=client.url("/history/%d/live.m3u8" % history_id), offscreen=True)
         item.setProperty("inputstream", "inputstream.adaptive")
         item.setProperty("inputstream.adaptive.manifest_headers", client.header_string())

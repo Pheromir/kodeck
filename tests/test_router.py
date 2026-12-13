@@ -126,6 +126,14 @@ class Playing(RouterTest):
         self.assertEqual(item.properties["inputstream"], "inputstream.adaptive")
         self.assertEqual(item.properties["inputstream.adaptive.stream_headers"], "Authorization=Bearer%20tok")
 
+    def test_turns_it_on_when_it_is_off(self):
+        # only it lets one pause a running recording and go back in it
+        self.kodi.conditions["System.HasAddon(inputstream.adaptive)"] = True
+        self.run_route("play", "?id=11")
+        self.assertEqual(self.kodi.rpc[0]["method"], "Addons.SetAddonEnabled")
+        self.assertEqual(self.kodi.rpc[0]["params"], {"addonid": "inputstream.adaptive", "enabled": True})
+        self.assertEqual(self.kodi.resolved[0][1].properties["inputstream"], "inputstream.adaptive")
+
     def test_without_it_the_headers_follow_the_pipe(self):
         self.run_route("play", "?id=11")
         item = self.kodi.resolved[0][1]

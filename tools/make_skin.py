@@ -340,7 +340,7 @@ def osd_window(theater):
         '<control type="group"><left>%d</left><top>%d</top>' % (cx, cy),
         "" if theater else visible("String.IsEqual(%s,1)" % prop("kodeck.chat"))
         + '<animation effect="fade" time="200">VisibleChange</animation>',
-        image(0, 0, cw, ch, "kodeck-white.png", "FF0E0E10") + image(0, 0, 1, ch, "kodeck-white.png", "FF26272D")
+        image(0, 0, cw, ch, "kodeck-white.png", "FF0E0E10")
         if theater else
         '<control type="image"><left>0</left><top>0</top><width>%d</width><height>%d</height>'
         '<texture border="20" colordiffuse="B4000000">kodeck-pill.png</texture></control>' % (cw, ch),
@@ -366,7 +366,10 @@ def osd_window(theater):
             parts.append('<control type="image"><left>%d</left><top>0</top><width>80</width><height>80</height>'
                          '<texture colordiffuse="%s">kodeck-dot.png</texture>%s</control>'
                          % ((bw - 80) // 2, ACCENT, visible("Control.HasFocus(%d)" % L.OSD_BUTTONS)))
-        parts.append(image((bw - 48) // 2, 16, 48, 48, "$INFO[ListItem.Art(icon)]", TEXT if focused else "D8FFFFFF"))
+        off = "String.IsEqual(ListItem.Property(off),true)"
+        parts.append(image((bw - 48) // 2, 16, 48, 48, "$INFO[ListItem.Art(icon)]", TEXT if focused else "D8FFFFFF",
+                           visible("!" + off)))
+        parts.append(image((bw - 48) // 2, 16, 48, 48, "$INFO[ListItem.Art(icon)]", "50FFFFFF", visible(off)))
         button_layouts.append('<%s width="%d" height="%d">%s</%s>' % (tag, bw, bh, "".join(parts), tag))
     count = len([b for b in osd_buttons() if not (theater and b == "chat")])
     buttons = ('<control type="list" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'

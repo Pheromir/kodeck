@@ -341,8 +341,8 @@ msgid "No chat up to here"
 msgstr "Bis hier noch kein Chat"
 
 msgctxt "#30518"
-msgid "No chat for this recording"
-msgstr "Kein Chat zu dieser Aufnahme"
+msgid "No chat was recorded for this recording"
+msgstr "Zu dieser Aufnahme wurde kein Chat aufgezeichnet"
 
 msgctxt "#30519"
 msgid "Chapter: %s"

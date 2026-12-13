@@ -52,6 +52,7 @@ class Controls:
     theater = False
     frame = L.OVERLAY
     switch = False  # closed to change to the other look
+    has_chat = True  # whether the recording has a chat; without one, neither the chat nor theater mode
 
     def onInit(self):
         if self.ready:
@@ -65,7 +66,7 @@ class Controls:
         self.osd, self.hide_at, self.paused = False, 0.0, False
         self.seeking, self.presses, self.last_press = None, 0, 0.0
         self.preview_sheet = self.preview_frame = None
-        self.chat_on = self.theater or kodi.setting_bool("osd_chat")
+        self.chat_on = self.has_chat and (self.theater or kodi.setting_bool("osd_chat"))
         self.feed = timeline.ChatFeed(self.fetch_chat)
         self.chat_failed = False
         self.chat_key = None
@@ -106,6 +107,8 @@ class Controls:
             item = xbmcgui.ListItem(kodi.t(string_id), offscreen=True)
             item.setArt({"icon": "kodeck-osd-%s.png" % ("pause" if name == "playpause" else name)})
             item.setProperty("action", name)
+            if name in ("chat", "theater") and not self.has_chat:
+                item.setProperty("off", "true")
             self.buttons[name] = item
             listed.append(item)
         self.getControl(L.OSD_BUTTONS).addItems(listed)
@@ -164,6 +167,11 @@ class Controls:
                 self.live = items.is_live(self.entry)
                 self.set("kodeck.live", "true" if self.live else "")
             self.heat = self.client.get("/history/%d/heatmap" % history_id)
+            if not self.has_chat and has_chat(self.heat):
+                # a running recording's chat began
+                self.has_chat = True
+                for name in ("chat", "theater"):
+                    self.buttons[name].setProperty("off", "")
         except (api.ApiError, api.Unreachable) as e:
             kodi.log("No heatmap for %d: %s" % (history_id, e), xbmc.LOGWARNING)
         try:
@@ -180,7 +188,11 @@ class Controls:
             return
         self.idle = 0.0
         position = self.player.getTime()
-        total = self.player.getTotalTime()
+        if self.live:
+            # inputstream.adaptive misjudges the length of a running recording of several parts: Tapedeck's is right
+            total = max(position + 1.0, float(items.video_seconds(self.entry, int(time.time()))))
+        else:
+            total = self.player.getTotalTime()
         if total > 0 and abs(total - self.length) >= (30 if self.length else 0.5):
             self.length = total
             self.draw_timeline()
@@ -410,6 +422,8 @@ class Controls:
             self.choose_moment()
         elif name == "bookmark":
             self.add_bookmark()
+        elif name in ("chat", "theater") and not self.has_chat:
+            kodi.notify(kodi.t(30518))
         elif name == "chat":
             self.toggle_chat()
         elif name == "theater":
@@ -462,6 +476,11 @@ class Controls:
                 pass
 
 
+def has_chat(heat):
+    """Whether a recording has a chat, as Tapedeck tells: some of its heatmap counts a message."""
+    return any((heat or {}).get("counts") or [])
+
+
 def buttons(theater):
     """Theater mode always has the chat."""
     return [b for b in BUTTONS if not (theater and b[0] == "chat")]
@@ -499,16 +518,21 @@ class Session(threading.Thread):
         # by it
         if not self.wait_for_video():
             return
-        theater = kodi.setting_bool("theater")
+        try:
+            chat = has_chat(client.get("/history/%d/heatmap" % self.history_id))
+        except (api.ApiError, api.Unreachable):
+            chat = False
+        # theater mode is for the chat: without one, the video over the whole screen (the setting stays)
+        theater = chat and kodi.setting_bool("theater")
         while not self.cancelled.is_set():
             look = Theater if theater else Osd
             self.dialog = look(look.XML, kodi.PATH, "default", "1080i")
-            self.dialog.client, self.dialog.entry = client, entry
+            self.dialog.client, self.dialog.entry, self.dialog.has_chat = client, entry, chat
             if self.cancelled.is_set():
                 return
             self.dialog.doModal()
             self.dialog.finish()
-            switch, self.dialog = self.dialog.switch, None
+            switch, chat, self.dialog = self.dialog.switch, self.dialog.has_chat, None
             if not switch or not xbmc.Player().isPlayingVideo():
                 return
             theater = not theater

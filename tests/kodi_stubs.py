@@ -34,6 +34,7 @@ class State:
         self.oks = []
         self.inputs = []
         self.selects = []
+        self.rpc = []
         self.choices = []
         self.conditions = {}
         self.window = {}
@@ -291,6 +292,7 @@ def install():
         getInfoLabel=lambda label: "LibreELEC" if label == "System.FriendlyName" else "",
         getCondVisibility=lambda condition: state.conditions.get(condition, False),
         executebuiltin=lambda command, wait=False: state.builtins.append(command),
+        executeJSONRPC=lambda request: (state.rpc.append(__import__("json").loads(request)), '{"result": "OK"}')[1],
     )
     _module(
         "xbmcgui", ListItem=ListItem, Dialog=Dialog, Window=Window, WindowXMLDialog=WindowXMLDialog, WindowXML=WindowXML,

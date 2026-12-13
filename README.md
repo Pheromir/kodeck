@@ -8,14 +8,14 @@ Kodeck is a Kodi add-on for Tapedeck, a server that records Twitch, YouTube, Kic
 - A tile you stay on runs through stills from the whole recording, once Tapedeck has made its preview sheets.
 - **OK** opens a recording's page: its picture, channel, date, length, resolution and summary, *Resume from …* or *Play*, *From the beginning*, and its chapters to start from. The remote's **Play** key plays a tile right away, from where you stopped.
 - Saved recordings play from their MP4, so you can seek, and their chapters are shown. Transcripts play as subtitles.
-- **Kodeck's player**: the channel, the stream's title and chapter, viewers and chat messages a minute at that point, and a timeline with the chat's activity, its highlights, chapters, bookmarks and paid messages. **Left/Right** jump 10 s; with the controls open (**OK**), they move a cursor on the timeline with a preview frame, and **OK** goes there. The buttons below go to the previous or next chapter, the next highlight or any chapter, highlight or bookmark, set a bookmark, turn the chat and subtitles on and off, switch theater mode and stop. **Back** closes the controls, and then playback. The chat runs beside the video as it was written, with its times; **theater mode** gives it a column of its own beside the video, as in Tapedeck, so that nothing covers the picture. The controls show only when wanted, in both.
+- **Kodeck's player**: the channel, the stream's title and chapter, viewers and chat messages a minute at that point, and a timeline with the chat's activity, its highlights, chapters, bookmarks and paid messages. **Left/Right** jump 10 s; with the controls open (**OK**), they move a cursor on the timeline with a preview frame, and **OK** goes there. The buttons below go to the previous or next chapter, the next highlight or any chapter, highlight or bookmark, set a bookmark, turn the chat and subtitles on and off, switch theater mode and stop. **Back** closes the controls, and then playback. The chat runs beside the video as it was written, with its times; **theater mode** gives it a column of its own beside the video, as in Tapedeck, so that nothing covers the picture. A recording without a chat (Chaturbate's, for one) has neither. The controls show only when wanted, in both.
 - Where you stop watching is saved in Tapedeck, and the browser shows it under Continue watching.
 - **Kodi's list view** in the settings shows the same as plain Kodi lists instead, for skins and widgets.
 
 ## What you need
 
 - Tapedeck 0.1.9rc9 or newer, with an admin password set. Without one, Kodi needs no linking, but Tapedeck answers only on local addresses and `ALLOWED_HOSTS`.
-- Kodi 20 Nexus or newer (LibreELEC 11 and later). Running recordings play through *InputStream Adaptive* when it is enabled (LibreELEC ships it), otherwise through Kodi's own player.
+- Kodi 20 Nexus or newer (LibreELEC 11 and later). Running recordings play through *InputStream Adaptive* (LibreELEC ships it; Kodeck turns it on when it is off), which lets one pause them and go back in them; without it Kodi's own player plays them live only.
 
 ## Install
 

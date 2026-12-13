@@ -341,7 +341,7 @@ msgid "No chat up to here"
 msgstr ""
 
 msgctxt "#30518"
-msgid "No chat for this recording"
+msgid "No chat was recorded for this recording"
 msgstr ""
 
 msgctxt "#30519"

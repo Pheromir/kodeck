@@ -194,10 +194,49 @@ class TheaterTest(OsdTest):
         self.assertTrue(self.dialog.closed.is_set())
 
 
+class NoChatTest(unittest.TestCase):
+    """A recording without a chat (Chaturbate's, among others): no chat and no theater mode, a note instead."""
+
+    def setUp(self):
+        self.kodi = kodi_stubs.reset()
+        self.stub = StubServer({
+            ("GET", "/api/history/7/heatmap"): (200, dict(HEAT, counts=[0] * 120, highlights=[])),
+            ("GET", "/api/history/7/bookmarks"): (200, []),
+        })
+        self.addCleanup(self.stub.close)
+        self.kodi.settings.update(server_url=self.stub.base, token="tok", osd_chat="true")
+        self.kodi.player.update(time=100.0, total=3600.0)
+        self.dialog = osd.Osd(osd.Osd.XML, "", "default", "1080i")
+        self.dialog.client, self.dialog.entry = Client(self.stub.base, "tok"), dict(ENTRY)
+        self.dialog.has_chat = False
+        self.dialog.onInit()
+        self.addCleanup(self.dialog.finish)
+
+    def test_chat_and_theater_mode_are_off_with_a_note(self):
+        self.assertEqual(self.dialog.getProperty("kodeck.chat"), "")
+        items = {i.getProperty("action"): i for i in self.dialog.getControl(L.OSD_BUTTONS).items}
+        self.assertEqual(items["chat"].getProperty("off"), "true")
+        self.assertEqual(items["theater"].getProperty("off"), "true")
+        self.dialog.press("chat")
+        self.dialog.press("theater")
+        self.assertEqual(self.dialog.getProperty("kodeck.chat"), "")
+        self.assertFalse(self.dialog.switch)
+        self.assertEqual(self.kodi.notifications, ["No chat was recorded for this recording"] * 2)
+        self.assertEqual(self.kodi.settings["osd_chat"], "true")  # the setting stays for the next recording
+
+    def test_a_running_recordings_chat_turns_them_on(self):
+        self.dialog.heat = None
+        self.stub.routes[("GET", "/api/history/7/heatmap")] = (200, HEAT)
+        self.dialog.load_extras()
+        self.assertTrue(self.dialog.has_chat)
+        items = {i.getProperty("action"): i for i in self.dialog.getControl(L.OSD_BUTTONS).items}
+        self.assertEqual(items["chat"].getProperty("off"), "")
+
+
 class ServiceTest(unittest.TestCase):
     def setUp(self):
         self.kodi = kodi_stubs.reset()
-        self.stub = StubServer({("GET", "/api/history/7"): (200, ENTRY)})
+        self.stub = StubServer({("GET", "/api/history/7"): (200, ENTRY), ("GET", "/api/history/7/heatmap"): (200, HEAT)})
         self.addCleanup(self.stub.close)
         self.kodi.settings.update(server_url=self.stub.base, token="tok", own_player="true")
 
@@ -236,6 +275,28 @@ class ServiceTest(unittest.TestCase):
         self.assertTrue(wait_for(lambda: isinstance(self.kodi.dialog, osd.Theater) and self.kodi.dialog.ready))
         self.assertEqual(self.kodi.settings["theater"], "true")
         tracker.close_controls()
+
+    def test_no_theater_mode_without_a_chat(self):
+        self.stub.routes[("GET", "/api/history/7/heatmap")] = (200, {"bucket": 30, "counts": [0, 0]})
+        self.kodi.conditions["Window.IsActive(fullscreenvideo)"] = True
+        self.kodi.dialog_timeout = 0.5
+        self.kodi.settings["theater"] = "true"
+        self.start()
+        self.assertTrue(wait_for(lambda: isinstance(self.kodi.dialog, osd.Osd) and self.kodi.dialog.ready))
+        self.assertNotIsInstance(self.kodi.dialog, osd.Theater)
+        self.assertFalse(self.kodi.dialog.has_chat)
+        self.assertEqual(self.kodi.settings["theater"], "true")
+
+    def test_a_running_recordings_length_is_tapedecks(self):
+        # inputstream.adaptive misjudges it for one of several parts
+        self.kodi.conditions["Window.IsActive(fullscreenvideo)"] = True
+        self.kodi.dialog_timeout = 3
+        self.kodi.player.update(time=1500.0, total=10000.0)
+        self.stub.routes[("GET", "/api/history/7")] = (200, dict(ENTRY, status="recording", ended_at=None,
+                                                                started_at=int(time.time()) - 3600))
+        self.start(live=True)
+        self.assertTrue(wait_for(lambda: isinstance(self.kodi.dialog, osd.Controls) and 3590 < self.kodi.dialog.length < 3610))
+        self.assertEqual(self.kodi.player["seeks"], [])
 
     def test_off_in_the_settings(self):
         self.kodi.settings["own_player"] = "false"

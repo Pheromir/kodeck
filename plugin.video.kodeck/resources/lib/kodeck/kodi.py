@@ -7,12 +7,12 @@ import xbmcvfs
 
 from . import api
 
-ID = "plugin.video.kodideck"
+ID = "plugin.video.kodeck"
 ADDON = xbmcaddon.Addon(ID)
 PATH = ADDON.getAddonInfo("path")
 VERSION = ADDON.getAddonInfo("version")
-USER_AGENT = "Kodideck/" + VERSION
-PLAYING = "kodideck.playing"  # home window property: what the plugin just started, for the service
+USER_AGENT = "Kodeck/" + VERSION
+PLAYING = "kodeck.playing"  # home window property: what the plugin just started, for the service
 
 
 def t(string_id):
@@ -50,11 +50,11 @@ def log(message, level=xbmc.LOGINFO):
 
 def notify(message, error=False):
     icon = xbmcgui.NOTIFICATION_ERROR if error else xbmcgui.NOTIFICATION_INFO
-    xbmcgui.Dialog().notification("Kodideck", message, icon, 5000, False)
+    xbmcgui.Dialog().notification("Kodeck", message, icon, 5000, False)
 
 
 def temp_dir():
-    return xbmcvfs.translatePath("special://temp/kodideck/")
+    return xbmcvfs.translatePath("special://temp/kodeck/")
 
 
 def device_name():

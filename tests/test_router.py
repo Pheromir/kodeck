@@ -5,7 +5,7 @@ from . import kodi_stubs
 
 kodi_stubs.install()
 
-from kodideck import progress, router  # noqa: E402
+from kodeck import progress, router  # noqa: E402
 
 from .stub_server import StubServer  # noqa: E402
 
@@ -32,7 +32,7 @@ class RouterTest(unittest.TestCase):
         self.kodi.settings.update(server_url=self.stub.base, token="tok")
 
     def run_route(self, route, query=""):
-        router.run(["plugin://plugin.video.kodideck/" + route, "1", query])
+        router.run(["plugin://plugin.video.kodeck/" + route, "1", query])
 
     def sent(self, method, path):
         return [r for r in self.stub.requests if r[0] == method and r[1].split("?")[0] == path]
@@ -55,7 +55,7 @@ class Browsing(RouterTest):
     def test_root_needs_no_server_once_linked(self):
         self.run_route("")
         self.assertEqual(len(self.kodi.directory), 6)
-        self.assertIn("plugin://plugin.video.kodideck/history?starred=true", [d[0] for d in self.kodi.directory])
+        self.assertIn("plugin://plugin.video.kodeck/history?starred=true", [d[0] for d in self.kodi.directory])
         self.assertEqual(self.stub.requests, [])
 
     def test_a_full_page_links_the_next(self):
@@ -66,29 +66,29 @@ class Browsing(RouterTest):
         self.assertIn("login=vexa", path)
         self.assertEqual(headers["Authorization"], "Bearer tok")
         urls = [d[0] for d in self.kodi.directory]
-        self.assertEqual(urls[:2], ["plugin://plugin.video.kodideck/play?id=9", "plugin://plugin.video.kodideck/play?id=4"])
-        self.assertEqual(urls[2], "plugin://plugin.video.kodideck/history?before=4&login=vexa")
+        self.assertEqual(urls[:2], ["plugin://plugin.video.kodeck/play?id=9", "plugin://plugin.video.kodeck/play?id=4"])
+        self.assertEqual(urls[2], "plugin://plugin.video.kodeck/history?before=4&login=vexa")
         resumed = self.kodi.directory[1][1]
         self.assertEqual(resumed.tag.values["resumepoint"], (600.0, 3600.0))
         self.assertTrue(resumed.art["thumb"].startswith(self.stub.base + "/api/history/4/thumbnail?v="))
-        self.assertTrue(resumed.art["thumb"].endswith("|Authorization=Bearer%20tok&User-Agent=Kodideck%2F0.1.0"))
+        self.assertTrue(resumed.art["thumb"].endswith("|Authorization=Bearer%20tok&User-Agent=Kodeck%2F0.1.0"))
 
     def test_running_recordings_are_marked_live(self):
         self.run_route("recordings")
         item = self.kodi.directory[0][1]
         self.assertIn("LIVE", item.label)
-        self.assertEqual(self.kodi.directory[0][0], "plugin://plugin.video.kodideck/play?id=11")
+        self.assertEqual(self.kodi.directory[0][0], "plugin://plugin.video.kodeck/play?id=11")
 
     def test_channels_once_each(self):
         self.run_route("channels")
         self.assertEqual([d[0] for d in self.kodi.directory], [
-            "plugin://plugin.video.kodideck/history?login=cb%3Amoss", "plugin://plugin.video.kodideck/history?login=vexa"])
+            "plugin://plugin.video.kodeck/history?login=cb%3Amoss", "plugin://plugin.video.kodeck/history?login=vexa"])
         self.assertTrue(self.kodi.directory[1][1].art["thumb"].startswith(self.stub.base + "/api/channels/vexa/avatar?v=1|"))
 
     def test_search_opens_its_results_as_a_folder(self):
         self.kodi.inputs.append(" boss ")
         self.run_route("search")
-        self.assertEqual(self.kodi.builtins, ["Container.Update(plugin://plugin.video.kodideck/history?q=boss)"])
+        self.assertEqual(self.kodi.builtins, ["Container.Update(plugin://plugin.video.kodeck/history?q=boss)"])
 
 
 class Playing(RouterTest):
@@ -102,11 +102,11 @@ class Playing(RouterTest):
         self.run_route("play", "?id=4")
         succeeded, item = self.kodi.resolved[0]
         self.assertTrue(succeeded)
-        self.assertEqual(item.path, self.stub.base + "/api/history/4/media|Authorization=Bearer%20tok&User-Agent=Kodideck%2F0.1.0")
+        self.assertEqual(item.path, self.stub.base + "/api/history/4/media|Authorization=Bearer%20tok&User-Agent=Kodeck%2F0.1.0")
         self.assertEqual(item.mime, "video/mp4")
         with open(item.subtitles[0], "rb") as f:
             self.assertTrue(f.read().startswith(b"WEBVTT"))
-        self.assertEqual(json.loads(self.kodi.window["kodideck.playing"]), {"id": 4, "live": False})
+        self.assertEqual(json.loads(self.kodi.window["kodeck.playing"]), {"id": 4, "live": False})
 
     def test_a_running_one_goes_through_inputstream_adaptive(self):
         self.kodi.conditions["System.AddonIsEnabled(inputstream.adaptive)"] = True
@@ -176,7 +176,7 @@ class Progress(RouterTest):
     routes = {("PUT", "/api/history/4/progress"): (204, b"")}
 
     def tracker(self, live=False, playing="/api/history/4/media|Authorization=x"):
-        self.kodi.window["kodideck.playing"] = json.dumps({"id": 4, "live": live})
+        self.kodi.window["kodeck.playing"] = json.dumps({"id": 4, "live": live})
         tracker = progress.Tracker()
         tracker.playing_file = self.stub.base + playing
         tracker.onAVStarted()
@@ -188,7 +188,7 @@ class Progress(RouterTest):
         tracker.sample()
         tracker.onPlayBackStopped()
         self.assertEqual([json.loads(r[3]) for r in self.sent("PUT", "/api/history/4/progress")], [{"position": 123.5}])
-        self.assertNotIn("kodideck.playing", self.kodi.window)
+        self.assertNotIn("kodeck.playing", self.kodi.window)
 
     def test_reports_every_half_minute_while_playing(self):
         tracker = self.tracker()

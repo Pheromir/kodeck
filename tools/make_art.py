@@ -38,8 +38,8 @@ def white(path):
 
 
 if __name__ == "__main__":
-    plugin = ROOT / "plugin.video.kodideck"
+    plugin = ROOT / "plugin.video.kodeck"
     icon(plugin / "icon.png")
     fanart(plugin / "fanart.jpg")
     white(plugin / "resources" / "skins" / "default" / "media" / "white.png")
-    icon(ROOT / "repository.kodideck" / "icon.png")
+    icon(ROOT / "repository.kodeck" / "icon.png")

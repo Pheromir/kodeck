@@ -1,8 +1,8 @@
 import time
 import unittest
 
-from kodideck import items
-from kodideck.api import Client
+from kodeck import items
+from kodeck.api import Client
 
 STRINGS = {30401: "Channel: %s", 30402: "Started: %s", 30403: "Resolution: %s", 30404: "Missing: %s", 30405: "Game: %s"}
 NOW = 2_000_000_000

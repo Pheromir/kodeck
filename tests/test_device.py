@@ -1,7 +1,7 @@
 import unittest
 
-from kodideck import device
-from kodideck.api import ApiError
+from kodeck import device
+from kodeck.api import ApiError
 
 CODE = {
     "device_code": "dc", "user_code": "KQ7F-M2XD", "verification_uri": "http://nas:8080/link",

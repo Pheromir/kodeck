@@ -8,7 +8,7 @@ import threading
 import time
 import types
 
-PLUGIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugin.video.kodideck")
+PLUGIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugin.video.kodeck")
 
 
 def _strings():
@@ -35,7 +35,7 @@ class State:
         self.conditions = {}
         self.window = {}
         self.log = []
-        self.temp = tempfile.mkdtemp(prefix="kodideck-test-")
+        self.temp = tempfile.mkdtemp(prefix="kodeck-test-")
         self.dialog = None
 
 
@@ -75,7 +75,7 @@ class Addon:
         return state.strings.get(string_id, "")
 
     def getAddonInfo(self, key):
-        return {"path": PLUGIN, "version": "0.1.0", "id": "plugin.video.kodideck"}[key]
+        return {"path": PLUGIN, "version": "0.1.0", "id": "plugin.video.kodeck"}[key]
 
 
 class InfoTag:

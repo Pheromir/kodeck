@@ -19,17 +19,17 @@ class Build(unittest.TestCase):
         self.zips = build.build(self.dist)
 
     def temp_dir(self):
-        folder = tempfile.TemporaryDirectory(prefix="kodideck-dist-")
+        folder = tempfile.TemporaryDirectory(prefix="kodeck-dist-")
         self.addCleanup(folder.cleanup)
         return Path(folder.name)
 
     def test_each_addon_zips_into_its_own_folder(self):
-        plugin_id, version = build.addon_info(ROOT / "plugin.video.kodideck")
+        plugin_id, version = build.addon_info(ROOT / "plugin.video.kodeck")
         with zipfile.ZipFile(self.dist / self.zips[plugin_id]) as archive:
             names = archive.namelist()
         self.assertTrue(all(n.startswith(plugin_id + "/") for n in names))
         for needed in ("addon.xml", "default.py", "service.py", "icon.png", "resources/settings.xml",
-                       "resources/lib/segno/LICENSE", "resources/skins/default/1080i/script-kodideck-link.xml",
+                       "resources/lib/segno/LICENSE", "resources/skins/default/1080i/script-kodeck-link.xml",
                        "resources/language/resource.language.de_de/strings.po"):
             self.assertIn("%s/%s" % (plugin_id, needed), names)
         self.assertFalse([n for n in names if "__pycache__" in n or n.endswith((".pyc", ".pyi"))])
@@ -38,7 +38,7 @@ class Build(unittest.TestCase):
     def test_the_index_lists_both_and_matches_its_checksum(self):
         index = (self.dist / "addons.xml").read_bytes()
         ids = [a.get("id") for a in ET.fromstring(index).findall("addon")]
-        self.assertEqual(ids, ["plugin.video.kodideck", "repository.kodideck"])
+        self.assertEqual(ids, ["plugin.video.kodeck", "repository.kodeck"])
         self.assertEqual((self.dist / "addons.xml.md5").read_text(), hashlib.md5(index).hexdigest())
 
     def test_the_same_files_make_the_same_zip(self):
@@ -48,7 +48,7 @@ class Build(unittest.TestCase):
             self.assertEqual((self.dist / path).read_bytes(), (again / path).read_bytes())
 
     def test_every_string_the_code_uses_is_translated(self):
-        plugin = ROOT / "plugin.video.kodideck"
+        plugin = ROOT / "plugin.video.kodeck"
         used = set()
         for path in list(plugin.rglob("*.py")) + list(plugin.rglob("*.xml")):
             if "segno" not in path.parts:

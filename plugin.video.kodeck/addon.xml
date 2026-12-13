@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodideck" name="Kodideck" version="0.1.0" provider-name="Pheromir">
+<addon id="plugin.video.kodeck" name="Kodeck" version="0.1.0" provider-name="Pheromir">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -14,8 +14,8 @@
     <description lang="de_DE">Durchsuche und spiele die Livestreams ab, die Tapedeck aufgenommen hat: was gerade aufnimmt, was du zuletzt geschaut hast, die Bibliothek, deine markierten Aufnahmen und jeden Kanal. Kodi wird mit einem Code auf Tapedecks Seite /link verknüpft, ohne Passwort. Wo du aufhörst, merkt sich Tapedeck.</description>
     <platform>all</platform>
     <license>MIT</license>
-    <source>https://github.com/Pheromir/kodideck</source>
-    <website>https://github.com/Pheromir/kodideck</website>
+    <source>https://github.com/Pheromir/kodeck</source>
+    <website>https://github.com/Pheromir/kodeck</website>
     <news>v0.1.0: first version</news>
     <assets>
       <icon>icon.png</icon>

@@ -47,7 +47,7 @@ def _query(params):
 
 
 class Client:
-    def __init__(self, base, token=None, verify=True, user_agent="Kodideck", opener=urlopen):
+    def __init__(self, base, token=None, verify=True, user_agent="Kodeck", opener=urlopen):
         self.base = normalize_base(base)
         self.token = token or None
         self.verify = verify

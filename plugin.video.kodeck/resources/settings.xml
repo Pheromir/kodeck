@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?>
 <settings version="1">
-  <section id="plugin.video.kodideck">
+  <section id="plugin.video.kodeck">
     <category id="server" label="30100">
       <group id="1">
         <setting id="server_url" type="string" label="30101" help="30102">
@@ -22,7 +22,7 @@
       <group id="2">
         <setting id="link" type="action" label="30105" help="30106">
           <level>0</level>
-          <data>RunPlugin(plugin://plugin.video.kodideck/link)</data>
+          <data>RunPlugin(plugin://plugin.video.kodeck/link)</data>
           <constraints>
             <allowempty>true</allowempty>
           </constraints>
@@ -32,7 +32,7 @@
         </setting>
         <setting id="unlink" type="action" label="30107" help="30108">
           <level>0</level>
-          <data>RunPlugin(plugin://plugin.video.kodideck/unlink)</data>
+          <data>RunPlugin(plugin://plugin.video.kodeck/unlink)</data>
           <constraints>
             <allowempty>true</allowempty>
           </constraints>

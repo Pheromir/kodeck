@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from kodideck import api
+from kodeck import api
 
 from .stub_server import StubServer
 
@@ -29,14 +29,14 @@ class ClientAgainstServer(unittest.TestCase):
             ("GET", "/api/history/3/subtitles.vtt"): (200, b"WEBVTT\n"),
         })
         self.addCleanup(self.stub.close)
-        self.client = api.Client(self.stub.base + "/", token="tok en", user_agent="Kodideck/test")
+        self.client = api.Client(self.stub.base + "/", token="tok en", user_agent="Kodeck/test")
 
     def test_sends_the_token_and_the_query(self):
         self.assertEqual(self.client.get("/history", limit=50, before=None, q=""), [{"id": 3}])
         method, path, headers, _ = self.stub.requests[-1]
         self.assertEqual((method, path), ("GET", "/api/history?limit=50"))
         self.assertEqual(headers["Authorization"], "Bearer tok en")
-        self.assertEqual(headers["User-Agent"], "Kodideck/test")
+        self.assertEqual(headers["User-Agent"], "Kodeck/test")
 
     def test_sends_json_and_takes_an_empty_answer(self):
         self.assertIsNone(self.client.put("/history/3/progress", {"position": 12.5}))
@@ -67,10 +67,10 @@ class ClientAgainstServer(unittest.TestCase):
 
 class KodiUrls(unittest.TestCase):
     def test_headers_follow_a_pipe(self):
-        client = api.Client("http://nas:8080", token="abc", user_agent="Kodideck/0.1.0")
+        client = api.Client("http://nas:8080", token="abc", user_agent="Kodeck/0.1.0")
         self.assertEqual(
             client.kodi_url("/history/7/media"),
-            "http://nas:8080/api/history/7/media|Authorization=Bearer%20abc&User-Agent=Kodideck%2F0.1.0",
+            "http://nas:8080/api/history/7/media|Authorization=Bearer%20abc&User-Agent=Kodeck%2F0.1.0",
         )
         self.assertEqual(client.header_string(), "Authorization=Bearer%20abc")
 

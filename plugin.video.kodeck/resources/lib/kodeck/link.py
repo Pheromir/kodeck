@@ -88,7 +88,7 @@ class LinkDialog(xbmcgui.WindowXMLDialog):
 
 def link(client):
     """Shows a code until someone confirms it on Tapedeck's /link page; keeps and returns the token, or None."""
-    dialog = LinkDialog("script-kodideck-link.xml", kodi.PATH, "default", "1080i")
+    dialog = LinkDialog("script-kodeck-link.xml", kodi.PATH, "default", "1080i")
     dialog.flow = device.Flow(client, kodi.device_name())
     dialog.doModal()
     token, error = dialog.token, dialog.error

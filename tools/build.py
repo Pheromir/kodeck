@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ADDONS = ["plugin.video.kodideck", "repository.kodideck"]
+ADDONS = ["plugin.video.kodeck", "repository.kodeck"]
 SKIP_DIRS = {"__pycache__"}
 SKIP_SUFFIXES = {".pyc", ".pyi"}
 FIXED_TIME = (2026, 1, 1, 0, 0, 0)  # the same files make the same ZIP
@@ -16,10 +16,10 @@ FIXED_TIME = (2026, 1, 1, 0, 0, 0)  # the same files make the same ZIP
 PAGE = """<!DOCTYPE html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Kodideck</title>
-<h1>Kodideck</h1>
-<p>Tapedeck for Kodi. In Kodi, install <a href="{repo}">{repo_name}</a> from a ZIP file, then Kodideck from the
-Kodideck Repository. Or install <a href="{plugin}">{plugin_name}</a> directly, without updates.</p>
+<title>Kodeck</title>
+<h1>Kodeck</h1>
+<p>Tapedeck for Kodi. In Kodi, install <a href="{repo}">{repo_name}</a> from a ZIP file, then Kodeck from the
+Kodeck Repository. Or install <a href="{plugin}">{plugin_name}</a> directly, without updates.</p>
 </html>
 """
 
@@ -76,7 +76,7 @@ def build(dist):
     (dist / "addons.xml").write_text(index, encoding="utf-8", newline="\n")
     (dist / "addons.xml.md5").write_text(hashlib.md5(index.encode("utf-8")).hexdigest(), encoding="ascii")
     (dist / ".nojekyll").write_text("")
-    repo, plugin = zips["repository.kodideck"], zips["plugin.video.kodideck"]
+    repo, plugin = zips["repository.kodeck"], zips["plugin.video.kodeck"]
     page = PAGE.format(repo=repo, repo_name=Path(repo).name, plugin=plugin, plugin_name=Path(plugin).name)
     (dist / "index.html").write_text(page, encoding="utf-8", newline="\n")
     return zips

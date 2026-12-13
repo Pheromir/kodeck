@@ -1,6 +1,6 @@
 # Kodi Media Center language file
-# Addon Name: Kodideck
-# Addon id: plugin.video.kodideck
+# Addon Name: Kodeck
+# Addon id: plugin.video.kodeck
 # Addon Provider: Pheromir
 msgid ""
 msgstr ""

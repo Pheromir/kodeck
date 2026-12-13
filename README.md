@@ -1,6 +1,6 @@
-# Kodideck
+# Kodeck
 
-Kodideck is a Kodi add-on for Tapedeck, a server that records Twitch, YouTube, Kick and Chaturbate live streams. It plays what Tapedeck recorded on a TV, for example with LibreELEC.
+Kodeck is a Kodi add-on for Tapedeck, a server that records Twitch, YouTube, Kick and Chaturbate live streams. It plays what Tapedeck recorded on a TV, for example with LibreELEC.
 
 > Tapedeck itself is a private project for now, so this add-on is only of use to those who run it.
 
@@ -16,21 +16,21 @@ Kodideck is a Kodi add-on for Tapedeck, a server that records Twitch, YouTube, K
 
 ## Install
 
-With the repository, Kodi keeps Kodideck up to date:
+With the repository, Kodi keeps Kodeck up to date:
 
-1. Download [repository.kodideck-1.0.0.zip](https://pheromir.github.io/kodideck/repository.kodideck/repository.kodideck-1.0.0.zip) and copy it to the Kodi device, or add `https://pheromir.github.io/kodideck/` as a file source in Kodi's file manager.
+1. Download [repository.kodeck-1.0.0.zip](https://pheromir.github.io/kodeck/repository.kodeck/repository.kodeck-1.0.0.zip) and copy it to the Kodi device, or add `https://pheromir.github.io/kodeck/` as a file source in Kodi's file manager.
 2. **Settings → Add-ons → Install from zip file**, and pick the ZIP. Allow unknown sources if Kodi asks.
-3. **Install from repository → Kodideck Repository → Video add-ons → Kodideck**.
+3. **Install from repository → Kodeck Repository → Video add-ons → Kodeck**.
 
-Without updates, install `plugin.video.kodideck-<version>.zip` from the [release page](https://pheromir.github.io/kodideck/) the same way.
+Without updates, install `plugin.video.kodeck-<version>.zip` from the [release page](https://pheromir.github.io/kodeck/) the same way.
 
 ## Link Kodi
 
-1. Open Kodideck and enter Tapedeck's address, such as `http://nas:8080`.
+1. Open Kodeck and enter Tapedeck's address, such as `http://nas:8080`.
 2. Kodi shows a code, the address of Tapedeck's `/link` page, and a QR code.
 3. On a phone or computer where you are logged in to Tapedeck, open the page (or scan the QR code) and confirm the code. Kodi gets the role of whoever confirms it; an admin may pick viewer.
 
-Kodi then sends its own token with every request. To sign it out, remove it in Tapedeck under **Settings → Login and access → Devices**. Kodideck then asks to link again. **Unlink this device** in the add-on's settings forgets the token on the Kodi side.
+Kodi then sends its own token with every request. To sign it out, remove it in Tapedeck under **Settings → Login and access → Devices**. Kodeck then asks to link again. **Unlink this device** in the add-on's settings forgets the token on the Kodi side.
 
 ## Settings
 
@@ -51,10 +51,10 @@ python tools/build.py                       # dist/: both ZIPs, addons.xml and i
 python tools/make_art.py                    # icon, fanart and the dialog's texture (needs Pillow)
 ```
 
-`plugin.video.kodideck/` is the add-on: `default.py` lists and plays, `service.py` saves the position. The code is in `resources/lib/kodideck/`: `api.py` talks to Tapedeck, `device.py` links the device (RFC 8628), `items.py` turns Tapedeck's answers into list entries; these three don't import Kodi. `link.py`, `router.py` and `progress.py` are the Kodi side.
+`plugin.video.kodeck/` is the add-on: `default.py` lists and plays, `service.py` saves the position. The code is in `resources/lib/kodeck/`: `api.py` talks to Tapedeck, `device.py` links the device (RFC 8628), `items.py` turns Tapedeck's answers into list entries; these three don't import Kodi. `link.py`, `router.py` and `progress.py` are the Kodi side.
 
-To release, raise `version` in `plugin.video.kodideck/addon.xml` and add a line to `<news>`. Then run `tools/build.py` and publish `dist/` on the `gh-pages` branch.
+To release, raise `version` in `plugin.video.kodeck/addon.xml` and add a line to `<news>`. Then run `tools/build.py` and publish `dist/` on the `gh-pages` branch.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). `segno` is BSD-3-Clause, see `plugin.video.kodideck/resources/lib/segno/LICENSE`.
+MIT, see [LICENSE](LICENSE). `segno` is BSD-3-Clause, see `plugin.video.kodeck/resources/lib/segno/LICENSE`.

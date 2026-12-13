@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin.video.kodeck"
 sys.path.insert(0, str(PLUGIN / "resources" / "lib"))
+from kodeck import items  # noqa: E402
 from kodeck import layout as L  # noqa: E402
 
 ADDON = "plugin.video.kodeck"
@@ -19,6 +20,8 @@ TEXT = "FFFFFFFF"
 MUTED = "FF9A9CA3"
 ACCENT = "FF7C3AED"
 LIVE = "FFE5484D"
+WARN = "FFFCD34D"  # Tapedeck's warn colours (dark): its state badges
+WARN_SOFT = "FF2A2009"
 PAGE = "Window.Property(kodeck.page)"
 
 
@@ -53,6 +56,21 @@ def title_labels(left, top, width, extra, focused, container):
             label(left, top, width, 36, "$INFO[ListItem.Label]", "font12", TEXT, extra + visible("!" + has_focus))]
 
 
+def state_badges(left, top, max_width, text, size):
+    """The state badge (Reconnecting · 4:12, Private show …) in Tapedeck's warn colours, one per width in
+    items.STATE_WIDTHS: `text` is the infolabel with its text, `size` the one with the index of its width."""
+    parts = []
+    for index, width in enumerate(items.STATE_WIDTHS):
+        width = min(width, max_width)
+        shown = visible("String.IsEqual(%s,%d)" % (size, index))
+        parts.append('<control type="image"><left>%d</left><top>%d</top><width>%d</width><height>34</height>'
+                     '<texture border="17" colordiffuse="%s">kodeck-pill.png</texture>%s</control>'
+                     % (left, top, width, WARN_SOFT, shown))
+        parts.append(label(left, top, width, 34, "$INFO[%s]" % text, "font_flag", WARN,
+                           "<align>center</align><aligny>center</aligny>" + shown))
+    return parts
+
+
 def tile(width, height, name, focused, container):
     """One recording's tile: its picture with rounded corners, badges, how far it was watched, and two lines."""
     parts = [
@@ -63,6 +81,8 @@ def tile(width, height, name, focused, container):
         '<texture border="17" colordiffuse="%s">kodeck-pill.png</texture>%s</control>' % (LIVE, visible("String.IsEqual(ListItem.Property(live),true)")),
         label(14, 14, 86, 34, s(30400), "font_flag", TEXT, "<align>center</align><aligny>center</aligny>"
               + visible("String.IsEqual(ListItem.Property(live),true)")),
+        *state_badges(L.BADGE_INSET, L.BADGE_INSET, width - 2 * L.BADGE_INSET, "ListItem.Property(state)",
+                      "ListItem.Property(statesize)"),
         '<control type="image"><left>%d</left><top>%d</top><width>118</width><height>34</height>'
         '<texture border="17" colordiffuse="D0000000">kodeck-pill.png</texture>%s</control>'
         % (width - 132, height - 48, visible("!String.IsEmpty(ListItem.Property(length))")),
@@ -80,7 +100,8 @@ def tile(width, height, name, focused, container):
                         visible("Control.HasFocus(%d)" % container)))
     parts += title_labels(0, height + 10, width, "", focused, container)
     parts.append(label(0, height + 44, width, 30, "$INFO[ListItem.Label2]", "font10", MUTED))
-    return "\n".join(parts)
+    # drawn the ring's width in from the item's edges, so the list doesn't cut the ring off at its left and top
+    return '<control type="group"><left>%d</left><top>%d</top>\n%s\n</control>' % (L.RING, L.RING, "\n".join(parts))
 
 
 def recordings(control_id, kind, left, top, width, height, item, tile_size, name, extra):
@@ -89,9 +110,11 @@ def recordings(control_id, kind, left, top, width, height, item, tile_size, name
         tag = "focusedlayout" if focused else "itemlayout"
         layouts.append('<%s width="%d" height="%d">\n%s\n</%s>'
                        % (tag, item[0], item[1], tile(tile_size[0], tile_size[1], name, focused, control_id), tag))
+    # the list starts the ring's width further out, where the tiles' items begin (see tile)
     return ('<control type="%s" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
             '<onleft>%d</onleft><scrolltime tween="cubic" easing="out">220</scrolltime>%s\n%s\n</control>'
-            % (kind, control_id, left, top, width, height, L.SIDEBAR_LIST, extra, "\n".join(layouts)))
+            % (kind, control_id, left - L.RING, top - L.RING, width + L.RING, height + 2 * L.RING, L.SIDEBAR_LIST,
+               extra, "\n".join(layouts)))
 
 
 def home():
@@ -167,6 +190,14 @@ def preview(control_id, tile_size, name):
                L.PREVIEW_IMAGE[control_id], L.RING, L.RING, w, h, name, w + 2 * L.RING, h + 2 * L.RING, ACCENT, name))
 
 
+def focus_badge():
+    """The focused tile's state badge, which the window places over the tile and counts down (see gui.py)."""
+    return ('<control type="group" id="%d"><left>0</left><top>0</top>%s\n%s\n</control>'
+            % (L.FOCUS_BADGE, visible("!String.IsEmpty(Window.Property(kodeck.focusstate))"),
+               "\n".join(state_badges(0, 0, L.ROW_TILE[0] - 2 * L.BADGE_INSET, "Window.Property(kodeck.focusstate)",
+                                       "Window.Property(kodeck.focusstatesize)"))))
+
+
 def sidebar():
     is_page = "String.IsEqual(Window.Property(kodeck.nav),ListItem.Property(page))"
     opened = "Control.HasFocus(%d)" % L.SIDEBAR_LIST
@@ -217,10 +248,11 @@ def main_window():
 %s
 %s
 %s
+%s
 </controls>
 </window>
 """ % (L.SIDEBAR_LIST, image(0, 0, 1920, 1080, "kodeck-white.png", BACKGROUND), home(), grid_pages(),
-       preview(L.PREVIEW_ROW, L.ROW_TILE, "row"), preview(L.PREVIEW_GRID, L.GRID_TILE, "grid"), sidebar())
+       preview(L.PREVIEW_ROW, L.ROW_TILE, "row"), preview(L.PREVIEW_GRID, L.GRID_TILE, "grid"), focus_badge(), sidebar())
 
 
 def detail_window():
@@ -298,7 +330,9 @@ def detail_window():
                 '<texture border="17" colordiffuse="%s">kodeck-pill.png</texture>%s</control>'
                 % (LIVE, visible("String.IsEqual(Window.Property(kodeck.live),true)")),
         "live_label": label(120, 96, 86, 34, s(30400), "font_flag", TEXT, "<align>center</align><aligny>center</aligny>"
-                            + visible("String.IsEqual(Window.Property(kodeck.live),true)")),
+                            + visible("String.IsEqual(Window.Property(kodeck.live),true)"))
+                      + "\n" + "\n".join(state_badges(120, 96, 600, "Window.Property(kodeck.state)",
+                                                     "Window.Property(kodeck.statesize)")),
         "meta": label(120, 396, 1200, 40, "$INFO[Window.Property(kodeck.meta)]", "font13", MUTED),
         "buttons": buttons,
         "chapters_label": label(120, 746, 600, 44, s(30034), "font25_title", TEXT,

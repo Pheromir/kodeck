@@ -112,6 +112,61 @@ class Lines(unittest.TestCase):
         self.assertEqual(items.meta_line(entry(status="recording", resolution=None), NOW), items.date_text(NOW - 7200))
 
 
+STATE_TEXTS = {
+    30410: "Reconnecting", 30411: "Reconnecting · %s", 30412: "Pausing", 30413: "Pausing · %s", 30414: "Paused",
+    30415: "Private show", 30418: "Away", 30420: "Not public", 30421: "Disk almost full",
+    30422: "Held back by the recording limit",
+}
+
+
+def running(**state):
+    base = {"capturing": True, "held": None, "saved_at": None, "limited": False, "disk_full": False,
+            "pause_word": None, "pause_at": None}
+    base.update(state)
+    return base
+
+
+class States(unittest.TestCase):
+    def text(self, **state):
+        return items.state_text(entry(status="recording", live=running(**state)), NOW, STATE_TEXTS.get)
+
+    def test_a_recording_that_captures_shows_live(self):
+        self.assertIsNone(self.text())
+        self.assertIsNone(items.state_text(entry(), NOW, STATE_TEXTS.get))
+
+    def test_in_tapedecks_order(self):
+        self.assertEqual(self.text(pause_at=NOW + 75, pause_word="rerun"), "Pausing · 1:15")
+        self.assertEqual(self.text(pause_at=NOW - 1), "Pausing")
+        self.assertEqual(self.text(capturing=False, pause_word="rerun", held="private"), "Paused")
+        self.assertEqual(self.text(capturing=False, held="private"), "Private show")
+        self.assertEqual(self.text(held="away"), "Away")
+        self.assertEqual(self.text(capturing=False, held="spaceship"), "Not public")
+        self.assertEqual(self.text(capturing=False, disk_full=True, limited=True), "Disk almost full")
+        self.assertEqual(self.text(capturing=False, limited=True), "Held back by the recording limit")
+        self.assertEqual(self.text(capturing=False, saved_at=NOW + 1474), "Reconnecting · 24:34")
+        self.assertEqual(self.text(capturing=False, saved_at=NOW - 3), "Reconnecting")
+        self.assertEqual(self.text(capturing=False), "Reconnecting")
+
+    def test_a_running_recording_from_recordings_carries_its_state_itself(self):
+        recording = items.from_recording(dict(running(capturing=False, held="private"), history_id=9, login="x",
+                                              display_name="X", title="t", started_at=NOW - 60, missing=0))
+        self.assertEqual(items.state_text(recording, NOW, STATE_TEXTS.get), "Private show")
+
+    def test_fresh_states_go_where_they_are_read(self):
+        listed = entry(status="recording", live=running())
+        items.update_live(listed, running(capturing=False, saved_at=NOW + 60))
+        self.assertTrue(items.counts_down(listed))
+        recording = items.from_recording(dict(running(), history_id=9, started_at=NOW, missing=0))
+        items.update_live(recording, running(capturing=False, limited=True))
+        self.assertEqual(items.state_text(recording, NOW, STATE_TEXTS.get), "Held back by the recording limit")
+        self.assertFalse(items.counts_down(recording))
+
+    def test_the_badge_takes_the_narrowest_width_that_holds_it(self):
+        self.assertEqual(items.STATE_WIDTHS[items.state_width("Away")], 100)
+        self.assertEqual(items.STATE_WIDTHS[items.state_width("Reconnecting · 24:34")], 220)
+        self.assertEqual(items.state_width("x" * 200), len(items.STATE_WIDTHS) - 1)
+
+
 class LengthText(unittest.TestCase):
     def test_hours_only_when_there_are_some(self):
         self.assertEqual(items.length_text(59), "0:59")

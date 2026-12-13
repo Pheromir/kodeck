@@ -407,3 +407,55 @@ msgstr "Der Chat ist gerade nicht erreichbar"
 msgctxt "#30531"
 msgid "InputStream Adaptive is turned off. Only with it can a running recording be paused and gone back in. Turn it on?"
 msgstr "InputStream Adaptive ist ausgeschaltet. Nur damit lässt sich eine laufende Aufnahme pausieren und zurückspulen. Einschalten?"
+
+msgctxt "#30410"
+msgid "Reconnecting"
+msgstr "Verbindet neu"
+
+msgctxt "#30411"
+msgid "Reconnecting · %s"
+msgstr "Verbindet neu · %s"
+
+msgctxt "#30412"
+msgid "Pausing"
+msgstr "Pausiert gleich"
+
+msgctxt "#30413"
+msgid "Pausing · %s"
+msgstr "Pause in %s"
+
+msgctxt "#30414"
+msgid "Paused"
+msgstr "Pausiert"
+
+msgctxt "#30415"
+msgid "Private show"
+msgstr "Privatshow"
+
+msgctxt "#30416"
+msgid "Hidden show"
+msgstr "Versteckte Show"
+
+msgctxt "#30417"
+msgid "Group show"
+msgstr "Gruppenshow"
+
+msgctxt "#30418"
+msgid "Away"
+msgstr "Abwesend"
+
+msgctxt "#30419"
+msgid "Password protected"
+msgstr "Mit Passwort"
+
+msgctxt "#30420"
+msgid "Not public"
+msgstr "Nicht öffentlich"
+
+msgctxt "#30421"
+msgid "Disk almost full"
+msgstr "Speicher fast voll"
+
+msgctxt "#30422"
+msgid "Held back by the recording limit"
+msgstr "Vom Aufnahmelimit zurückgehalten"

@@ -203,3 +203,65 @@ def meta_line(entry, now):
     if entry.get("resolution"):
         parts.append(entry["resolution"])
     return " · ".join(parts)
+
+
+# Why a Chaturbate room isn't public, as Tapedeck's web app names it
+HELD = {"private": 30415, "hidden": 30416, "group": 30417, "away": 30418, "password protected": 30419}
+# The state badge's widths: Kodi gives a label no background that grows with it, so the badge picks the narrowest
+# that holds its text
+STATE_WIDTHS = (100, 140, 180, 220, 260, 300, 340)
+STATE_CHAR = 9.5  # a character of the badge's font (18 px, bold), a little on the wide side
+STATE_PADDING = 28
+
+
+def live_state(entry):
+    """A running recording's state: a `/history` entry's `live`, or a `/recordings` entry itself."""
+    if isinstance(entry.get("live"), dict):
+        return entry["live"]
+    return entry if "capturing" in entry else None
+
+
+def state_text(entry, now, t):
+    """What a running recording's badge says in place of LIVE, as Tapedeck's web app has it: nothing is captured
+    right now but the recording goes on, or a word in its title is about to pause it. None while it records."""
+    live = live_state(entry) if is_live(entry) else None
+    if not live or (live.get("capturing", True) and live.get("held") is None and live.get("pause_at") is None):
+        return None
+    if live.get("pause_at") is not None:
+        left = live["pause_at"] - now
+        return t(30413) % length_text(left) if left > 0 else t(30412)
+    if live.get("pause_word") is not None:
+        return t(30414)
+    if live.get("held"):
+        return t(HELD.get(live["held"], 30420))
+    if live.get("disk_full"):
+        return t(30421)
+    if live.get("limited"):
+        return t(30422)
+    left = (live.get("saved_at") or 0) - now
+    return t(30411) % length_text(left) if live.get("saved_at") and left > 0 else t(30410)
+
+
+def counts_down(entry):
+    """Whether the badge's text changes with time."""
+    live = live_state(entry) if is_live(entry) else None
+    return bool(live) and (live.get("pause_at") is not None or live.get("saved_at") is not None)
+
+
+def state_width(text):
+    """Which of STATE_WIDTHS the badge for `text` takes."""
+    wanted = len(text) * STATE_CHAR + STATE_PADDING
+    for index, width in enumerate(STATE_WIDTHS):
+        if width >= wanted:
+            return index
+    return len(STATE_WIDTHS) - 1
+
+
+def update_live(entry, recording):
+    """Takes a fresh `/recordings` entry's state into `entry`, as `live_state` reads it."""
+    fresh = {key: recording.get(key) for key in
+             ("capturing", "held", "saved_at", "limited", "disk_full", "pause_word", "pause_at")}
+    if isinstance(entry.get("live"), dict):
+        entry["live"] = fresh
+    else:
+        entry.update(fresh)

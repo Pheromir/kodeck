@@ -38,7 +38,10 @@ class Detail(xbmcgui.WindowXMLDialog):
         self.setProperty("kodeck.title", self.fitted(shown["title"], lines[TITLE] or 2, lines[LONG_TITLE] or 3))
         self.setProperty("kodeck.meta", items.meta_line(entry, now))
         self.setProperty("kodeck.plot", items.plain_lines((entry.get("summary") or {}).get("summary")).strip())
-        self.setProperty("kodeck.live", "true" if shown["live"] else "")
+        state = items.state_text(entry, now, kodi.t)
+        self.setProperty("kodeck.live", "true" if shown["live"] and not state else "")
+        self.setProperty("kodeck.state", state or "")
+        self.setProperty("kodeck.statesize", str(items.state_width(state)) if state else "")
         resume = shown["resume"]
         if shown["live"]:
             self.setProperty("kodeck.button60", kodi.t(30033))

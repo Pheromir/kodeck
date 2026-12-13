@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "plugin.video.kodeck" / "resources" / "lib"))
 from kodeck import layout  # noqa: E402
 
-BACKGROUND = (17, 18, 21)  # the window's; the focus ring's outer corners take it
+BACKGROUND = (17, 18, 21)  # the window's
 RADIUS = 14
 WHITE = (255, 255, 255, 255)
 VIOLET = (124, 58, 237)  # Tapedeck's accent
@@ -61,18 +61,7 @@ def mask(path, width, height, radius=RADIUS):
 
 
 def ring(path, width, height, radius=RADIUS, thickness=layout.RING):
-    """The focus ring around a tile: white (tinted by the skin), opaque up to the picture's rounded corners, and the
-    window's background outside its own; the preview's frames are cut square and show only through the middle."""
-    w, h, t = (width + 2 * thickness) * SCALE, (height + 2 * thickness) * SCALE, thickness * SCALE
-    image = Image.new("RGBA", (w, h), BACKGROUND + (255,))
-    draw = ImageDraw.Draw(image)
-    draw.rounded_rectangle((0, 0, w - 1, h - 1), (radius + thickness) * SCALE, fill=WHITE)
-    draw.rounded_rectangle((t, t, w - 1 - t, h - 1 - t), radius * SCALE, fill=(0, 0, 0, 0))
-    save(image, path, (width + 2 * thickness, height + 2 * thickness))
-
-
-def plain_ring(path, width, height, radius=RADIUS, thickness=layout.RING):
-    """The focus ring alone, for pictures that need no cover (channel pictures, round)."""
+    """The focus ring around a tile or a channel's picture: white (the skin tints it), clear inside and outside."""
     w, h, t = (width + 2 * thickness) * SCALE, (height + 2 * thickness) * SCALE, thickness * SCALE
     image = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
@@ -306,7 +295,7 @@ if __name__ == "__main__":
         mask(media / ("kodeck-mask-%s.png" % name), *size)
         ring(media / ("kodeck-ring-%s.png" % name), *size)
     mask(media / "kodeck-mask-channel.png", layout.CHANNEL_PICTURE, layout.CHANNEL_PICTURE, layout.CHANNEL_PICTURE // 2)
-    plain_ring(media / "kodeck-ring-channel.png", layout.CHANNEL_PICTURE, layout.CHANNEL_PICTURE, layout.CHANNEL_PICTURE // 2)
+    ring(media / "kodeck-ring-channel.png", layout.CHANNEL_PICTURE, layout.CHANNEL_PICTURE, layout.CHANNEL_PICTURE // 2)
     pill(media / "kodeck-pill.png")
     fade(media / "kodeck-fade.png")
     icons = {"home": icon_home, "live": icon_live, "continue": icon_continue, "library": icon_library,

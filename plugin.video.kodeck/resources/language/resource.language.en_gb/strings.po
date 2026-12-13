@@ -407,3 +407,55 @@ msgstr ""
 msgctxt "#30531"
 msgid "InputStream Adaptive is turned off. Only with it can a running recording be paused and gone back in. Turn it on?"
 msgstr ""
+
+msgctxt "#30410"
+msgid "Reconnecting"
+msgstr ""
+
+msgctxt "#30411"
+msgid "Reconnecting · %s"
+msgstr ""
+
+msgctxt "#30412"
+msgid "Pausing"
+msgstr ""
+
+msgctxt "#30413"
+msgid "Pausing · %s"
+msgstr ""
+
+msgctxt "#30414"
+msgid "Paused"
+msgstr ""
+
+msgctxt "#30415"
+msgid "Private show"
+msgstr ""
+
+msgctxt "#30416"
+msgid "Hidden show"
+msgstr ""
+
+msgctxt "#30417"
+msgid "Group show"
+msgstr ""
+
+msgctxt "#30418"
+msgid "Away"
+msgstr ""
+
+msgctxt "#30419"
+msgid "Password protected"
+msgstr ""
+
+msgctxt "#30420"
+msgid "Not public"
+msgstr ""
+
+msgctxt "#30421"
+msgid "Disk almost full"
+msgstr ""
+
+msgctxt "#30422"
+msgid "Held back by the recording limit"
+msgstr ""

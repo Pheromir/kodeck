@@ -35,6 +35,10 @@ SIDEBAR_LIST = 100
 PREVIEW_ROW = 900
 PREVIEW_GRID = 901
 PREVIEW_IMAGE = {PREVIEW_ROW: 902, PREVIEW_GRID: 903}
+# The focused tile's state badge: the window draws it over the tile, as a list item's text that changes every second
+# would restart the tile's scrolling title each time
+FOCUS_BADGE = 904
+BADGE_INSET = 14  # where a tile's badges sit in it
 RING = 5  # the focus ring's width around a tile
 
 

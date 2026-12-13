@@ -21,6 +21,7 @@ CLOSE_ACTIONS = (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK)
 LATEST = 20  # how many of the newest recordings the home page shows
 PREVIEW_DELAY = 0.9  # seconds on a tile before its preview starts, so scrolling past doesn't load sheets
 FRAME_SECS = 1.0
+STATES_SECS = 30  # how often running recordings' states (reconnecting, private show …) are asked for again
 TILES = L.ROW_LISTS + (L.GRID,)
 
 
@@ -28,6 +29,7 @@ class Window(xbmcgui.WindowXML):
     client = None
     ready = False
     played_from = None  # the list that had focus when playback started
+    badged = None  # (list, position) of the focused tile whose counting badge the window draws over it
 
     def onInit(self):
         if self.ready:
@@ -46,6 +48,8 @@ class Window(xbmcgui.WindowXML):
         self.getControl(L.SIDEBAR_LIST).addItems([self.page_item(page, string_id) for page, string_id in PAGES])
         self.preview = Preview(self)
         self.preview.start()
+        self.states = States(self)
+        self.states.start()
         self.open_page("home")
 
     def page_item(self, page, string_id):
@@ -184,6 +188,8 @@ class Window(xbmcgui.WindowXML):
 
     def fill(self, control_id, entries):
         now = int(time.time())
+        if self.badged and self.badged[0] == control_id:
+            self.badged = None  # the tile it was drawn over is gone; the next look at the focus puts it back
         control = self.getControl(control_id)
         control.reset()
         control.addItems([self.tile(entry, now) for entry in entries])
@@ -195,7 +201,7 @@ class Window(xbmcgui.WindowXML):
         path, version = items.thumbnail_path(entry, now)
         item.setArt({"thumb": self.client.kodi_url(path, v=version)})
         if shown["live"]:
-            item.setProperty("live", "true")
+            self.badge(item, entry, now)
         else:
             item.setProperty("length", items.length_text(shown["duration"]))
         tag = item.getVideoInfoTag()
@@ -203,6 +209,63 @@ class Window(xbmcgui.WindowXML):
         if shown["resume"]:
             tag.setResumePoint(*shown["resume"])
         return item
+
+    @staticmethod
+    def badge(item, entry, now):
+        """LIVE, or the state Tapedeck's web app shows in its place (Reconnecting · 4:12, Private show …)."""
+        state = items.state_text(entry, now, kodi.t)
+        item.setProperty("state", state or "")
+        item.setProperty("statesize", str(items.state_width(state)) if state else "")
+        item.setProperty("live", "" if state else "true")
+
+    def update_states(self, recordings=None):
+        """Counts the badges down; with `recordings` (a fresh `/recordings`), takes their states over first. The
+        focused tile's counting badge is the window's (see follow_focus): a list item whose text changes is drawn
+        anew, and its scrolling title would start over every second."""
+        fresh = {r["history_id"]: r for r in recordings or []}
+        now = int(time.time())
+        with self.loading:
+            for control_id in TILES:
+                control = self.getControl(control_id)
+                for index, entry in enumerate(self.entries.get(control_id) or []):
+                    if not items.is_live(entry) or index >= control.size():
+                        continue
+                    if entry["id"] in fresh:
+                        items.update_live(entry, fresh[entry["id"]])
+                    elif not items.counts_down(entry):
+                        continue
+                    if (control_id, index) != self.badged or not items.counts_down(entry):
+                        self.badge(control.getListItem(index), entry, now)
+            self.follow_focus(now)
+
+    def follow_focus(self, now):
+        """Draws the focused tile's counting badge over it, in place of the tile's own, and gives the tile it left
+        its own badge back."""
+        tile = self.focused_tile()
+        entry = tile and tile["entry"]
+        state = entry and items.counts_down(entry) and items.state_text(entry, now, kodi.t)
+        focus = self.getFocusId()
+        key = (focus, self.getControl(focus).getSelectedPosition()) if state else None
+        if key != self.badged and self.badged:
+            control_id, index = self.badged
+            entries = self.entries.get(control_id) or []
+            if index < len(entries) and index < self.getControl(control_id).size():
+                self.badge(self.getControl(control_id).getListItem(index), entries[index], now)
+        if not state:
+            self.badged = None
+            self.setProperty("kodeck.focusstate", "")
+            return
+        if key != self.badged:
+            item = self.getControl(focus).getListItem(key[1])
+            item.setProperty("statesize", "")
+            inset = L.RING + L.BADGE_INSET
+            self.getControl(L.FOCUS_BADGE).setPosition(tile["x"] + inset, tile["y"] + inset)
+            self.badged = key
+        self.setProperty("kodeck.focusstate", state)
+        self.setProperty("kodeck.focusstatesize", str(items.state_width(state)))
+
+    def shows_running(self):
+        return any(items.is_live(e) for control_id in TILES for e in self.entries.get(control_id) or [])
 
     # -- focus and keys
 
@@ -353,10 +416,45 @@ class Preview(threading.Thread):
         sheets.stop()
 
 
+class States(threading.Thread):
+    """Keeps the running recordings' badges current: their countdowns every second, their states from Tapedeck every
+    STATES_SECS, while any is shown and nothing plays."""
+
+    def __init__(self, window):
+        super().__init__(daemon=True)
+        self.window = window
+        self.stopped = threading.Event()
+
+    def run(self):
+        asked = ticked = time.monotonic()
+        # the focused tile's badge follows the focus quickly; the countdowns move once a second
+        while not self.stopped.wait(0.2):
+            if xbmc.getCondVisibility("Player.HasVideo") or not self.window.shows_running():
+                continue
+            now = time.monotonic()
+            try:
+                if now - ticked < 1.0:
+                    with self.window.loading:
+                        self.window.follow_focus(int(time.time()))
+                    continue
+                ticked = now
+                recordings = None
+                if now - asked >= STATES_SECS:
+                    asked = now
+                    try:
+                        recordings = self.window.client.get("/recordings")
+                    except (api.ApiError, api.Unreachable) as e:
+                        kodi.log("Asking for the running recordings' states failed: %s" % e, xbmc.LOGWARNING)
+                self.window.update_states(recordings)
+            except (RuntimeError, ValueError):
+                pass
+
+
 def open_window(client):
     window = Window("script-kodeck-main.xml", kodi.PATH, "default", "1080i")
     window.client = client
     window.doModal()
     if window.ready:
         window.preview.stopped.set()
+        window.states.stopped.set()
     del window

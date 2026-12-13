@@ -15,7 +15,7 @@ Kodeck is a Kodi add-on for Tapedeck, a server that records Twitch, YouTube, Kic
 ## What you need
 
 - Tapedeck 0.1.9rc9 or newer, with an admin password set. Without one, Kodi needs no linking, but Tapedeck answers only on local addresses and `ALLOWED_HOSTS`.
-- Kodi 20 Nexus or newer (LibreELEC 11 and later). Running recordings play through *InputStream Adaptive* (LibreELEC ships it; Kodeck turns it on when it is off): they start where they are now, can be paused and gone back in, and keep growing; without it Kodi's own player plays them live only.
+- Kodi 20 Nexus or newer (LibreELEC 11 and later). Running recordings play through *InputStream Adaptive*: they start where they are now, can be paused and gone back in, and keep growing. Where it is missing (LibreELEC doesn't bring it), Kodi offers to install it from its repository the first time one plays; one that is off is turned on. Without it Kodi's own player plays them live only.
 
 ## Install
 

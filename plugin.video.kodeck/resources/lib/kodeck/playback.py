@@ -23,11 +23,18 @@ def save_subtitles(client, history_id):
 
 def adaptive():
     """Whether inputstream.adaptive can play a running recording: only it lets one pause it and go back in it, Kodi's
-    own HLS reader plays it live only. One that is installed but off is turned on."""
+    own HLS reader plays it live only. One that is missing (LibreELEC doesn't bring it) Kodi offers to install from
+    its repository, asking first; one that is installed but off is turned on."""
     if xbmc.getCondVisibility("System.AddonIsEnabled(inputstream.adaptive)"):
         return True
     if not xbmc.getCondVisibility("System.HasAddon(inputstream.adaptive)"):
-        return False
+        kodi.log("inputstream.adaptive is missing: asking to install it for running recordings")
+        xbmc.executebuiltin("InstallAddon(inputstream.adaptive)", True)
+        if not xbmc.getCondVisibility("System.HasAddon(inputstream.adaptive)"):
+            kodi.log("inputstream.adaptive not installed: the running recording plays live only", xbmc.LOGWARNING)
+            return False
+        if xbmc.getCondVisibility("System.AddonIsEnabled(inputstream.adaptive)"):
+            return True
     answer = json.loads(xbmc.executeJSONRPC(json.dumps({
         "jsonrpc": "2.0", "id": 1, "method": "Addons.SetAddonEnabled",
         "params": {"addonid": "inputstream.adaptive", "enabled": True},

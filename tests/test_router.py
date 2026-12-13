@@ -134,6 +134,12 @@ class Playing(RouterTest):
         self.assertEqual(self.kodi.rpc[0]["params"], {"addonid": "inputstream.adaptive", "enabled": True})
         self.assertEqual(self.kodi.resolved[0][1].properties["inputstream"], "inputstream.adaptive")
 
+    def test_offers_to_install_it_when_it_is_missing(self):
+        self.run_route("play", "?id=11")
+        self.assertIn("InstallAddon(inputstream.adaptive)", self.kodi.builtins)
+        # declined (the stand-in installs nothing): Kodi's own reader plays it live
+        self.assertNotIn("inputstream", self.kodi.resolved[0][1].properties)
+
     def test_without_it_the_headers_follow_the_pipe(self):
         self.run_route("play", "?id=11")
         item = self.kodi.resolved[0][1]

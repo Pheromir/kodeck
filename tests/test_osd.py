@@ -62,7 +62,7 @@ class OsdTest(unittest.TestCase):
                                                   {"at": 100, "user": "b", "text": "yo", "color": "#1E90FF"}]),
         })
         self.addCleanup(self.stub.close)
-        self.kodi.settings.update(server_url=self.stub.base, token="tok", own_player="true")
+        self.kodi.settings.update(server_url=self.stub.base, token="tok", own_player="true", seek_accelerate="true")
         self.kodi.player.update(time=100.0, total=3600.0)
         self.dialog = self.look(self.look.XML, "", "default", "1080i")
         self.dialog.client, self.dialog.entry = Client(self.stub.base, "tok"), dict(ENTRY)
@@ -113,6 +113,19 @@ class OsdTest(unittest.TestCase):
         self.dialog.onClick(L.OSD_SEEKBAR)  # OK seeks there
         self.assertEqual(self.kodi.player["seeks"], [130.0])
         self.assertEqual(self.prop("kodeck.seeking"), "")
+
+    def test_held_keys_seek_further(self):
+        self.dialog.onClick(L.OSD_SEEKBAR)
+        for _ in range(8):
+            self.dialog.move_seek(1)
+        self.assertEqual(self.dialog.seeking, 100 + 4 * 10 + 4 * 30)
+
+    def test_every_step_the_same_when_turned_off(self):
+        self.dialog.accelerate = False
+        self.dialog.onClick(L.OSD_SEEKBAR)
+        for _ in range(8):
+            self.dialog.move_seek(1)
+        self.assertEqual(self.dialog.seeking, 100 + 8 * 10)
 
     def test_back_cancels_a_seek_then_hides_then_stops(self):
         self.dialog.onClick(L.OSD_SEEKBAR)

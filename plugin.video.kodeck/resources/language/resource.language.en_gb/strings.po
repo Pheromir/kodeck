@@ -391,3 +391,11 @@ msgstr ""
 msgctxt "#30528"
 msgid "Audio"
 msgstr ""
+
+msgctxt "#30121"
+msgid "Seek further when pressed in a row"
+msgstr ""
+
+msgctxt "#30122"
+msgid "On the player's timeline, presses close together move further each time: 10 s, then 30 s, 1 min and 5 min. Off: every press moves 10 s."
+msgstr ""

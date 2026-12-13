@@ -77,6 +77,7 @@ class Controls:
         self.length = 0.0
         self.osd, self.hide_at, self.paused = False, 0.0, False
         self.seeking, self.presses, self.last_press = None, 0, 0.0
+        self.accelerate = kodi.setting_bool("seek_accelerate")
         self.preview_sheet = self.preview_frame = None
         self.chat_on = self.has_chat and (self.theater or kodi.setting_bool("osd_chat"))
         self.feed = timeline.ChatFeed(self.fetch_chat)
@@ -426,7 +427,11 @@ class Controls:
 
     def move_seek(self, direction):
         now = time.monotonic()
-        self.presses = self.presses + 1 if now - self.last_press < SEEK_PRESS_GAP else 0
+        # presses close together seek further, unless the settings keep every step the same
+        if self.accelerate and now - self.last_press < SEEK_PRESS_GAP:
+            self.presses += 1
+        else:
+            self.presses = 0
         self.last_press = now
         if self.seeking is None:
             self.seeking = self.player.getTime()

@@ -47,6 +47,7 @@ Kodi then sends its own token with every request. To sign it out, remove it in T
 | Kodeck's player | Kodeck's own controls while a recording plays; off: Kodi's player as the skin draws it |
 | Show the chat while playing | The chat over the video at the right; the player's Chat button switches it too |
 | Theater mode | The video at the left and the chat in a column of its own; the player's Theater mode button switches it too |
+| Seek further when pressed in a row | Presses close together on the timeline move 10 s, then 30 s, 1 min and 5 min; off: always 10 s |
 
 ## When a recording doesn't start
 

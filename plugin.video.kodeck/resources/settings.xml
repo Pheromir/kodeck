@@ -94,6 +94,14 @@
           </dependencies>
           <control type="toggle"/>
         </setting>
+        <setting id="seek_accelerate" type="boolean" label="30121" help="30122">
+          <level>0</level>
+          <default>true</default>
+          <dependencies>
+            <dependency type="enable" setting="own_player">true</dependency>
+          </dependencies>
+          <control type="toggle"/>
+        </setting>
       </group>
     </category>
   </section>

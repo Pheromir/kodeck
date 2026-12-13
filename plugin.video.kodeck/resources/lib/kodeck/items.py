@@ -124,8 +124,12 @@ def describe(entry, t, now):
 
 
 def thumbnail_path(entry, now):
-    """The thumbnail's path below `/api`, and a version that changes when the picture does."""
-    version = now // LIVE_THUMB_SECS if is_live(entry) else (entry.get("ended_at") or entry["started_at"])
+    """The thumbnail's path below `/api`, and a version that changes when the picture does: Tapedeck's
+    `thumbnail_at` once it made one again (a trim, a split, HQ previews switched), else when the recording ended."""
+    if is_live(entry):
+        version = now // LIVE_THUMB_SECS
+    else:
+        version = entry.get("thumbnail_at") or entry.get("ended_at") or entry["started_at"]
     return "/history/%d/thumbnail" % entry["id"], version
 
 

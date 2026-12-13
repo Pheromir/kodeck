@@ -54,6 +54,10 @@ class Pictures(unittest.TestCase):
         self.assertEqual(items.thumbnail_path(entry(), NOW), ("/history/7/thumbnail", NOW - 3600))
         self.assertEqual(items.thumbnail_path(entry(status="recording"), NOW)[1], NOW // 60)
 
+    def test_a_thumbnail_made_again_gets_a_new_address(self):
+        self.assertEqual(items.thumbnail_path(entry(thumbnail_at=0), NOW), ("/history/7/thumbnail", NOW - 3600))
+        self.assertEqual(items.thumbnail_path(entry(thumbnail_at=NOW - 5), NOW)[1], NOW - 5)
+
     def test_tapedecks_own_picture_needs_the_token(self):
         client = Client("http://nas:8080", token="abc", user_agent=None)
         self.assertEqual(

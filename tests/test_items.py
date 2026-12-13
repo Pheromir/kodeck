@@ -83,6 +83,31 @@ class Paging(unittest.TestCase):
         self.assertIsNone(items.next_before([], 3))
 
 
+class Previews(unittest.TestCase):
+    def test_frames_spread_over_the_video_without_the_first(self):
+        frames = items.preview_frames(entry(previews=2), NOW, steps=4)  # 3600 s: 361 frames, two sheets hold 200
+        self.assertEqual(frames, [40, 80, 120, 160])
+
+    def test_none_without_sheets_or_while_recording(self):
+        self.assertEqual(items.preview_frames(entry(previews=0), NOW), [])
+        self.assertEqual(items.preview_frames(entry(previews=3, status="recording"), NOW), [])
+
+    def test_a_short_video_shows_every_frame(self):
+        self.assertEqual(items.preview_frames(entry(previews=1, ended_at=NOW - 7200 + 45), NOW, steps=24), [1, 2, 3, 4])
+
+    def test_frame_cells_count_sheets_from_one(self):
+        self.assertEqual(items.frame_cell(0), (1, 0, 0))
+        self.assertEqual(items.frame_cell(37), (1, 3, 7))
+        self.assertEqual(items.frame_cell(199), (2, 9, 9))
+
+
+class Lines(unittest.TestCase):
+    def test_tile_and_detail_lines(self):
+        self.assertEqual(items.tile_details(entry()), "VexaPlays · " + items.date_text(NOW - 7200))
+        self.assertEqual(items.meta_line(entry(), NOW), items.date_text(NOW - 7200) + " · 1:00:00 · 1080p60")
+        self.assertEqual(items.meta_line(entry(status="recording", resolution=None), NOW), items.date_text(NOW - 7200))
+
+
 class LengthText(unittest.TestCase):
     def test_hours_only_when_there_are_some(self):
         self.assertEqual(items.length_text(59), "0:59")

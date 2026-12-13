@@ -4,10 +4,12 @@ Kodeck is a Kodi add-on for Tapedeck, a server that records Twitch, YouTube, Kic
 
 > Tapedeck itself is a private project for now, so this add-on is only of use to those who run it.
 
-- **Recording now:** streams Tapedeck is recording, played while they run
-- **Continue watching**, **Library** (newest first, page by page), **Starred**, **Channels** and **Search**
+- A window of its own: a sidebar with **Home**, **Live now**, **Continue watching**, **Library** (newest first, loading more as you scroll), **Starred**, **Channels**, **Search** and **Settings**. Home has rows of tiles for what is live, what you were watching and what is new.
+- A tile you stay on runs through stills from the whole recording, once Tapedeck has made its preview sheets.
+- **OK** opens a recording's page: its picture, channel, date, length, resolution and summary, *Resume from …* or *Play*, *From the beginning*, and its chapters to start from. The remote's **Play** key plays a tile right away, from where you stopped.
 - Saved recordings play from their MP4, so you can seek, and their chapters are shown. Transcripts play as subtitles.
-- Where you stop watching is saved in Tapedeck. Kodi offers to resume from there, and the browser shows it under Continue watching.
+- Where you stop watching is saved in Tapedeck, and the browser shows it under Continue watching.
+- **Kodi's list view** in the settings shows the same as plain Kodi lists instead, for skins and widgets.
 
 ## What you need
 
@@ -39,7 +41,22 @@ Kodi then sends its own token with every request. To sign it out, remove it in T
 | Tapedeck address | Where Kodi reaches Tapedeck |
 | Check the TLS certificate | Off only for a server with a self-signed certificate |
 | Recordings per page | 25 to 200 |
+| Kodi's list view | Plain Kodi lists instead of Kodeck's window |
 | Save where I stop watching | Sends the position every 30 s and when playback stops |
+
+## When a recording doesn't start
+
+If Kodi gives up on a saved recording after about 10 seconds (its log says `error reading header` or `atom truncated`) and Tapedeck is behind a reverse proxy that speaks HTTP/2, the Kodi build's libcurl stalls on HTTP/2. Turn HTTP/2 off for Kodi in `userdata/advancedsettings.xml` (on LibreELEC `/storage/.kodi/userdata/`) and restart Kodi:
+
+```xml
+<advancedsettings version="1.0">
+  <network>
+    <disablehttp2>true</disablehttp2>
+  </network>
+</advancedsettings>
+```
+
+Turning HTTP/2 off for Tapedeck's host in the proxy works too.
 
 ## Development
 
@@ -48,10 +65,11 @@ Plain Python 3 without dependencies; `segno` (BSD-3) is included for the QR code
 ```sh
 python -m unittest discover -s tests -t .   # tests, with stand-ins for Kodi's modules and Tapedeck
 python tools/build.py                       # dist/: both ZIPs, addons.xml and its .md5, index.html
-python tools/make_art.py                    # icon, fanart and the dialog's texture (needs Pillow)
+python tools/make_art.py                    # icon, fanart, the window's textures and icons (needs Pillow)
+python tools/make_skin.py                   # the window's and the detail page's XML, from kodeck/layout.py
 ```
 
-`plugin.video.kodeck/` is the add-on: `default.py` lists and plays, `service.py` saves the position. The code is in `resources/lib/kodeck/`: `api.py` talks to Tapedeck, `device.py` links the device (RFC 8628), `items.py` turns Tapedeck's answers into list entries; these three don't import Kodi. `link.py`, `router.py` and `progress.py` are the Kodi side.
+`plugin.video.kodeck/` is the add-on: `default.py` opens the window (or the lists), `service.py` saves the position. The code is in `resources/lib/kodeck/`: `api.py` talks to Tapedeck, `device.py` links the device (RFC 8628), `items.py` turns Tapedeck's answers into tiles and list entries, `layout.py` holds the window's sizes; these don't import Kodi. `gui.py` (the window and its previews), `detail.py`, `playback.py`, `link.py`, `router.py` and `progress.py` are the Kodi side. The window's XML is written by `tools/make_skin.py`: a focused tile's preview is a clip with one layout per still, as Kodi neither draws an image a slide animation moves inside a list nor reads window properties in a list's layout.
 
 To release, raise `version` in `plugin.video.kodeck/addon.xml` and add a line to `<news>`. Then run `tools/build.py` and publish `dist/` on the `gh-pages` branch.
 

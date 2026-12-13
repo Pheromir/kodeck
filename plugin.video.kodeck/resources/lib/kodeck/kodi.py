@@ -19,6 +19,10 @@ def t(string_id):
     return ADDON.getLocalizedString(string_id)
 
 
+def recordings_text(count):
+    return t(30407) if count == 1 else t(30406) % count
+
+
 def _settings():
     # a new instance, since one keeps the settings it was created with and the service runs for long
     return xbmcaddon.Addon(ID)

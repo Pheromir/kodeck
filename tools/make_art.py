@@ -1,10 +1,18 @@
-"""Draws the add-ons' icon and fanart and the dialog's plain texture (needs Pillow). Run once after changing them."""
+"""Draws the add-ons' icon and fanart and the window's textures and icons (needs Pillow). Run after changing them."""
 
+import math
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "plugin.video.kodeck" / "resources" / "lib"))
+from kodeck import layout  # noqa: E402
+
+BACKGROUND = (17, 18, 21)  # the window's; the focus ring's outer corners take it
+RADIUS = 14
+WHITE = (255, 255, 255, 255)
 VIOLET = (124, 58, 237)  # Tapedeck's accent
 DARK = (28, 29, 33)
 SCALE = 4  # drawn larger, then scaled down for smooth edges
@@ -37,9 +45,150 @@ def white(path):
     Image.new("RGB", (8, 8), (255, 255, 255)).save(path)
 
 
+def save(image, path, size):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image.resize(size, Image.LANCZOS).save(path, optimize=True)
+
+
+def mask(path, width, height, radius=RADIUS):
+    """White where a tile's picture shows (a diffuse texture: rounds its corners)."""
+    image = Image.new("RGBA", (width * SCALE, height * SCALE), (255, 255, 255, 0))
+    ImageDraw.Draw(image).rounded_rectangle((0, 0, width * SCALE - 1, height * SCALE - 1), radius * SCALE, fill=WHITE)
+    save(image, path, (width, height))
+
+
+def ring(path, width, height, radius=RADIUS, thickness=layout.RING):
+    """The focus ring around a tile: white (tinted by the skin), opaque up to the picture's rounded corners, and the
+    window's background outside its own; the preview's frames are cut square and show only through the middle."""
+    w, h, t = (width + 2 * thickness) * SCALE, (height + 2 * thickness) * SCALE, thickness * SCALE
+    image = Image.new("RGBA", (w, h), BACKGROUND + (255,))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((0, 0, w - 1, h - 1), (radius + thickness) * SCALE, fill=WHITE)
+    draw.rounded_rectangle((t, t, w - 1 - t, h - 1 - t), radius * SCALE, fill=(0, 0, 0, 0))
+    save(image, path, (width + 2 * thickness, height + 2 * thickness))
+
+
+def plain_ring(path, width, height, radius=RADIUS, thickness=layout.RING):
+    """The focus ring alone, for pictures that need no cover (channel pictures, round)."""
+    w, h, t = (width + 2 * thickness) * SCALE, (height + 2 * thickness) * SCALE, thickness * SCALE
+    image = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((0, 0, w - 1, h - 1), (radius + thickness) * SCALE, fill=WHITE)
+    draw.rounded_rectangle((t, t, w - 1 - t, h - 1 - t), radius * SCALE, fill=(0, 0, 0, 0))
+    save(image, path, (width + 2 * thickness, height + 2 * thickness))
+
+
+def pill(path, width=96, height=40):
+    image = Image.new("RGBA", (width * SCALE, height * SCALE), (0, 0, 0, 0))
+    ImageDraw.Draw(image).rounded_rectangle((0, 0, width * SCALE - 1, height * SCALE - 1), height * SCALE / 2, fill=WHITE)
+    save(image, path, (width, height))
+
+
+def fade(path, width=1360, height=765):
+    """Over the detail page's picture (top right): the background at its left and bottom edges, clear at the top right,
+    so the picture runs into the page without an edge."""
+    image = Image.new("RGBA", (width, height))
+    pixels = image.load()
+
+    def ease(t):
+        t = max(0.0, min(1.0, t))
+        return t * t * (3 - 2 * t)
+
+    for x in range(width):
+        left = ease(1 - x / (width * 0.5))
+        for y in range(height):
+            pixels[x, y] = BACKGROUND + (int(255 * max(left, ease((y / height - 0.45) / 0.55))),)
+    image.save(path, optimize=True)
+
+
+def line_icon(draw_shape):
+    def draw_it(path, size=64):
+        big = size * SCALE
+        image = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+        draw_shape(ImageDraw.Draw(image), big / 64)
+        save(image, path, (size, size))
+    return draw_it
+
+
+def _width(u):
+    return round(4.5 * u)
+
+
+@line_icon
+def icon_home(d, u):
+    d.line([(10 * u, 30 * u), (32 * u, 11 * u), (54 * u, 30 * u)], fill=WHITE, width=_width(u), joint="curve")
+    d.rounded_rectangle((17 * u, 28 * u, 47 * u, 53 * u), 4 * u, outline=WHITE, width=_width(u))
+
+
+@line_icon
+def icon_live(d, u):
+    d.ellipse((26 * u, 26 * u, 38 * u, 38 * u), fill=WHITE)
+    for r, start in ((14, -50), (24, -50)):
+        box = (32 * u - r * u, 32 * u - r * u, 32 * u + r * u, 32 * u + r * u)
+        d.arc(box, start, start + 100, fill=WHITE, width=_width(u))
+        d.arc(box, start + 180, start + 280, fill=WHITE, width=_width(u))
+
+
+@line_icon
+def icon_continue(d, u):
+    d.ellipse((8 * u, 8 * u, 56 * u, 56 * u), outline=WHITE, width=_width(u))
+    d.polygon([(26 * u, 21 * u), (26 * u, 43 * u), (44 * u, 32 * u)], fill=WHITE)
+
+
+@line_icon
+def icon_library(d, u):
+    for x, y in ((10, 10), (35, 10), (10, 35), (35, 35)):
+        d.rounded_rectangle((x * u, y * u, (x + 19) * u, (y + 19) * u), 4 * u, outline=WHITE, width=_width(u))
+
+
+@line_icon
+def icon_starred(d, u):
+    points = []
+    for i in range(10):
+        r = 25 if i % 2 == 0 else 12.5
+        a = math.radians(-90 + i * 36)
+        points.append((32 * u + r * u * math.cos(a), 33 * u + r * u * math.sin(a)))
+    d.polygon(points, outline=WHITE, width=round(3.5 * u))
+
+
+@line_icon
+def icon_channels(d, u):
+    d.ellipse((21 * u, 8 * u, 43 * u, 30 * u), outline=WHITE, width=_width(u))
+    d.arc((9 * u, 34 * u, 55 * u, 80 * u), 180, 360, fill=WHITE, width=_width(u))
+
+
+@line_icon
+def icon_search(d, u):
+    d.ellipse((9 * u, 9 * u, 41 * u, 41 * u), outline=WHITE, width=_width(u))
+    d.line([(38 * u, 38 * u), (54 * u, 54 * u)], fill=WHITE, width=round(6 * u))
+
+
+@line_icon
+def icon_settings(d, u):
+    for i in range(8):
+        a = math.radians(i * 45)
+        x, y = 32 * u + 21 * u * math.cos(a), 32 * u + 21 * u * math.sin(a)
+        d.ellipse((x - 6 * u, y - 6 * u, x + 6 * u, y + 6 * u), fill=WHITE)
+    d.ellipse((13 * u, 13 * u, 51 * u, 51 * u), fill=WHITE)
+    d.ellipse((24 * u, 24 * u, 40 * u, 40 * u), fill=(0, 0, 0, 0))
+
+
 if __name__ == "__main__":
     plugin = ROOT / "plugin.video.kodeck"
+    media = plugin / "resources" / "skins" / "default" / "media"
     icon(plugin / "icon.png")
     fanart(plugin / "fanart.jpg")
-    white(plugin / "resources" / "skins" / "default" / "media" / "white.png")
+    white(media / "kodeck-white.png")
+    icon(media / "kodeck-logo.png", 120)
     icon(ROOT / "repository.kodeck" / "icon.png")
+    for name, size in (("row", layout.ROW_TILE), ("grid", layout.GRID_TILE)):
+        mask(media / ("kodeck-mask-%s.png" % name), *size)
+        ring(media / ("kodeck-ring-%s.png" % name), *size)
+    mask(media / "kodeck-mask-channel.png", layout.CHANNEL_PICTURE, layout.CHANNEL_PICTURE, layout.CHANNEL_PICTURE // 2)
+    plain_ring(media / "kodeck-ring-channel.png", layout.CHANNEL_PICTURE, layout.CHANNEL_PICTURE, layout.CHANNEL_PICTURE // 2)
+    pill(media / "kodeck-pill.png")
+    fade(media / "kodeck-fade.png")
+    icons = {"home": icon_home, "live": icon_live, "continue": icon_continue, "library": icon_library,
+             "starred": icon_starred, "channels": icon_channels, "search": icon_search, "settings": icon_settings}
+    for name, draw_it in icons.items():
+        draw_it(media / ("kodeck-icon-%s.png" % name))

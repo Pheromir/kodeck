@@ -22,7 +22,8 @@ class State:
     """What Kodi holds and what the add-on asked of it, reset per test."""
 
     def __init__(self):
-        self.settings = {"server_url": "", "token": "", "verify_tls": "true", "page_size": "50", "report_progress": "true"}
+        self.settings = {"server_url": "", "token": "", "verify_tls": "true", "page_size": "50", "report_progress": "true",
+                         "classic_view": "true"}
         self.strings = _strings()
         self.directory = []
         self.ended = []
@@ -175,6 +176,10 @@ class WindowXMLDialog:
         self.closed.wait(getattr(state, "dialog_timeout", 10))
 
 
+class WindowXML(WindowXMLDialog):
+    pass
+
+
 class Monitor:
     def abortRequested(self):
         return False
@@ -208,8 +213,9 @@ def install():
         executebuiltin=lambda command, wait=False: state.builtins.append(command),
     )
     _module(
-        "xbmcgui", ListItem=ListItem, Dialog=Dialog, Window=Window, WindowXMLDialog=WindowXMLDialog,
+        "xbmcgui", ListItem=ListItem, Dialog=Dialog, Window=Window, WindowXMLDialog=WindowXMLDialog, WindowXML=WindowXML,
         NOTIFICATION_INFO="info", NOTIFICATION_ERROR="error", ACTION_PREVIOUS_MENU=10, ACTION_NAV_BACK=92,
+        ACTION_MOVE_LEFT=1, ACTION_MOVE_RIGHT=2, ACTION_MOVE_UP=3, ACTION_MOVE_DOWN=4,
     )
     _module(
         "xbmcplugin", SORT_METHOD_UNSORTED=0, SORT_METHOD_LABEL_IGNORE_THE=2,

@@ -115,3 +115,38 @@ def channels(scheduled, unscheduled):
 def next_before(entries, limit):
     """The `before` of the next page, when this page was full."""
     return entries[-1]["id"] if entries and len(entries) >= limit else None
+
+
+SHEET_FRAMES = 100  # a preview sheet: 10×10 frames
+FRAME_SECS = 10  # one frame every 10 s of video
+PREVIEW_STEPS = 24  # how many frames a focused tile shows before it starts over
+
+
+def preview_frames(entry, now, steps=PREVIEW_STEPS):
+    """The frames a focused tile goes through: spread over the whole video, the first (often black) left out."""
+    sheets = entry.get("previews") or 0
+    if not sheets or is_live(entry):
+        return []
+    total = min(sheets * SHEET_FRAMES, video_seconds(entry, now) // FRAME_SECS + 1)
+    step = max(1, total // (steps + 1))
+    return list(range(step, total, step))[:steps]
+
+
+def frame_cell(frame):
+    """`(sheet, row, column)` of a frame: sheets count from 1, rows and columns from 0."""
+    sheet, cell = divmod(frame, SHEET_FRAMES)
+    return sheet + 1, cell // 10, cell % 10
+
+
+def tile_details(entry):
+    return "%s · %s" % (channel_name(entry), date_text(entry["started_at"]))
+
+
+def meta_line(entry, now):
+    """The detail page's line under the title: when, how long, in what resolution, and what the video lacks."""
+    parts = [date_text(entry["started_at"])]
+    if not is_live(entry):
+        parts.append(length_text(video_seconds(entry, now)))
+    if entry.get("resolution"):
+        parts.append(entry["resolution"])
+    return " · ".join(parts)

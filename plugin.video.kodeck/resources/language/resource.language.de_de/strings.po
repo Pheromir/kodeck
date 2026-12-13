@@ -195,3 +195,63 @@ msgstr "Spiel: %s"
 msgctxt "#30406"
 msgid "%d recordings"
 msgstr "%d Aufnahmen"
+
+msgctxt "#30020"
+msgid "Home"
+msgstr "Start"
+
+msgctxt "#30021"
+msgid "Live now"
+msgstr "Jetzt live"
+
+msgctxt "#30022"
+msgid "New in the library"
+msgstr "Neu in der Bibliothek"
+
+msgctxt "#30023"
+msgid "Settings"
+msgstr "Einstellungen"
+
+msgctxt "#30024"
+msgid "Nothing here yet."
+msgstr "Hier ist noch nichts."
+
+msgctxt "#30025"
+msgid "Nothing is recording right now."
+msgstr "Gerade nimmt nichts auf."
+
+msgctxt "#30026"
+msgid "Nothing found for \"%s\"."
+msgstr "Nichts gefunden für „%s“."
+
+msgctxt "#30030"
+msgid "Play"
+msgstr "Abspielen"
+
+msgctxt "#30031"
+msgid "Resume from %s"
+msgstr "Fortsetzen bei %s"
+
+msgctxt "#30032"
+msgid "From the beginning"
+msgstr "Von Anfang an"
+
+msgctxt "#30033"
+msgid "Watch live"
+msgstr "Live ansehen"
+
+msgctxt "#30034"
+msgid "Chapters"
+msgstr "Kapitel"
+
+msgctxt "#30113"
+msgid "Kodi's list view"
+msgstr "Kodis Listenansicht"
+
+msgctxt "#30114"
+msgid "Shows Kodeck as plain Kodi lists instead of its own window."
+msgstr "Zeigt Kodeck als einfache Kodi-Listen statt im eigenen Fenster."
+
+msgctxt "#30407"
+msgid "1 recording"
+msgstr "1 Aufnahme"

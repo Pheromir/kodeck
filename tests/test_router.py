@@ -58,6 +58,16 @@ class Browsing(RouterTest):
         self.assertIn("plugin://plugin.video.kodeck/history?starred=true", [d[0] for d in self.kodi.directory])
         self.assertEqual(self.stub.requests, [])
 
+    def test_root_opens_kodecks_window_unless_the_list_view_is_chosen(self):
+        opened = []
+        original = router.gui.open_window
+        router.gui.open_window = opened.append
+        self.addCleanup(setattr, router.gui, "open_window", original)
+        self.kodi.settings["classic_view"] = "false"
+        self.run_route("")
+        self.assertEqual((self.kodi.ended, self.kodi.directory), ([False], []))
+        self.assertEqual(opened[0].token, "tok")
+
     def test_a_full_page_links_the_next(self):
         self.kodi.settings["page_size"] = "2"
         self.run_route("history", "?login=vexa")

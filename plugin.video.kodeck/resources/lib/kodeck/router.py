@@ -1,5 +1,3 @@
-import json
-import os
 import time
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
@@ -7,10 +5,10 @@ import xbmc
 import xbmcgui
 import xbmcplugin
 
-from . import api, device, items, kodi, link
+from . import api, device, gui, items, kodi, link, playback
 
 BASE = "plugin://%s/" % kodi.ID
-FANART = os.path.join(kodi.PATH, "fanart.jpg")
+FANART = playback.FANART
 LIVE_COLOR = "FFE5484D"
 MENU = [
     (30010, "recordings", {}, "DefaultInProgressShows.png"),
@@ -57,6 +55,11 @@ def folder(handle, label, url, icon, plot=None):
 
 
 def show_root(client, handle, params):
+    if not kodi.setting_bool("classic_view"):
+        # Kodi waits for a listing until this ends: end it first, or its busy dialog sits over the window
+        xbmcplugin.endOfDirectory(handle, succeeded=False)
+        gui.open_window(client)
+        return
     for string_id, route, query, icon in MENU:
         folder(handle, kodi.t(string_id), plugin_url(route, **query), icon)
     xbmcplugin.endOfDirectory(handle)
@@ -118,7 +121,7 @@ def show_channels(client, handle, params):
         item = xbmcgui.ListItem(channel["name"], offscreen=True)
         picture = items.picture(client, channel["picture"]) or "DefaultActor.png"
         item.setArt({"thumb": picture, "icon": picture, "fanart": FANART})
-        item.getVideoInfoTag().setPlot(kodi.t(30406) % channel["recordings"])
+        item.getVideoInfoTag().setPlot(kodi.recordings_text(channel["recordings"]))
         xbmcplugin.addDirectoryItem(handle, plugin_url("history", login=channel["login"]), item, True)
     xbmcplugin.addSortMethod(handle, xbmcplugin.SORT_METHOD_LABEL_IGNORE_THE)
     xbmcplugin.endOfDirectory(handle)
@@ -132,44 +135,10 @@ def show_search(client, handle, params):
         xbmc.executebuiltin("Container.Update(%s)" % plugin_url("history", q=query))
 
 
-def save_subtitles(client, history_id):
-    folder_path = kodi.temp_dir()
-    os.makedirs(folder_path, exist_ok=True)
-    path = os.path.join(folder_path, "%d.vtt" % history_id)
-    with open(path, "wb") as f:
-        f.write(client.request("GET", "/history/%d/subtitles.vtt" % history_id, raw=True))
-    return path
-
-
 def play(client, handle, params):
-    history_id = int(params["id"])
-    entry = client.get("/history/%d" % history_id)
-    live = items.is_live(entry)
-    if live and xbmc.getCondVisibility("System.AddonIsEnabled(inputstream.adaptive)"):
-        item = xbmcgui.ListItem(path=client.url("/history/%d/live.m3u8" % history_id), offscreen=True)
-        item.setProperty("inputstream", "inputstream.adaptive")
-        item.setProperty("inputstream.adaptive.manifest_headers", client.header_string())
-        item.setProperty("inputstream.adaptive.stream_headers", client.header_string())
-    else:
-        # without inputstream.adaptive, Kodi's own HLS reader takes the headers after the pipe for every segment too
-        path = "/history/%d/%s" % (history_id, "live.m3u8" if live else "media")
-        item = xbmcgui.ListItem(path=client.kodi_url(path), offscreen=True)
-    item.setMimeType("application/vnd.apple.mpegurl" if live else "video/mp4")
-    item.setContentLookup(False)
-    shown = items.describe(entry, kodi.t, int(time.time()))
-    tag = item.getVideoInfoTag()
-    tag.setMediaType("video")
-    tag.setTitle(shown["label"])
-    tag.setPlot(shown["plot"])
-    tag.setStudios([shown["channel"]])
-    thumb_path, version = items.thumbnail_path(entry, int(time.time()))
-    item.setArt({"thumb": client.kodi_url(thumb_path, v=version), "fanart": FANART})
-    if shown["transcript"]:
-        try:
-            item.setSubtitles([save_subtitles(client, history_id)])
-        except (api.ApiError, api.Unreachable, OSError) as e:
-            kodi.log("No subtitles for %d: %s" % (history_id, e), xbmc.LOGWARNING)
-    kodi.home().setProperty(kodi.PLAYING, json.dumps({"id": history_id, "live": live}))
+    entry = client.get("/history/%d" % int(params["id"]))
+    item = playback.playable_item(client, entry)
+    playback.announce(entry)
     xbmcplugin.setResolvedUrl(handle, True, item)
 
 

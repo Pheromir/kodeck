@@ -13,7 +13,7 @@
       <top>0</top>
       <width>1920</width>
       <height>1080</height>
-      <texture colordiffuse="C0000000">white.png</texture>
+      <texture colordiffuse="C0000000">kodeck-white.png</texture>
     </control>
     <control type="group">
       <left>310</left>
@@ -21,7 +21,7 @@
       <control type="image">
         <width>1300</width>
         <height>620</height>
-        <texture colordiffuse="FF1C1D21">white.png</texture>
+        <texture colordiffuse="FF1C1D21">kodeck-white.png</texture>
       </control>
       <control type="label" id="1">
         <left>60</left>
@@ -75,22 +75,6 @@
         <textcolor>FFB4B6BC</textcolor>
       </control>
       <control type="button" id="30">
-        <left>60</left>
-        <top>510</top>
-        <width>260</width>
-        <height>64</height>
-        <font>font13</font>
-        <align>center</align>
-        <aligny>center</aligny>
-        <textcolor>FFFFFFFF</textcolor>
-        <focusedcolor>FFFFFFFF</focusedcolor>
-        <texturefocus colordiffuse="FF7C3AED">white.png</texturefocus>
-        <texturenofocus colordiffuse="FF33363D">white.png</texturenofocus>
-        <label>$ADDON[plugin.video.kodeck 30208]</label>
-        <onright>31</onright>
-        <visible>false</visible>
-      </control>
-      <control type="button" id="31">
         <left>340</left>
         <top>510</top>
         <width>260</width>
@@ -100,17 +84,33 @@
         <aligny>center</aligny>
         <textcolor>FFFFFFFF</textcolor>
         <focusedcolor>FFFFFFFF</focusedcolor>
-        <texturefocus colordiffuse="FF7C3AED">white.png</texturefocus>
-        <texturenofocus colordiffuse="FF33363D">white.png</texturenofocus>
+        <texturefocus colordiffuse="FF7C3AED">kodeck-white.png</texturefocus>
+        <texturenofocus colordiffuse="FF33363D">kodeck-white.png</texturenofocus>
+        <label>$ADDON[plugin.video.kodeck 30208]</label>
+        <onleft>31</onleft>
+        <visible>false</visible>
+      </control>
+      <control type="button" id="31">
+        <left>60</left>
+        <top>510</top>
+        <width>260</width>
+        <height>64</height>
+        <font>font13</font>
+        <align>center</align>
+        <aligny>center</aligny>
+        <textcolor>FFFFFFFF</textcolor>
+        <focusedcolor>FFFFFFFF</focusedcolor>
+        <texturefocus colordiffuse="FF7C3AED">kodeck-white.png</texturefocus>
+        <texturenofocus colordiffuse="FF33363D">kodeck-white.png</texturenofocus>
         <label>$ADDON[plugin.video.kodeck 30209]</label>
-        <onleft>30</onleft>
+        <onright>30</onright>
       </control>
       <control type="image">
         <left>840</left>
         <top>60</top>
         <width>420</width>
         <height>420</height>
-        <texture colordiffuse="FFFFFFFF">white.png</texture>
+        <texture colordiffuse="FFFFFFFF">kodeck-white.png</texture>
       </control>
       <control type="image" id="20">
         <left>840</left>

@@ -1,6 +1,8 @@
 # Kodideck
 
-Kodideck is a Kodi add-on for [Tapedeck](https://github.com/Mindus1/tapedeck). It plays the live streams Tapedeck recorded on a TV, for example with LibreELEC.
+Kodideck is a Kodi add-on for Tapedeck, a server that records Twitch, YouTube, Kick and Chaturbate live streams. It plays what Tapedeck recorded on a TV, for example with LibreELEC.
+
+> Tapedeck itself is a private project for now, so this add-on is only of use to those who run it.
 
 - **Recording now:** streams Tapedeck is recording, played while they run
 - **Continue watching**, **Library** (newest first, page by page), **Starred**, **Channels** and **Search**

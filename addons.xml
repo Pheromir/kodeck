@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addons>
+<addon id="plugin.video.kodideck" name="Kodideck" version="0.1.0" provider-name="Pheromir">
+  <requires>
+    <import addon="xbmc.python" version="3.0.1"/>
+  </requires>
+  <extension point="xbmc.python.pluginsource" library="default.py">
+    <provides>video</provides>
+  </extension>
+  <extension point="xbmc.service" library="service.py" start="login"/>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Watch your Tapedeck recordings in Kodi</summary>
+    <summary lang="de_DE">Tapedeck-Aufnahmen in Kodi ansehen</summary>
+    <description lang="en_GB">Browse and play the live streams Tapedeck recorded: what is recording now, what you were watching, the library, your starred recordings and each channel. Link Kodi with a code on Tapedeck's /link page, no password needed. Where you stop watching is saved in Tapedeck.</description>
+    <description lang="de_DE">Durchsuche und spiele die Livestreams ab, die Tapedeck aufgenommen hat: was gerade aufnimmt, was du zuletzt geschaut hast, die Bibliothek, deine markierten Aufnahmen und jeden Kanal. Kodi wird mit einem Code auf Tapedecks Seite /link verknüpft, ohne Passwort. Wo du aufhörst, merkt sich Tapedeck.</description>
+    <platform>all</platform>
+    <license>MIT</license>
+    <source>https://github.com/Pheromir/kodideck</source>
+    <website>https://github.com/Pheromir/kodideck</website>
+    <news>v0.1.0: first version</news>
+    <assets>
+      <icon>icon.png</icon>
+      <fanart>fanart.jpg</fanart>
+    </assets>
+  </extension>
+</addon>
+<addon id="repository.kodideck" name="Kodideck Repository" version="1.0.0" provider-name="Pheromir">
+  <extension point="xbmc.addon.repository" name="Kodideck Repository">
+    <dir>
+      <info compressed="false">https://pheromir.github.io/kodideck/addons.xml</info>
+      <checksum>https://pheromir.github.io/kodideck/addons.xml.md5</checksum>
+      <datadir zip="true">https://pheromir.github.io/kodideck/</datadir>
+      <hashes>false</hashes>
+    </dir>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Updates for Kodideck, Tapedeck for Kodi</summary>
+    <summary lang="de_DE">Updates für Kodideck, Tapedeck für Kodi</summary>
+    <description lang="en_GB">Install Kodideck from here, and Kodi keeps it up to date.</description>
+    <description lang="de_DE">Installiere Kodideck von hier, dann hält Kodi es aktuell.</description>
+    <platform>all</platform>
+    <license>MIT</license>
+    <assets>
+      <icon>icon.png</icon>
+    </assets>
+  </extension>
+</addon>
+</addons>

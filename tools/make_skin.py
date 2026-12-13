@@ -404,9 +404,15 @@ def osd_window(theater):
                                  "<align>right</align>"),
         label(right - 400, 108 if not theater else 64, 400, 36, "$INFO[%s]" % prop("kodeck.ends"), "font12", MUTED,
               "<align>right</align>"),
+        # red at the live point, grey behind it
         '<control type="image"><left>%d</left><top>%d</top><width>86</width><height>34</height>'
         '<texture border="17" colordiffuse="%s">kodeck-pill.png</texture>%s</control>'
-        % (right - 86, 110 if not theater else 64, LIVE, is_live),
+        % (right - 86, 110 if not theater else 64, LIVE,
+           is_live.replace("</visible>", " + String.IsEqual(%s,1)</visible>" % prop("kodeck.atedge"))),
+        '<control type="image"><left>%d</left><top>%d</top><width>86</width><height>34</height>'
+        '<texture border="17" colordiffuse="FF55575E">kodeck-pill.png</texture>%s</control>'
+        % (right - 86, 110 if not theater else 64,
+           is_live.replace("</visible>", " + !String.IsEqual(%s,1)</visible>" % prop("kodeck.atedge"))),
         label(right - 86, 110 if not theater else 64, 86, 34, s(30400), "font_flag", TEXT,
               "<align>center</align><aligny>center</aligny>" + is_live),
     ]

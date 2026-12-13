@@ -161,6 +161,19 @@ class OsdTest(unittest.TestCase):
         self.assertIn("from=100.0", requests[0])
         self.assertIn("earlier=40", requests[0])
 
+    def test_home_stops_playback(self):
+        # Kodi goes to its home window without asking the player's window
+        self.kodi.window_id = 10000
+        self.assertTrue(self.dialog.closed.wait(5))
+        self.assertEqual(self.kodi.player["stops"], 1)
+        self.assertFalse(self.dialog.reopen)
+
+    def test_kodis_fullscreen_video_brings_the_controls_back(self):
+        self.kodi.window_id = 12005
+        self.assertTrue(self.dialog.closed.wait(5))
+        self.assertEqual(self.kodi.player["stops"], 0)
+        self.assertTrue(self.dialog.reopen)
+
     def test_closes_once_playback_stops(self):
         closed = self.dialog.closed
         self.kodi.player["playing"] = False
@@ -192,6 +205,88 @@ class TheaterTest(OsdTest):
         self.dialog.press("theater")
         self.assertTrue(self.dialog.switch)
         self.assertTrue(self.dialog.closed.is_set())
+
+
+class LiveTest(unittest.TestCase):
+    """A running recording: its live playlist reaches its last part only, a snapshot the rest."""
+
+    def setUp(self):
+        self.kodi = kodi_stubs.reset()
+        self.stub = StubServer({
+            ("GET", "/api/history/7/heatmap"): (200, HEAT),
+            ("GET", "/api/history/7/bookmarks"): (200, []),
+            ("GET", "/api/history/7"): lambda handler: (200, self.entry),
+        })
+        self.addCleanup(self.stub.close)
+        self.kodi.settings.update(server_url=self.stub.base, token="tok")
+        self.kodi.player.update(time=3500.0, total=3590.0)
+        self.kodi.window[osd.kodi.PROXY] = "18999"
+        self.kodi.conditions["System.AddonIsEnabled(inputstream.adaptive)"] = True
+        osd.xbmc.Player.playing_file = "http://127.0.0.1:18999/live/7.m3u8"
+        self.addCleanup(setattr, osd.xbmc.Player, "playing_file", "")
+        self.entry = dict(ENTRY, status="recording", ended_at=None, started_at=int(time.time()) - 3600)
+        osd.PROXY = type("Proxy", (), {"last_part": {7: 1800.0}})()
+        self.addCleanup(setattr, osd, "PROXY", None)
+        self.played = []
+        osd.playback.xbmc.Player.play = lambda player, path, item=None: self.played.append((path, item))
+        self.addCleanup(delattr, osd.playback.xbmc.Player, "play")
+
+    def open(self, **extra):
+        if extra.get("snapshot"):
+            osd.xbmc.Player.playing_file = "http://127.0.0.1:18999/snapshot/7.m3u8"
+        dialog = osd.Osd(osd.Osd.XML, "", "default", "1080i")
+        dialog.client, dialog.entry = Client(self.stub.base, "tok"), dict(self.entry)
+        for key, value in extra.items():
+            setattr(dialog, key, value)
+        dialog.onInit()
+        self.addCleanup(dialog.finish)
+        return dialog
+
+    def started(self):
+        return json.loads(self.kodi.window[osd.kodi.PLAYING])
+
+    def test_go_live_button(self):
+        dialog = self.open()
+        self.assertIn("live", [i.getProperty("action") for i in dialog.getControl(L.OSD_BUTTONS).items])
+        dialog.press("live")
+        self.assertEqual(self.kodi.player["seeks"], [3582.0])
+
+    def test_seeking_into_an_earlier_part_plays_a_snapshot(self):
+        dialog = self.open()
+        dialog.seek(600)
+        path, item = self.played[0]
+        self.assertEqual(path, "http://127.0.0.1:18999/snapshot/7.m3u8")
+        self.assertEqual(item.properties["StartOffset"], "600.0")
+        self.assertEqual(self.started(), {"id": 7, "live": True, "from": 600, "snapshot": True})
+        self.assertEqual(self.kodi.player["seeks"], [])
+        dialog.seek(2000)  # nothing more while it starts anew
+        self.assertEqual(len(self.played), 1)
+
+    def test_seeking_in_the_last_part_stays_live(self):
+        self.open().seek(2500)
+        self.assertEqual(self.kodi.player["seeks"], [2500])
+        self.assertEqual(self.played, [])
+
+    def test_a_snapshot_goes_live_before_it_ends(self):
+        self.kodi.player.update(time=3575.0, total=3590.0)
+        self.open(snapshot=True)
+        self.assertTrue(wait_for(lambda: self.played))
+        self.assertEqual(self.played[0][0], "http://127.0.0.1:18999/live/7.m3u8")
+        self.assertEqual(self.started()["from"], 3575.0)
+        self.assertNotIn("StartOffset", self.played[0][1].properties)  # the live playlist starts where it is now
+
+    def test_live_from_the_snapshot(self):
+        self.kodi.player.update(time=600.0, total=3000.0)
+        dialog = self.open(snapshot=True)
+        dialog.press("live")
+        self.assertEqual(self.played[0][0], "http://127.0.0.1:18999/live/7.m3u8")
+        self.assertNotIn("from", self.started())
+
+    def test_goes_to_the_chosen_place_once_it_plays(self):
+        osd.START_AFTER = 0.2
+        self.addCleanup(setattr, osd, "START_AFTER", 3.0)
+        self.open(start_at=2400.0)
+        self.assertTrue(wait_for(lambda: self.kodi.player["seeks"] == [2400.0]))
 
 
 class NoChatTest(unittest.TestCase):
@@ -256,6 +351,12 @@ class ServiceTest(unittest.TestCase):
         self.assertTrue(wait_for(lambda: isinstance(self.kodi.dialog, osd.Osd)))
         self.assertEqual(self.kodi.dialog.entry["id"], 7)
         self.assertEqual(tracker.history_id, 7)
+
+    def test_asks_for_the_fullscreen_video_when_kodi_doesnt_show_it(self):
+        osd.Session.ASK_FOR_VIDEO = 0.2
+        self.addCleanup(setattr, osd.Session, "ASK_FOR_VIDEO", 2)
+        self.start()
+        self.assertTrue(wait_for(lambda: "ActivateWindow(fullscreenvideo)" in self.kodi.builtins))
 
     def test_running_recordings_get_the_controls_too(self):
         tracker = self.start(live=True)

@@ -1,11 +1,12 @@
-"""The service: tells Tapedeck where playback of one of its recordings stopped."""
+"""The service: tells Tapedeck where playback of one of its recordings stopped, opens Kodeck's player over what it
+plays, and serves running recordings' playlists (see liveproxy.py)."""
 
 import json
 import time
 
 import xbmc
 
-from . import kodi, osd
+from . import kodi, liveproxy, osd
 from .api import ApiError, Unreachable
 
 REPORT_EVERY = 30
@@ -37,10 +38,11 @@ class Tracker(xbmc.Player):
         except RuntimeError:
             return
         # the property may be left from a start that failed
-        if "/history/%d/" % started["id"] not in playing:
+        if not any(name % started["id"] in playing for name in ("/history/%d/", "/live/%d.m3u8", "/snapshot/%d.m3u8")):
             return
         if kodi.setting_bool("own_player"):
-            self.session = osd.Session(started["id"])
+            self.session = osd.Session(started["id"], start_at=started.get("from"),
+                                       snapshot=bool(started.get("snapshot")))
             self.session.start()
         # a running recording has no place to come back to yet
         if started["live"]:
@@ -91,10 +93,28 @@ class Tracker(xbmc.Player):
         self.reset()
 
 
+def start_proxy():
+    """The playlists for running recordings, on a free port the plugin finds in a home window property."""
+
+    def fetch(history_id):
+        return kodi.client().request("GET", "/history/%d/live.m3u8" % history_id, raw=True).decode("utf-8")
+
+    def base(history_id):
+        return kodi.client().url("/history/%d/" % history_id)
+
+    proxy = liveproxy.Proxy(fetch, base)
+    osd.PROXY = proxy
+    kodi.home().setProperty(kodi.PROXY, str(proxy.port))
+    return proxy
+
+
 def run():
     monitor = xbmc.Monitor()
+    proxy = start_proxy()
     tracker = Tracker()
     while not monitor.waitForAbort(1):
         tracker.sample()
     tracker.close_controls()
     tracker.report()
+    kodi.home().clearProperty(kodi.PROXY)
+    proxy.close()

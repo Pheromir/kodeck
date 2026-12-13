@@ -371,3 +371,7 @@ msgstr ""
 msgctxt "#30523"
 msgid "Theater mode"
 msgstr ""
+
+msgctxt "#30524"
+msgid "Go live"
+msgstr ""

@@ -371,3 +371,7 @@ msgstr "Das Video verkleinert oben links, der Chat in einer eigenen Spalte daneb
 msgctxt "#30523"
 msgid "Theater mode"
 msgstr "Kinomodus"
+
+msgctxt "#30524"
+msgid "Go live"
+msgstr "Zum Live-Zeitpunkt"

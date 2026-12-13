@@ -13,6 +13,7 @@ PATH = ADDON.getAddonInfo("path")
 VERSION = ADDON.getAddonInfo("version")
 USER_AGENT = "Kodeck/" + VERSION
 PLAYING = "kodeck.playing"  # home window property: what the plugin just started, for the service
+PROXY = "kodeck.proxy"  # home window property: the port of the service's playlists for running recordings
 
 
 def t(string_id):

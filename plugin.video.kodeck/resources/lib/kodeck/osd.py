@@ -16,7 +16,7 @@ import time
 import xbmc
 import xbmcgui
 
-from . import api, items, kodi, timeline
+from . import api, items, kodi, playback, timeline
 from . import layout as L
 from .sheets import Sheets
 
@@ -33,11 +33,16 @@ HIDE_AFTER = 4.0
 PEEK = 2.5  # how long the controls show after a jump made without them
 TICK = 0.25
 LIVE_REFRESH = 60
+START_AFTER = 3.0  # seconds of playback before a running recording goes to the place chosen to start from
+AT_EDGE = 30  # seconds from where a running recording is now that count as live
+PROXY = None  # the service's playlists for running recordings (liveproxy.Proxy), which know where their parts begin
+AWAY = 1.0  # seconds another window is in front before the player stops (or comes back over Kodi's video)
+FULLSCREEN_VIDEO = 12005
 SEEK_PRESS_GAP = 0.7  # presses closer than this count as one held key, which seeks further
 CHAT_SHOWN = 40
 
 BUTTONS = (
-    ("playpause", 30501), ("back", 30502), ("forward", 30503), ("previous", 30504), ("next", 30505),
+    ("playpause", 30501), ("live", 30524), ("back", 30502), ("forward", 30503), ("previous", 30504), ("next", 30505),
     ("highlight", 30507), ("moments", 30512), ("bookmark", 30508), ("chat", 30509), ("theater", 30523),
     ("subtitles", 30510), ("stop", 30511),
 )
@@ -52,6 +57,9 @@ class Controls:
     theater = False
     frame = L.OVERLAY
     switch = False  # closed to change to the other look
+    reopen = False  # closed as Kodi showed its own fullscreen video: to come back over it
+    start_at = None  # where a running recording goes once it plays: its live playlist starts where it is now
+    snapshot = False  # a running recording played as it was when it started, to reach its earlier parts
     has_chat = True  # whether the recording has a chat; without one, neither the chat nor theater mode
 
     def onInit(self):
@@ -73,6 +81,16 @@ class Controls:
         self.timeline_path, self.drawn = None, 0
         self.loaded_at = 0.0
         self.idle = 0.0
+        self.window_id = xbmcgui.getCurrentWindowId()  # this window, active as it opens
+        self.opened_at = time.monotonic()
+        self.restarting = False
+        try:
+            # a running recording through the service's playlists (with inputstream.adaptive), not Kodi's HLS reader
+            playing = self.player.getPlayingFile()
+        except RuntimeError:
+            playing = ""
+        self.proxied = "/live/%d.m3u8" % self.entry["id"] in playing or "/snapshot/%d.m3u8" % self.entry["id"] in playing
+        self.away = 0.0
         self.live = items.is_live(self.entry)
         self.sheets = Sheets(os.path.join(kodi.temp_dir(), "osd-previews"))
         self.sheets.start()
@@ -103,9 +121,10 @@ class Controls:
     def fill_buttons(self):
         self.buttons = {}
         listed = []
-        for name, string_id in buttons(self.theater):
+        for name, string_id in buttons(self.theater, self.live):
             item = xbmcgui.ListItem(kodi.t(string_id), offscreen=True)
-            item.setArt({"icon": "kodeck-osd-%s.png" % ("pause" if name == "playpause" else name)})
+            icon = {"playpause": "kodeck-osd-pause.png", "live": "kodeck-icon-live.png"}.get(name)
+            item.setArt({"icon": icon or "kodeck-osd-%s.png" % name})
             item.setProperty("action", name)
             if name in ("chat", "theater") and not self.has_chat:
                 item.setProperty("off", "true")
@@ -187,6 +206,8 @@ class Controls:
                 self.close()
             return
         self.idle = 0.0
+        if self.left():
+            return
         position = self.player.getTime()
         if self.live:
             # inputstream.adaptive misjudges the length of a running recording of several parts: Tapedeck's is right
@@ -198,6 +219,10 @@ class Controls:
             self.draw_timeline()
         if self.live and time.monotonic() - self.loaded_at >= LIVE_REFRESH:
             self.load_extras()
+        if self.live and self.proxied:
+            position = self.follow(position)
+            if position is None:
+                return
         self.show_position(position)
         paused = xbmc.getCondVisibility("Player.Paused")
         if paused != self.paused:
@@ -211,6 +236,25 @@ class Controls:
             self.show_chat(position)
         if self.seeking is not None:
             self.show_preview()
+
+    def left(self):
+        """Whether another window came in front of this one: Home (which Kodi switches to without asking the window)
+        stops playback, as Back does, rather than leave it running behind Kodi's menus; Kodi's own fullscreen video
+        (its fullscreen key) brings these controls back over it."""
+        current = xbmcgui.getCurrentWindowId()
+        if current == self.window_id:
+            self.away = 0.0
+            return False
+        self.away += TICK
+        if self.away < AWAY:
+            return False
+        if current == FULLSCREEN_VIDEO:
+            self.reopen = True
+        else:
+            kodi.log("Window %d came in front of the player: stopping" % current)
+            self.player.stop()
+        self.close()
+        return True
 
     def show_position(self, position):
         length = self.length or 1.0
@@ -292,7 +336,47 @@ class Controls:
     def seek(self, secs):
         if self.length > 0:
             secs = min(secs, self.length - 2)
-        self.player.seekTime(max(0.0, secs))
+        secs = max(0.0, secs)
+        if self.live and self.proxied and PROXY is not None and not self.restarting:
+            # the live playlist reaches only its last part, the snapshot only what there was when it began
+            last_part = PROXY.last_part.get(self.entry["id"], 0.0)
+            if not self.snapshot and secs < last_part - 1:
+                self.restart(secs, True)
+                return
+            if self.snapshot and secs > self.player.getTotalTime() - 20:
+                self.restart(secs, False)
+                return
+        self.player.seekTime(secs)
+
+    def restart(self, secs, snapshot):
+        """Plays the running recording anew, live (from `secs`, or where it is now) or as a snapshot from `secs`;
+        the service then opens the controls over it again."""
+        self.restarting = True
+        kodi.log("Running recording %d: %s from %s" % (self.entry["id"], "snapshot" if snapshot else "live", secs))
+        playback.start(self.client, self.entry, secs, snapshot)
+
+    def follow(self, position):
+        """A running recording's own steps: going to where it should start, leaving a snapshot before it ends to go on
+        live, and whether it is live now. The position, or None while it starts anew."""
+        if self.restarting:
+            return None
+        if self.start_at is not None and time.monotonic() - self.opened_at >= START_AFTER:
+            start_at, self.start_at = self.start_at, None
+            self.seek(start_at)
+            return None
+        end = self.player.getTotalTime()
+        if self.snapshot and end > 0 and position >= end - 20:
+            self.restart(position, False)
+            return None
+        self.set("kodeck.atedge", "1" if not self.snapshot and end - position < AT_EDGE else "")
+        return position
+
+    def go_live(self):
+        if self.snapshot:
+            self.restart(None, False)
+        else:
+            self.player.seekTime(max(0.0, self.player.getTotalTime() - 8))
+        self.show_osd(True, HIDE_AFTER if self.osd else PEEK)
 
     def jump(self, delta):
         self.seek(self.player.getTime() + delta)
@@ -408,6 +492,8 @@ class Controls:
     def press(self, name):
         if name == "playpause":
             self.player.pause()
+        elif name == "live":
+            self.go_live()
         elif name == "back":
             self.jump(-JUMP)
         elif name == "forward":
@@ -481,9 +567,9 @@ def has_chat(heat):
     return any((heat or {}).get("counts") or [])
 
 
-def buttons(theater):
-    """Theater mode always has the chat."""
-    return [b for b in BUTTONS if not (theater and b[0] == "chat")]
+def buttons(theater, live=False):
+    """Theater mode always has the chat; only a running recording has a live point to go to."""
+    return [b for b in BUTTONS if not (theater and b[0] == "chat") and (live or b[0] != "live")]
 
 
 class Osd(Controls, xbmcgui.WindowXML):
@@ -500,10 +586,12 @@ class Session(threading.Thread):
     """Shows the controls over one recording's playback, from when Kodi shows the video until playback stops."""
 
     WAIT_FOR_VIDEO = 10  # seconds
+    ASK_FOR_VIDEO = 2
 
-    def __init__(self, history_id):
+    def __init__(self, history_id, start_at=None, snapshot=False):
         super().__init__(daemon=True)
         self.history_id = history_id
+        self.start_at, self.snapshot = start_at, snapshot
         self.cancelled = threading.Event()
         self.dialog = None
 
@@ -528,22 +616,30 @@ class Session(threading.Thread):
             look = Theater if theater else Osd
             self.dialog = look(look.XML, kodi.PATH, "default", "1080i")
             self.dialog.client, self.dialog.entry, self.dialog.has_chat = client, entry, chat
+            self.dialog.start_at, self.dialog.snapshot, self.start_at = self.start_at, self.snapshot, None
             if self.cancelled.is_set():
                 return
             self.dialog.doModal()
             self.dialog.finish()
-            switch, chat, self.dialog = self.dialog.switch, self.dialog.has_chat, None
-            if not switch or not xbmc.Player().isPlayingVideo():
+            switch, reopen, chat = self.dialog.switch, self.dialog.reopen, self.dialog.has_chat
+            self.dialog = None
+            if not (switch or reopen) or not xbmc.Player().isPlayingVideo():
                 return
-            theater = not theater
-            kodi.set_setting("theater", "true" if theater else "false")
+            if switch:
+                theater = not theater
+                kodi.set_setting("theater", "true" if theater else "false")
 
     def wait_for_video(self):
-        waited = 0.0
+        waited, asked = 0.0, False
         while not xbmc.getCondVisibility("Window.IsActive(fullscreenvideo)"):
             if self.cancelled.wait(0.1):
                 return False
             waited += 0.1
+            if not asked and waited >= self.ASK_FOR_VIDEO and xbmc.Player().isPlayingVideo():
+                # a recording started anew from the player (going back to an earlier part, or live) plays behind
+                # the menus Kodi went back to: Kodi turns to its fullscreen video only for a start from a menu
+                xbmc.executebuiltin("ActivateWindow(fullscreenvideo)")
+                asked = True
             if waited >= self.WAIT_FOR_VIDEO:
                 return False
         return not self.cancelled.is_set()

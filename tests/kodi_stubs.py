@@ -35,6 +35,7 @@ class State:
         self.inputs = []
         self.selects = []
         self.rpc = []
+        self.window_id = 13000
         self.choices = []
         self.conditions = {}
         self.window = {}
@@ -120,6 +121,9 @@ class ListItem:
 
     def setLabel(self, label):
         self.label = label
+
+    def getPath(self):
+        return self.path
 
     def getProperty(self, key):
         return self.properties.get(key, "")
@@ -246,8 +250,10 @@ class Monitor:
 class Player:
     """Shares what plays across instances, as Kodi's one player does."""
 
+    playing_file = ""
+
     def __init__(self):
-        self.playing_file, self.playing = "", True
+        self.playing = True
 
     @property
     def time(self):
@@ -298,6 +304,7 @@ def install():
         "xbmcgui", ListItem=ListItem, Dialog=Dialog, Window=Window, WindowXMLDialog=WindowXMLDialog, WindowXML=WindowXML,
         NOTIFICATION_INFO="info", NOTIFICATION_ERROR="error", ACTION_PREVIOUS_MENU=10, ACTION_NAV_BACK=92,
         ACTION_MOVE_LEFT=1, ACTION_MOVE_RIGHT=2, ACTION_MOVE_UP=3, ACTION_MOVE_DOWN=4,
+        getCurrentWindowId=lambda: state.window_id,
     )
     _module(
         "xbmcplugin", SORT_METHOD_UNSORTED=0, SORT_METHOD_LABEL_IGNORE_THE=2,

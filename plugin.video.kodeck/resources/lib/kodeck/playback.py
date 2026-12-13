@@ -36,12 +36,22 @@ def adaptive():
     return answer.get("result") == "OK"
 
 
-def playable_item(client, entry):
-    """A ListItem that plays `entry` (a `/history/{id}` answer) with the device's token."""
+def proxy_url(history_id, snapshot=False):
+    """The service's playlist for a running recording (see liveproxy.py), None while the service doesn't run."""
+    port = kodi.home().getProperty(kodi.PROXY)
+    if not port:
+        return None
+    return "http://127.0.0.1:%s/%s/%d.m3u8" % (port, "snapshot" if snapshot else "live", history_id)
+
+
+def playable_item(client, entry, snapshot=False):
+    """A ListItem that plays `entry` (a `/history/{id}` answer) with the device's token. A running recording plays
+    live through the service's playlist, or with `snapshot` as it is now, which seeks into its earlier parts too."""
     history_id = entry["id"]
     live = items.is_live(entry)
     if live and adaptive():
-        item = xbmcgui.ListItem(path=client.url("/history/%d/live.m3u8" % history_id), offscreen=True)
+        path = proxy_url(history_id, snapshot) or client.url("/history/%d/live.m3u8" % history_id)
+        item = xbmcgui.ListItem(path=path, offscreen=True)
         item.setProperty("inputstream", "inputstream.adaptive")
         item.setProperty("inputstream.adaptive.manifest_headers", client.header_string())
         item.setProperty("inputstream.adaptive.stream_headers", client.header_string())
@@ -68,15 +78,21 @@ def playable_item(client, entry):
     return item
 
 
-def announce(entry):
-    """Tells the service which recording starts, so it can save where playback stops."""
-    kodi.home().setProperty(kodi.PLAYING, json.dumps({"id": entry["id"], "live": items.is_live(entry)}))
+def announce(entry, offset=None, snapshot=False):
+    """Tells the service which recording starts, so it can save where playback stops; for a running recording also
+    where to go once it plays (its live playlist starts where it is now) and whether it plays as a snapshot."""
+    started = {"id": entry["id"], "live": items.is_live(entry)}
+    if started["live"] and offset:
+        started["from"] = offset
+    if snapshot:
+        started["snapshot"] = True
+    kodi.home().setProperty(kodi.PLAYING, json.dumps(started))
 
 
-def start(client, entry, offset=None):
-    """Plays `entry` from Kodeck's window, from `offset` seconds when given."""
-    item = playable_item(client, entry)
-    if offset:
+def start(client, entry, offset=None, snapshot=False):
+    """Plays `entry` from Kodeck's window or player, from `offset` seconds when given."""
+    item = playable_item(client, entry, snapshot)
+    if offset and (snapshot or not items.is_live(entry)):
         item.setProperty("StartOffset", "%.1f" % offset)
-    announce(entry)
+    announce(entry, offset, snapshot)
     xbmc.Player().play(item.getPath(), item)

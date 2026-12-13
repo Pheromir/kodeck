@@ -13,13 +13,19 @@ SKIP_DIRS = {"__pycache__"}
 SKIP_SUFFIXES = {".pyc", ".pyi"}
 FIXED_TIME = (2026, 1, 1, 0, 0, 0)  # the same files make the same ZIP
 
+# Kodi's file manager reads a page like a server's folder listing: it keeps only links whose text is their address,
+# so the ZIPs to install sit next to this page and each link names its file
 PAGE = """<!DOCTYPE html>
 <html lang="en">
 <meta charset="utf-8">
 <title>Kodeck</title>
 <h1>Kodeck</h1>
-<p>Tapedeck for Kodi. In Kodi, install <a href="{repo}">{repo_name}</a> from a ZIP file, then Kodeck from the
-Kodeck Repository. Or install <a href="{plugin}">{plugin_name}</a> directly, without updates.</p>
+<p>Tapedeck for Kodi. Add this address as a source in Kodi's file manager and install the repository from a ZIP
+file, then Kodeck from the Kodeck Repository. The add-on's own ZIP installs it without updates.</p>
+<table>
+<tr><td><a href="{repo}">{repo}</a></td></tr>
+<tr><td><a href="{plugin}">{plugin}</a></td></tr>
+</table>
 </html>
 """
 
@@ -76,8 +82,11 @@ def build(dist):
     (dist / "addons.xml").write_text(index, encoding="utf-8", newline="\n")
     (dist / "addons.xml.md5").write_text(hashlib.md5(index.encode("utf-8")).hexdigest(), encoding="ascii")
     (dist / ".nojekyll").write_text("")
-    repo, plugin = zips["repository.kodeck"], zips["plugin.video.kodeck"]
-    page = PAGE.format(repo=repo, repo_name=Path(repo).name, plugin=plugin, plugin_name=Path(plugin).name)
+    listed = {}
+    for addon_id, path in zips.items():
+        listed[addon_id] = Path(path).name
+        shutil.copy2(dist / path, dist / listed[addon_id])
+    page = PAGE.format(repo=listed["repository.kodeck"], plugin=listed["plugin.video.kodeck"])
     (dist / "index.html").write_text(page, encoding="utf-8", newline="\n")
     return zips
 

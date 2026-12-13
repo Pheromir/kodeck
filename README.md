@@ -18,7 +18,7 @@ Kodeck is a Kodi add-on for Tapedeck, a server that records Twitch, YouTube, Kic
 
 With the repository, Kodi keeps Kodeck up to date:
 
-1. Download [repository.kodeck-1.0.0.zip](https://pheromir.github.io/kodeck/repository.kodeck/repository.kodeck-1.0.0.zip) and copy it to the Kodi device, or add `https://pheromir.github.io/kodeck/` as a file source in Kodi's file manager.
+1. Download [repository.kodeck-1.0.0.zip](https://pheromir.github.io/kodeck/repository.kodeck-1.0.0.zip) and copy it to the Kodi device, or add `https://pheromir.github.io/kodeck/` as a file source in Kodi's file manager.
 2. **Settings → Add-ons → Install from zip file**, and pick the ZIP. Allow unknown sources if Kodi asks.
 3. **Install from repository → Kodeck Repository → Video add-ons → Kodeck**.
 

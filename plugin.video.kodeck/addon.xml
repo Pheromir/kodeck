@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.5" provider-name="Pheromir">
+<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.6" provider-name="Pheromir">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -16,7 +16,8 @@
     <license>MIT</license>
     <source>https://github.com/Pheromir/kodeck</source>
     <website>https://github.com/Pheromir/kodeck</website>
-    <news>v0.3.5: previews show the right frame, while seeking and on tiles, rather than each sheet's first
+    <news>v0.3.6: a Settings button in the player opens Kodi's video, audio and subtitle settings
+v0.3.5: previews show the right frame, while seeking and on tiles, rather than each sheet's first
 v0.3.4: a running recording whose stream is away pauses before its end instead of hanging, and closes at once; its length is what was recorded
 v0.3.3: offers to install InputStream Adaptive, which LibreELEC doesn't bring, so running recordings can be paused and gone back in
 v0.3.2: running recordings start where they are now, seek anywhere and have a Go live button; Home stops playback

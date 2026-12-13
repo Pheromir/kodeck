@@ -379,3 +379,15 @@ msgstr ""
 msgctxt "#30525"
 msgid "The stream is away: Tapedeck waits for it to come back"
 msgstr ""
+
+msgctxt "#30526"
+msgid "Settings"
+msgstr ""
+
+msgctxt "#30527"
+msgid "Video"
+msgstr ""
+
+msgctxt "#30528"
+msgid "Audio"
+msgstr ""

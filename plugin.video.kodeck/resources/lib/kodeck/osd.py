@@ -46,8 +46,10 @@ CHAT_SHOWN = 40
 BUTTONS = (
     ("playpause", 30501), ("live", 30524), ("back", 30502), ("forward", 30503), ("previous", 30504), ("next", 30505),
     ("highlight", 30507), ("moments", 30512), ("bookmark", 30508), ("chat", 30509), ("theater", 30523),
-    ("subtitles", 30510), ("stop", 30511),
+    ("subtitles", 30510), ("settings", 30526), ("stop", 30511),
 )
+# Kodi's own dialogs for what plays, as its fullscreen video opens them
+SETTINGS = (("osdvideosettings", 30527), ("osdaudiosettings", 30528), ("osdsubtitlesettings", 30510))
 
 
 class Controls:
@@ -126,7 +128,8 @@ class Controls:
         listed = []
         for name, string_id in buttons(self.theater, self.live):
             item = xbmcgui.ListItem(kodi.t(string_id), offscreen=True)
-            icon = {"playpause": "kodeck-osd-pause.png", "live": "kodeck-icon-live.png"}.get(name)
+            icon = {"playpause": "kodeck-osd-pause.png", "live": "kodeck-icon-live.png",
+                    "settings": "kodeck-icon-settings.png"}.get(name)
             item.setArt({"icon": icon or "kodeck-osd-%s.png" % name})
             item.setProperty("action", name)
             if name in ("chat", "theater") and not self.has_chat:
@@ -545,8 +548,17 @@ class Controls:
             self.close()
         elif name == "subtitles":
             self.player.showSubtitles(not xbmc.getCondVisibility("VideoPlayer.SubtitlesEnabled"))
+        elif name == "settings":
+            self.open_settings()
         elif name == "stop":
             self.player.stop()
+
+    def open_settings(self):
+        """Kodi's own settings of what plays: video (scaling, deinterlacing, view mode, picture), audio, subtitles.
+        They open over these windows as over Kodi's fullscreen video; Back brings the player back."""
+        chosen = xbmcgui.Dialog().select(kodi.t(30526), [kodi.t(string_id) for _, string_id in SETTINGS])
+        if chosen >= 0:
+            xbmc.executebuiltin("ActivateWindow(%s)" % SETTINGS[chosen][0])
 
     def choose_moment(self):
         found = timeline.moments(self.entry, self.heat, self.bookmarks)

@@ -379,3 +379,15 @@ msgstr "Zum Live-Zeitpunkt"
 msgctxt "#30525"
 msgid "The stream is away: Tapedeck waits for it to come back"
 msgstr "Der Stream ist weg: Tapedeck wartet, ob er wiederkommt"
+
+msgctxt "#30526"
+msgid "Settings"
+msgstr "Einstellungen"
+
+msgctxt "#30527"
+msgid "Video"
+msgstr "Video"
+
+msgctxt "#30528"
+msgid "Audio"
+msgstr "Audio"

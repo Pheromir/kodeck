@@ -143,6 +143,15 @@ class OsdTest(unittest.TestCase):
         self.assertEqual(preselect, 0)
         self.assertEqual(self.kodi.player["seeks"], [1500.0])
 
+    def test_kodis_settings_dialogs(self):
+        self.kodi.choices.append(0)
+        self.dialog.press("settings")
+        labels, _ = self.kodi.selects[0]
+        self.assertEqual(labels, ["Video", "Audio", "Subtitles"])
+        self.assertIn("ActivateWindow(osdvideosettings)", self.kodi.builtins)
+        self.dialog.press("settings")  # cancelled: nothing opens
+        self.assertEqual(len([b for b in self.kodi.builtins if b.startswith("ActivateWindow")]), 1)
+
     def test_bookmark(self):
         self.dialog.press("bookmark")
         self.assertEqual(self.bookmarks, [{"id": 1, "at": 100.0, "note": ""}])

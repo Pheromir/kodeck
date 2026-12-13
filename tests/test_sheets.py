@@ -15,6 +15,24 @@ from .stub_server import StubServer  # noqa: E402
 ENTRY = {"id": 7, "previews_at": 99}
 
 
+def cell_color(cell):
+    return (cell * 2, 255 - cell * 2, (cell * 37) % 256)
+
+
+def sheet_jpeg():
+    """A sheet as Tapedeck makes them, 10×10 frames of 160×90, each frame one colour."""
+    import io
+    from PIL import Image, ImageDraw
+    picture = Image.new("RGB", (1600, 900))
+    draw = ImageDraw.Draw(picture)
+    for cell in range(100):
+        row, column = divmod(cell, 10)
+        draw.rectangle((column * 160, row * 90, column * 160 + 159, row * 90 + 89), fill=cell_color(cell))
+    out = io.BytesIO()
+    picture.save(out, "JPEG", quality=95)
+    return out.getvalue()
+
+
 class SheetsTest(unittest.TestCase):
     def setUp(self):
         kodi_stubs.reset()
@@ -22,6 +40,7 @@ class SheetsTest(unittest.TestCase):
             ("GET", "/api/history/7/previews/1"): (200, b"sheet one"),
             ("GET", "/api/history/7/previews/2"): (200, b"sheet two"),
             ("GET", "/api/history/7/previews/3"): (404, "Not found"),
+            ("GET", "/api/history/7/previews/4"): (200, sheet_jpeg()),
         })
         self.addCleanup(self.stub.close)
         self.folder = os.path.join(tempfile.mkdtemp(prefix="kodeck-sheets-"), "previews")
@@ -61,6 +80,24 @@ class SheetsTest(unittest.TestCase):
         self.wait_for(1)
         self.sheets.stop()
         self.assertFalse(os.path.exists(self.folder))
+
+    def test_cuts_a_frame_out_of_its_sheet(self):
+        from PIL import Image
+        self.assertIsNone(self.sheets.frame_path(ENTRY, 345))  # its sheet isn't here yet
+        self.sheets.want(self.client, ENTRY, [4])
+        self.wait_for(4)
+        path = self.sheets.frame_path(ENTRY, 345)  # sheet 4, row 4, column 5
+        with Image.open(path) as frame:
+            self.assertEqual(frame.size, (160, 90))
+            pixel = frame.getpixel((80, 45))
+        for got, wanted in zip(pixel, cell_color(45)):
+            self.assertLess(abs(got - wanted), 12)
+        self.assertEqual(self.sheets.frame_path(ENTRY, 345), path)  # cut once
+
+    def test_a_sheet_that_isnt_a_picture_gives_no_frame(self):
+        self.sheets.want(self.client, ENTRY, [1])
+        self.wait_for(1)
+        self.assertIsNone(self.sheets.frame_path(ENTRY, 5))
 
 
 if __name__ == "__main__":

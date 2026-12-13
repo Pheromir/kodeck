@@ -290,16 +290,11 @@ class Window(xbmcgui.WindowXML):
             clip, (x, y) = L.PREVIEW_GRID, L.grid_position(column, row)
         return {"clip": clip, "x": x - L.RING, "y": y - L.RING, "entry": entry}
 
-    def show_frame(self, tile, frame, sheet_path):
-        _, row, column = items.frame_cell(frame)
-        item = xbmcgui.ListItem(offscreen=True)
-        item.setArt({"thumb": sheet_path})
-        item.setProperty("cell", str(row * L.SHEET + column))
-        clip = self.getControl(tile["clip"])
-        clip.reset()
-        clip.addItem(item)
+    def show_frame(self, tile, path):
+        """Shows a frame (a picture of its own, see sheets.py) over the focused tile."""
+        self.getControl(L.PREVIEW_IMAGE[tile["clip"]]).setImage(path, False)
         if self.getProperty("kodeck.preview") != str(tile["clip"]):
-            clip.setPosition(tile["x"], tile["y"])
+            self.getControl(tile["clip"]).setPosition(tile["x"], tile["y"])
             self.setProperty("kodeck.preview", str(tile["clip"]))
 
 
@@ -336,7 +331,11 @@ class Preview(threading.Thread):
             sheet = items.frame_cell(frame)[0]
             # a frame waits for its sheet, and the next one comes a full second after it
             if sheets.ready(tile["entry"], sheet):
-                self.window.show_frame(tile, frame, sheets.path(tile["entry"], sheet))
+                path = sheets.frame_path(tile["entry"], frame)
+                if not path:
+                    frames = []  # no Pillow, or a sheet it can't read: no preview
+                    continue
+                self.window.show_frame(tile, path)
                 index += 1
                 next_at = now + FRAME_SECS
         sheets.stop()

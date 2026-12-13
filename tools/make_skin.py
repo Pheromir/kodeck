@@ -154,35 +154,17 @@ def channels():
                                     L.SIDEBAR_LIST, visible("String.IsEqual(%s,channels)" % PAGE), "\n".join(layouts)))
 
 
-def sheet_clip(control_id, frame, ring, ring_texture, extra):
-    """A clip the size of one frame (and the ring around it), holding one item: its sheet (the item's art) drawn ten
-    frames wide and high, placed so the frame in the item's property cell (row * 10 + column) sits under the clip.
-    One layout per cell: Kodi draws nothing of an image a slide animation moves inside a list's layout, nor reads
-    Window.Property in one, so the code gives the clip a new item for every frame. The sheet is a local file (see
-    kodeck/sheets.py), loaded as it is drawn: in the background, the clip would be empty for a moment."""
-    w, h = frame
-    size = (w + 2 * ring, h + 2 * ring)
-    overlay = ""
-    if ring_texture:
-        overlay = ('<control type="image"><left>0</left><top>0</top><width>%d</width><height>%d</height>'
-                   '<texture colordiffuse="%s">%s</texture></control>' % (size[0], size[1], ACCENT, ring_texture))
-    layouts = []
-    for cell in range(L.SHEET * L.SHEET):
-        row, column = divmod(cell, L.SHEET)
-        content = ('<control type="image"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
-                   '<texture>$INFO[ListItem.Art(thumb)]</texture></control>%s'
-                   % (ring - column * w, ring - row * h, w * L.SHEET, h * L.SHEET, overlay))
-        for tag in ("itemlayout", "focusedlayout"):
-            layouts.append('<%s width="%d" height="%d" condition="String.IsEqual(ListItem.Property(cell),%d)">%s</%s>'
-                           % (tag, size[0], size[1], cell, content, tag))
-    return ('<control type="list" id="%d"><left>0</left><top>0</top><width>%d</width><height>%d</height>%s\n%s\n</control>'
-            % (control_id, size[0], size[1], extra, "\n".join(layouts)))
-
-
 def preview(control_id, tile_size, name):
-    """A focused tile's preview, the ring around it covering the sheet's edges."""
-    return sheet_clip(control_id, tile_size, L.RING, "kodeck-ring-%s.png" % name,
-                      visible("String.IsEqual(Window.Property(kodeck.preview),%d)" % control_id))
+    """A focused tile's preview: a frame (a picture of its own, cut out of its sheet by kodeck/sheets.py) in the
+    tile's rounded shape, and the ring around it; the window moves the group onto the tile."""
+    w, h = tile_size
+    return ('<control type="group" id="%d"><left>0</left><top>0</top>%s'
+            '<control type="image" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+            '<aspectratio>scale</aspectratio><texture diffuse="kodeck-mask-%s.png"></texture></control>'
+            '<control type="image"><left>0</left><top>0</top><width>%d</width><height>%d</height>'
+            '<texture colordiffuse="%s">kodeck-ring-%s.png</texture></control></control>'
+            % (control_id, visible("String.IsEqual(Window.Property(kodeck.preview),%d)" % control_id),
+               L.PREVIEW_IMAGE[control_id], L.RING, L.RING, w, h, name, w + 2 * L.RING, h + 2 * L.RING, ACCENT, name))
 
 
 def sidebar():
@@ -458,8 +440,10 @@ def osd_window(theater):
         '<control type="image"><left>-4</left><top>-4</top><width>%d</width><height>%d</height>'
         '<texture border="20" colordiffuse="FF000000">kodeck-pill.png</texture></control>'
         % (L.OSD_PREVIEW[0] + 8, L.OSD_PREVIEW[1] + 92),
-        sheet_clip(L.OSD_PREVIEW_CLIP, L.OSD_PREVIEW, 0, None,
-                   visible("String.IsEqual(%s,1)" % prop("kodeck.previewready"))),
+        '<control type="image" id="%d"><left>0</left><top>0</top><width>%d</width><height>%d</height>'
+        '<aspectratio>scale</aspectratio><texture></texture>%s</control>'
+        % (L.OSD_PREVIEW_IMAGE, L.OSD_PREVIEW[0], L.OSD_PREVIEW[1],
+           visible("String.IsEqual(%s,1)" % prop("kodeck.previewready"))),
         label(0, L.OSD_PREVIEW[1] + 8, L.OSD_PREVIEW[0], 40, "$INFO[%s]" % prop("kodeck.seektime"), "font13", TEXT,
               "<align>center</align>"),
         label(0, L.OSD_PREVIEW[1] + 46, L.OSD_PREVIEW[0], 30, "$INFO[%s]" % prop("kodeck.seekchapter"), "font10", MUTED,

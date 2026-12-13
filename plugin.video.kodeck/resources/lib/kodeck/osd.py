@@ -445,20 +445,18 @@ class Controls:
         if not sheets or frame >= sheets * items.SHEET_FRAMES:
             self.set("kodeck.previewready", "")
             return
-        sheet, row, column = items.frame_cell(frame)
+        sheet = items.frame_cell(frame)[0]
         if sheet != self.preview_sheet:
             self.preview_sheet = sheet
             wanted = [sheet] + [s for s in (sheet + 1, sheet - 1) if 1 <= s <= sheets]
             self.sheets.want(self.client, self.entry, wanted)
         if frame == self.preview_frame or not self.sheets.ready(self.entry, sheet):
             return
+        path = self.sheets.frame_path(self.entry, frame)
+        if not path:
+            return
         self.preview_frame = frame
-        item = xbmcgui.ListItem(offscreen=True)
-        item.setArt({"thumb": self.sheets.path(self.entry, sheet)})
-        item.setProperty("cell", str(row * L.SHEET + column))
-        clip = self.getControl(L.OSD_PREVIEW_CLIP)
-        clip.reset()
-        clip.addItem(item)
+        self.getControl(L.OSD_PREVIEW_IMAGE).setImage(path, False)
         self.set("kodeck.previewready", "1")
 
     def end_seek(self, apply):

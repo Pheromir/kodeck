@@ -31,10 +31,10 @@ TITLE = 201
 EMPTY = 203
 SIDEBAR_LIST = 100
 
-# A focused tile's preview: one sheet of 10×10 frames, shifted under a clip the size of a tile
+# A focused tile's preview: a frame cut out of its sheet (see sheets.py), in a group the window moves onto the tile
 PREVIEW_ROW = 900
 PREVIEW_GRID = 901
-SHEET = 10
+PREVIEW_IMAGE = {PREVIEW_ROW: 902, PREVIEW_GRID: 903}
 RING = 5  # the focus ring's width around a tile
 
 
@@ -91,7 +91,7 @@ OSD_PROGRESS = 301
 OSD_TIMELINE = 302
 OSD_CURSOR = 303
 OSD_PREVIEW_GROUP = 304
-OSD_PREVIEW_CLIP = 305
+OSD_PREVIEW_IMAGE = 305
 OSD_KNOB = 306
 OSD_KNOB_RING = 307  # around the knob while the track has focus
 OSD_KNOB_RING_SIZE = 38

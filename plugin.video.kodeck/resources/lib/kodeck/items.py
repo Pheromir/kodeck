@@ -124,7 +124,8 @@ def next_before(entries, limit):
     return entries[-1]["id"] if entries and len(entries) >= limit else None
 
 
-SHEET_FRAMES = 100  # a preview sheet: 10×10 frames
+SHEET_SIDE = 10
+SHEET_FRAMES = SHEET_SIDE * SHEET_SIDE  # a preview sheet: 10×10 frames
 FRAME_SECS = 10  # one frame every 10 s of video
 PREVIEW_STEPS = 24  # how many frames a focused tile shows before it starts over
 

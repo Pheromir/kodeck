@@ -67,6 +67,26 @@ class ProxyTest(unittest.TestCase):
         self.assertEqual(self.proxy.last_part[7], 10.0)
         self.assertEqual(self.fetched, [7, 7])
 
+    def test_head_answers_at_once(self):
+        # Kodi asks when it saves what it knows of a played item
+        from urllib.request import Request
+        with urlopen(Request(self.proxy.url(7), method="HEAD")) as answer:
+            self.assertEqual(answer.status, 200)
+        self.assertEqual(self.fetched, [])
+
+    def test_length_and_stall(self):
+        now = [100.0]
+        self.proxy.clock = lambda: now[0]
+        urlopen(self.proxy.url(7)).read()
+        self.assertEqual(self.proxy.length[7], 16.0)
+        self.assertFalse(self.proxy.stalled(7, 20))
+        now[0] = 130.0
+        urlopen(self.proxy.url(7)).read()  # the same: not grown
+        self.assertTrue(self.proxy.stalled(7, 20))
+        self.assertFalse(self.proxy.stalled(8, 20))  # one it never served
+        self.proxy.ended.add(7)
+        self.assertFalse(self.proxy.stalled(7, 20))  # it ended: Kodi ends playback itself
+
     def test_errors(self):
         for path, status in (("/live/9.m3u8", 502), ("/other/7.m3u8", 404), ("/live/x.m3u8", 404)):
             with self.assertRaises(Exception) as caught:

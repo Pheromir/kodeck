@@ -375,3 +375,7 @@ msgstr "Kinomodus"
 msgctxt "#30524"
 msgid "Go live"
 msgstr "Zum Live-Zeitpunkt"
+
+msgctxt "#30525"
+msgid "The stream is away: Tapedeck waits for it to come back"
+msgstr "Der Stream ist weg: Tapedeck wartet, ob er wiederkommt"

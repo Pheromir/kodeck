@@ -14,6 +14,7 @@ Segments come straight from Tapedeck (their addresses are made absolute), with t
 Nothing here imports Kodi."""
 
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LL_HLS = ("#EXT-X-SERVER-CONTROL", "#EXT-X-PART-INF", "#EXT-X-PART:", "#EXT-X-PRELOAD-HINT", "#EXT-X-RENDITION-REPORT",
@@ -46,16 +47,38 @@ def rewrite(text, base, snapshot):
     return "\n".join(out) + "\n", last_part
 
 
+def playlist_length(playlist):
+    """The seconds a playlist's segments last."""
+    total = 0.0
+    for line in playlist.splitlines():
+        if line.startswith("#EXTINF:"):
+            try:
+                total += float(line[8:].split(",")[0])
+            except ValueError:
+                pass
+    return total
+
+
 class Proxy:
     """Serves the two forms on 127.0.0.1 at a free port; `fetch(history_id)` returns Tapedeck's playlist text and
     `base(history_id)` its segments' base address. Keeps where each recording's last part begins, for the player."""
 
-    def __init__(self, fetch, base):
-        self.fetch, self.base = fetch, base
+    def __init__(self, fetch, base, clock=time.monotonic):
+        self.fetch, self.base, self.clock = fetch, base, clock
         self.last_part = {}
+        self.length = {}  # how long each recording's playlist is, in seconds of the video
+        self.grown_at = {}  # when it last grew (clock)
+        self.ended = set()  # recordings whose playlist has its end: nothing more will come
         proxy = self
 
         class Handler(BaseHTTPRequestHandler):
+            def do_HEAD(self):
+                # Kodi asks when it saves what it knows of a played item: no need to ask Tapedeck for that
+                self.send_response(200)
+                self.send_header("Content-Type", "application/vnd.apple.mpegurl")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
             def do_GET(self):
                 try:
                     form, name = self.path.split("?")[0].strip("/").split("/")
@@ -72,6 +95,9 @@ class Proxy:
                     return
                 playlist, last_part = rewrite(text, proxy.base(history_id), form == "snapshot")
                 proxy.last_part[history_id] = last_part
+                proxy.note_length(history_id, playlist_length(playlist))
+                if "#EXT-X-ENDLIST" in text:
+                    proxy.ended.add(history_id)
                 self.answer(200, playlist.encode("utf-8"), "application/vnd.apple.mpegurl")
 
             def answer(self, status, data, kind):
@@ -89,6 +115,17 @@ class Proxy:
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def note_length(self, history_id, length):
+        if length > self.length.get(history_id, -1.0):
+            self.length[history_id] = length
+            self.grown_at[history_id] = self.clock()
+
+    def stalled(self, history_id, after):
+        """Whether the recording's playlist hasn't grown for `after` seconds while it may still grow: its stream is
+        away, and Tapedeck waits a while for it to come back."""
+        grown_at = self.grown_at.get(history_id)
+        return grown_at is not None and history_id not in self.ended and self.clock() - grown_at >= after
 
     def url(self, history_id, snapshot=False):
         return "http://127.0.0.1:%d/%s/%d.m3u8" % (self.port, "snapshot" if snapshot else "live", history_id)

@@ -120,3 +120,11 @@ class LengthText(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IdleSinceTest(unittest.TestCase):
+    def test_a_running_recording_between_parts_counts_to_its_last_part(self):
+        entry = {"started_at": 1000, "ended_at": None, "missing": 100, "status": "recording"}
+        self.assertEqual(items.video_seconds(entry, 20000), 18900)
+        self.assertEqual(items.video_seconds(dict(entry, idle_since=13748), 20000), 12648)
+        self.assertEqual(items.video_seconds(dict(entry, live={"idle_since": 13748}), 20000), 12648)

@@ -31,8 +31,15 @@ def from_recording(recording):
     return entry
 
 
+def idle_since(entry):
+    """When a running recording's last part ended while no capture runs (its stream away, Tapedeck waiting for it to
+    come back), as Tapedeck is to tell (Mindus1/tapedeck#459): nothing is recorded after it, and until the next part
+    begins Tapedeck's `missing` doesn't count that stretch."""
+    return entry.get("idle_since") or (entry.get("live") or {}).get("idle_since")
+
+
 def video_seconds(entry, now):
-    end = entry.get("ended_at") or now
+    end = entry.get("ended_at") or idle_since(entry) or now
     return max(0, int(end - entry["started_at"] - (entry.get("missing") or 0)))
 
 

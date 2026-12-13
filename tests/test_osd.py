@@ -225,7 +225,10 @@ class LiveTest(unittest.TestCase):
         osd.xbmc.Player.playing_file = "http://127.0.0.1:18999/live/7.m3u8"
         self.addCleanup(setattr, osd.xbmc.Player, "playing_file", "")
         self.entry = dict(ENTRY, status="recording", ended_at=None, started_at=int(time.time()) - 3600)
-        osd.PROXY = type("Proxy", (), {"last_part": {7: 1800.0}})()
+        self.stall = False
+        test = self
+        osd.PROXY = type("Proxy", (), {"last_part": {7: 1800.0}, "length": {7: 3590.0},
+                                       "stalled": lambda proxy, history_id, after: test.stall})()
         self.addCleanup(setattr, osd, "PROXY", None)
         self.played = []
         osd.playback.xbmc.Player.play = lambda player, path, item=None: self.played.append((path, item))
@@ -254,10 +257,8 @@ class LiveTest(unittest.TestCase):
     def test_seeking_into_an_earlier_part_plays_a_snapshot(self):
         dialog = self.open()
         dialog.seek(600)
-        path, item = self.played[0]
-        self.assertEqual(path, "http://127.0.0.1:18999/snapshot/7.m3u8")
-        self.assertEqual(item.properties["StartOffset"], "600.0")
-        self.assertEqual(self.started(), {"id": 7, "live": True, "from": 600, "snapshot": True})
+        # through the plugin's address, which resolves to the service's snapshot (see test_router)
+        self.assertEqual(self.played[0][0], "plugin://plugin.video.kodeck/play?id=7&from=600.0&snapshot=1")
         self.assertEqual(self.kodi.player["seeks"], [])
         dialog.seek(2000)  # nothing more while it starts anew
         self.assertEqual(len(self.played), 1)
@@ -271,16 +272,37 @@ class LiveTest(unittest.TestCase):
         self.kodi.player.update(time=3575.0, total=3590.0)
         self.open(snapshot=True)
         self.assertTrue(wait_for(lambda: self.played))
-        self.assertEqual(self.played[0][0], "http://127.0.0.1:18999/live/7.m3u8")
-        self.assertEqual(self.started()["from"], 3575.0)
-        self.assertNotIn("StartOffset", self.played[0][1].properties)  # the live playlist starts where it is now
+        self.assertEqual(self.played[0][0], "plugin://plugin.video.kodeck/play?id=7&from=3575.0")
 
     def test_live_from_the_snapshot(self):
         self.kodi.player.update(time=600.0, total=3000.0)
         dialog = self.open(snapshot=True)
         dialog.press("live")
-        self.assertEqual(self.played[0][0], "http://127.0.0.1:18999/live/7.m3u8")
-        self.assertNotIn("from", self.started())
+        self.assertEqual(self.played[0][0], "plugin://plugin.video.kodeck/play?id=7")
+
+    def test_its_length_is_the_playlists(self):
+        # Tapedeck's own counts on while the stream is away
+        dialog = self.open()
+        self.assertTrue(wait_for(lambda: dialog.length == 3590.0))
+
+    def test_pauses_before_the_end_while_it_doesnt_grow(self):
+        self.kodi.player.update(time=3586.0)
+        self.stall = True
+        dialog = self.open()
+        self.assertTrue(wait_for(lambda: self.kodi.player["paused"]))
+        self.assertEqual(self.kodi.notifications, ["The stream is away: Tapedeck waits for it to come back"])
+        self.assertEqual(dialog.getProperty("kodeck.held"), "1")
+        # it grows again: on it goes
+        self.kodi.conditions["Player.Paused"] = True
+        self.stall = False
+        self.assertTrue(wait_for(lambda: not self.kodi.player["paused"]))
+        self.assertEqual(dialog.getProperty("kodeck.held"), "")
+
+    def test_no_pause_while_it_grows(self):
+        self.kodi.player.update(time=3586.0)
+        dialog = self.open()
+        time.sleep(0.8)
+        self.assertFalse(self.kodi.player["paused"])
 
     def test_goes_to_the_chosen_place_once_it_plays(self):
         osd.START_AFTER = 0.2

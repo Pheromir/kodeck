@@ -375,3 +375,7 @@ msgstr ""
 msgctxt "#30524"
 msgid "Go live"
 msgstr ""
+
+msgctxt "#30525"
+msgid "The stream is away: Tapedeck waits for it to come back"
+msgstr ""

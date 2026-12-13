@@ -35,6 +35,8 @@ TICK = 0.25
 LIVE_REFRESH = 60
 START_AFTER = 3.0  # seconds of playback before a running recording goes to the place chosen to start from
 AT_EDGE = 30  # seconds from where a running recording is now that count as live
+HOLD_BEFORE = 6  # seconds before the end of what was recorded where the player pauses while the recording doesn't grow
+STALLED_AFTER = 20  # seconds without a new segment after which a running recording counts as not growing
 PROXY = None  # the service's playlists for running recordings (liveproxy.Proxy), which know where their parts begin
 AWAY = 1.0  # seconds another window is in front before the player stops (or comes back over Kodi's video)
 FULLSCREEN_VIDEO = 12005
@@ -84,6 +86,7 @@ class Controls:
         self.window_id = xbmcgui.getCurrentWindowId()  # this window, active as it opens
         self.opened_at = time.monotonic()
         self.restarting = False
+        self.held = False
         try:
             # a running recording through the service's playlists (with inputstream.adaptive), not Kodi's HLS reader
             playing = self.player.getPlayingFile()
@@ -210,8 +213,10 @@ class Controls:
             return
         position = self.player.getTime()
         if self.live:
-            # inputstream.adaptive misjudges the length of a running recording of several parts: Tapedeck's is right
-            total = max(position + 1.0, float(items.video_seconds(self.entry, int(time.time()))))
+            # inputstream.adaptive misjudges the length of a running recording of several parts; the service's
+            # playlist knows it, else Tapedeck's (which counts on while a stream is away)
+            known = PROXY.length.get(self.entry["id"]) if self.proxied and PROXY is not None else None
+            total = max(position + 1.0, known or float(items.video_seconds(self.entry, int(time.time()))))
         else:
             total = self.player.getTotalTime()
         if total > 0 and abs(total - self.length) >= (30 if self.length else 0.5):
@@ -368,8 +373,33 @@ class Controls:
         if self.snapshot and end > 0 and position >= end - 20:
             self.restart(position, False)
             return None
+        if not self.snapshot:
+            self.hold(position)
         self.set("kodeck.atedge", "1" if not self.snapshot and end - position < AT_EDGE else "")
         return position
+
+    def hold(self, position):
+        """At the end of what was recorded while the recording doesn't grow (its stream is away, and Tapedeck waits
+        a while for it to come back), Kodi would wait for more and hang: the player pauses before, says why, and goes
+        on once there is more."""
+        history_id = self.entry["id"]
+        end = PROXY.length.get(history_id) if PROXY is not None else None
+        if not end:
+            return
+        if self.held:
+            if not PROXY.stalled(history_id, 0) or end - position > HOLD_BEFORE + 5:
+                self.held = False
+                self.set("kodeck.held", "")
+                if xbmc.getCondVisibility("Player.Paused"):
+                    self.player.pause()
+            return
+        if end - position <= HOLD_BEFORE and PROXY.stalled(history_id, STALLED_AFTER):
+            self.held = True
+            self.set("kodeck.held", "1")
+            if not xbmc.getCondVisibility("Player.Paused"):
+                self.player.pause()
+            kodi.notify(kodi.t(30525))
+            self.show_osd()
 
     def go_live(self):
         if self.snapshot:

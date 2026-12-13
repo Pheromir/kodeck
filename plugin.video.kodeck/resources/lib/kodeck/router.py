@@ -136,9 +136,12 @@ def show_search(client, handle, params):
 
 
 def play(client, handle, params):
+    """Resolves a recording to what Kodi plays; a running one from Kodeck's player may ask for a place to start from
+    (`from`, seconds, which the player seeks to once it plays) and for a snapshot (see liveproxy.py)."""
     entry = client.get("/history/%d" % int(params["id"]))
-    item = playback.playable_item(client, entry)
-    playback.announce(entry)
+    snapshot = params.get("snapshot") == "1"
+    item = playback.playable_item(client, entry, snapshot)
+    playback.announce(entry, float(params["from"]) if params.get("from") else None, snapshot)
     xbmcplugin.setResolvedUrl(handle, True, item)
 
 

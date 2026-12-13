@@ -134,6 +134,24 @@ class Playing(RouterTest):
         self.assertEqual(self.kodi.rpc[0]["params"], {"addonid": "inputstream.adaptive", "enabled": True})
         self.assertEqual(self.kodi.resolved[0][1].properties["inputstream"], "inputstream.adaptive")
 
+    def test_through_the_services_playlists(self):
+        self.kodi.conditions["System.AddonIsEnabled(inputstream.adaptive)"] = True
+        self.kodi.window["kodeck.proxy"] = "18999"
+        self.run_route("play", "?id=11")
+        self.assertEqual(self.kodi.resolved[0][1].path, "http://127.0.0.1:18999/live/11.m3u8")
+        self.assertEqual(json.loads(self.kodi.window["kodeck.playing"]), {"id": 11, "live": True})
+
+    def test_a_snapshot_from_a_place(self):
+        # Kodeck's player asks for it through the plugin's address (see playback.start)
+        self.kodi.conditions["System.AddonIsEnabled(inputstream.adaptive)"] = True
+        self.kodi.window["kodeck.proxy"] = "18999"
+        self.run_route("play", "?id=11&from=600.0&snapshot=1")
+        item = self.kodi.resolved[0][1]
+        self.assertEqual(item.path, "http://127.0.0.1:18999/snapshot/11.m3u8")
+        self.assertNotIn("StartOffset", item.properties)  # the player seeks there once it plays
+        self.assertEqual(json.loads(self.kodi.window["kodeck.playing"]),
+                         {"id": 11, "live": True, "from": 600.0, "snapshot": True})
+
     def test_offers_to_install_it_when_it_is_missing(self):
         self.run_route("play", "?id=11")
         self.assertIn("InstallAddon(inputstream.adaptive)", self.kodi.builtins)

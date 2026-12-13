@@ -3,6 +3,7 @@
 import json
 import os
 import time
+from urllib.parse import urlencode
 
 import xbmc
 import xbmcgui
@@ -97,9 +98,20 @@ def announce(entry, offset=None, snapshot=False):
 
 
 def start(client, entry, offset=None, snapshot=False):
-    """Plays `entry` from Kodeck's window or player, from `offset` seconds when given."""
-    item = playable_item(client, entry, snapshot)
-    if offset and (snapshot or not items.is_live(entry)):
+    """Plays `entry` from Kodeck's window or player, from `offset` seconds when given. A running recording goes
+    through the plugin's address, which resolves to the service's playlist: Kodi keeps what it saves about a played
+    item under the address it was asked to play, and asking the service's playlist for it when playback stops would
+    keep Kodi waiting (it asks while the service can't answer)."""
+    if items.is_live(entry):
+        query = {"id": entry["id"]}
+        if offset:
+            query["from"] = "%.1f" % offset
+        if snapshot:
+            query["snapshot"] = "1"
+        xbmc.Player().play("plugin://%s/play?%s" % (kodi.ID, urlencode(query)))
+        return
+    item = playable_item(client, entry)
+    if offset:
         item.setProperty("StartOffset", "%.1f" % offset)
-    announce(entry, offset, snapshot)
+    announce(entry)
     xbmc.Player().play(item.getPath(), item)

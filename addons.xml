@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.7" provider-name="Pheromir">
+<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.8" provider-name="Pheromir">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -17,7 +17,8 @@
     <license>MIT</license>
     <source>https://github.com/Pheromir/kodeck</source>
     <website>https://github.com/Pheromir/kodeck</website>
-    <news>v0.3.7: a setting keeps every seek step at 10 s rather than further when pressed in a row
+    <news>v0.3.8: the device's token no longer gets into Kodi's log; the player keeps running when something goes wrong and no longer waits for the network; the chat comes back after an outage; smaller requests
+v0.3.7: a setting keeps every seek step at 10 s rather than further when pressed in a row
 v0.3.6: a Settings button in the player opens Kodi's video, audio and subtitle settings
 v0.3.5: previews show the right frame, while seeking and on tiles, rather than each sheet's first
 v0.3.4: a running recording whose stream is away pauses before its end instead of hanging, and closes at once; its length is what was recorded
@@ -36,13 +37,13 @@ v0.1.0: first version</news>
     </assets>
   </extension>
 </addon>
-<addon id="repository.kodeck" name="Kodeck Repository" version="1.0.0" provider-name="Pheromir">
+<addon id="repository.kodeck" name="Kodeck Repository" version="1.0.1" provider-name="Pheromir">
   <extension point="xbmc.addon.repository" name="Kodeck Repository">
     <dir>
       <info compressed="false">https://pheromir.github.io/kodeck/addons.xml</info>
       <checksum>https://pheromir.github.io/kodeck/addons.xml.md5</checksum>
       <datadir zip="true">https://pheromir.github.io/kodeck/</datadir>
-      <hashes>false</hashes>
+      <hashes>sha256</hashes>
     </dir>
   </extension>
   <extension point="xbmc.addon.metadata">

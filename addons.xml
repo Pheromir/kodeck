@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="plugin.video.kodeck" name="Kodeck" version="0.1.1" provider-name="Pheromir">
+<addon id="plugin.video.kodeck" name="Kodeck" version="0.2.0" provider-name="Pheromir">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -17,7 +17,8 @@
     <license>MIT</license>
     <source>https://github.com/Pheromir/kodeck</source>
     <website>https://github.com/Pheromir/kodeck</website>
-    <news>v0.1.1: the address field starts with https://
+    <news>v0.2.0: a window of its own: sidebar, home rows, grids, previews on focused tiles, a page per recording, the Play key
+v0.1.1: the address field starts with https://
 v0.1.0: first version</news>
     <assets>
       <icon>icon.png</icon>

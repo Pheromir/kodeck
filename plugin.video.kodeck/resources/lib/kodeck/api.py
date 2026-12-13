@@ -71,7 +71,9 @@ class Client:
         return urlencode(self.headers(), quote_via=quote)
 
     def request(self, method, path, body=None, raw=False, **params):
-        headers = dict(self.headers(), Accept="application/json", **{"User-Agent": self.user_agent})
+        headers = dict(self.headers(), Accept="application/json")
+        if self.user_agent:
+            headers["User-Agent"] = self.user_agent
         data = None
         if body is not None:
             data = json.dumps(body).encode("utf-8")

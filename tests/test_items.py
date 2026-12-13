@@ -95,6 +95,10 @@ class Previews(unittest.TestCase):
     def test_a_short_video_shows_every_frame(self):
         self.assertEqual(items.preview_frames(entry(previews=1, ended_at=NOW - 7200 + 45), NOW, steps=24), [1, 2, 3, 4])
 
+    def test_sheets_in_the_order_the_frames_need_them(self):
+        self.assertEqual(items.sheet_order([40, 80, 120, 160, 210]), [1, 2, 3])
+        self.assertEqual(items.sheet_order([]), [])
+
     def test_frame_cells_count_sheets_from_one(self):
         self.assertEqual(items.frame_cell(0), (1, 0, 0))
         self.assertEqual(items.frame_cell(37), (1, 3, 7))

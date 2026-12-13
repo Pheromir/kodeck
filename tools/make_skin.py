@@ -158,7 +158,8 @@ def preview(control_id, tile_size, name):
     """A clip the size of a focused tile and its ring, holding one item: its sheet (the item's art) drawn ten tiles wide
     and high, placed so the frame in the item's property cell (row * 10 + column) sits under the clip; the ring covers
     the sheet's edges around it. One layout per cell: Kodi draws nothing of an image a slide animation moves inside a
-    list's layout, nor reads Window.Property in one, so the window gives the clip a new item for every frame."""
+    list's layout, nor reads Window.Property in one, so the window gives the clip a new item for every frame. The sheet
+    is a local file (see gui.Sheets), loaded as it is drawn: in the background, the clip would be empty for a moment."""
     w, h = tile_size
     size = (w + 2 * L.RING, h + 2 * L.RING)
     ring = ('<control type="image"><left>0</left><top>0</top><width>%d</width><height>%d</height>'
@@ -167,7 +168,7 @@ def preview(control_id, tile_size, name):
     for cell in range(L.SHEET * L.SHEET):
         row, column = divmod(cell, L.SHEET)
         content = ('<control type="image"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
-                   '<texture background="true">$INFO[ListItem.Art(thumb)]</texture></control>%s'
+                   '<texture>$INFO[ListItem.Art(thumb)]</texture></control>%s'
                    % (L.RING - column * w, L.RING - row * h, w * L.SHEET, h * L.SHEET, ring))
         for tag in ("itemlayout", "focusedlayout"):
             layouts.append('<%s width="%d" height="%d" condition="String.IsEqual(ListItem.Property(cell),%d)">%s</%s>'

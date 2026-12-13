@@ -132,6 +132,16 @@ def preview_frames(entry, now, steps=PREVIEW_STEPS):
     return list(range(step, total, step))[:steps]
 
 
+def sheet_order(frames):
+    """The sheets these frames are on, each once, in the order the frames come."""
+    order = []
+    for frame in frames:
+        sheet = frame_cell(frame)[0]
+        if sheet not in order:
+            order.append(sheet)
+    return order
+
+
 def frame_cell(frame):
     """`(sheet, row, column)` of a frame: sheets count from 1, rows and columns from 0."""
     sheet, cell = divmod(frame, SHEET_FRAMES)

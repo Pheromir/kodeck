@@ -1,5 +1,8 @@
 """Kodeck's own window: a sidebar of pages, a home page of rows, grids for the rest, and previews on focused tiles."""
 
+import os
+import queue
+import shutil
 import threading
 import time
 
@@ -288,12 +291,10 @@ class Window(xbmcgui.WindowXML):
             clip, (x, y) = L.PREVIEW_GRID, L.grid_position(column, row)
         return {"clip": clip, "x": x - L.RING, "y": y - L.RING, "entry": entry}
 
-    def show_frame(self, tile, frame):
-        sheet, row, column = items.frame_cell(frame)
-        entry = tile["entry"]
+    def show_frame(self, tile, frame, sheet_path):
+        _, row, column = items.frame_cell(frame)
         item = xbmcgui.ListItem(offscreen=True)
-        item.setArt({"thumb": self.client.kodi_url("/history/%d/previews/%d" % (entry["id"], sheet),
-                                                   v=entry.get("previews_at") or 0)})
+        item.setArt({"thumb": sheet_path})
         item.setProperty("cell", str(row * L.SHEET + column))
         clip = self.getControl(tile["clip"])
         clip.reset()
@@ -301,6 +302,53 @@ class Window(xbmcgui.WindowXML):
         if self.getProperty("kodeck.preview") != str(tile["clip"]):
             clip.setPosition(tile["x"], tile["y"])
             self.setProperty("kodeck.preview", str(tile["clip"]))
+
+
+class Sheets(threading.Thread):
+    """The focused tile's preview sheets on local disk, fetched in the order its frames need them. Kodi shows a local
+    picture at once; one from the server shows only once it has arrived, which made the frames come unevenly."""
+
+    def __init__(self, folder):
+        super().__init__(daemon=True)
+        self.folder = folder
+        self.wanted = queue.Queue()
+        self.generation = 0
+        shutil.rmtree(folder, ignore_errors=True)
+        os.makedirs(folder, exist_ok=True)
+
+    def path(self, entry, sheet):
+        return os.path.join(self.folder, "%d-%d-%d.jpg" % (entry["id"], entry.get("previews_at") or 0, sheet))
+
+    def ready(self, entry, sheet):
+        return os.path.exists(self.path(entry, sheet))
+
+    def want(self, client, entry, sheets):
+        """Fetches these sheets in this order, dropping what an earlier tile still wanted."""
+        self.generation += 1
+        for sheet in sheets:
+            self.wanted.put((self.generation, client, entry, sheet))
+
+    def run(self):
+        while True:
+            generation, client, entry, sheet = self.wanted.get()
+            if generation is None:
+                return
+            target = self.path(entry, sheet)
+            if generation != self.generation or os.path.exists(target):
+                continue
+            try:
+                data = client.request("GET", "/history/%d/previews/%d" % (entry["id"], sheet), raw=True,
+                                      v=entry.get("previews_at") or 0)
+            except (api.ApiError, api.Unreachable) as e:
+                kodi.log("Preview sheet %d of %d: %s" % (sheet, entry["id"], e), xbmc.LOGWARNING)
+                continue
+            with open(target + ".part", "wb") as f:
+                f.write(data)
+            os.replace(target + ".part", target)
+
+    def stop(self):
+        self.wanted.put((None, None, None, None))
+        shutil.rmtree(self.folder, ignore_errors=True)
 
 
 class Preview(threading.Thread):
@@ -313,8 +361,10 @@ class Preview(threading.Thread):
 
     def run(self):
         monitor = xbmc.Monitor()
+        sheets = Sheets(os.path.join(kodi.temp_dir(), "previews"))
+        sheets.start()
         shown, frames, index, next_at = None, [], 0, 0.0
-        while not self.stopped.wait(0.2) and not monitor.abortRequested():
+        while not self.stopped.wait(0.1) and not monitor.abortRequested():
             try:
                 tile = self.window.focused_tile()
             except (RuntimeError, ValueError):
@@ -325,11 +375,19 @@ class Preview(threading.Thread):
                 self.window.setProperty("kodeck.preview", "")
                 shown, index, next_at = key, 0, now + PREVIEW_DELAY
                 frames = items.preview_frames(tile["entry"], int(time.time())) if tile else []
+                if frames:
+                    sheets.want(self.window.client, tile["entry"], items.sheet_order(frames))
                 continue
-            if frames and now >= next_at:
-                self.window.show_frame(tile, frames[index % len(frames)])
+            if not frames or now < next_at:
+                continue
+            frame = frames[index % len(frames)]
+            sheet = items.frame_cell(frame)[0]
+            # a frame waits for its sheet, and the next one comes a full second after it
+            if sheets.ready(tile["entry"], sheet):
+                self.window.show_frame(tile, frame, sheets.path(tile["entry"], sheet))
                 index += 1
                 next_at = now + FRAME_SECS
+        sheets.stop()
 
 
 def open_window(client):

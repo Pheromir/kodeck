@@ -9,7 +9,7 @@ msgstr ""
 "Language: en_GB\n"
 
 msgctxt "#30010"
-msgid "Recording now"
+msgid "Now"
 msgstr ""
 
 msgctxt "#30011"
@@ -201,7 +201,7 @@ msgid "Home"
 msgstr ""
 
 msgctxt "#30021"
-msgid "Live now"
+msgid "Now"
 msgstr ""
 
 msgctxt "#30022"

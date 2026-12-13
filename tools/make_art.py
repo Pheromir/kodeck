@@ -27,9 +27,12 @@ def logo(draw, cx, cy, unit, color, ring):
 
 
 def icon(path, size=512):
+    """Tapedeck's icon as its web app draws it: the mark on a violet square with rounded corners (rx 14 of 64)."""
     big = size * SCALE
-    image = Image.new("RGB", (big, big), VIOLET)
-    logo(ImageDraw.Draw(image), big / 2, big / 2, big / 64, VIOLET, (255, 255, 255))
+    image = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((0, 0, big - 1, big - 1), big * 14 / 64, fill=VIOLET + (255,))
+    logo(draw, big / 2, big / 2, big / 64, VIOLET + (255,), WHITE)
     path.parent.mkdir(parents=True, exist_ok=True)
     image.resize((size, size), Image.LANCZOS).save(path, optimize=True)
 

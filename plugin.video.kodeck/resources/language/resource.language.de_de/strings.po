@@ -9,8 +9,8 @@ msgstr ""
 "Language: de_DE\n"
 
 msgctxt "#30010"
-msgid "Recording now"
-msgstr "Läuft gerade"
+msgid "Now"
+msgstr "Jetzt"
 
 msgctxt "#30011"
 msgid "Continue watching"
@@ -18,11 +18,11 @@ msgstr "Weiterschauen"
 
 msgctxt "#30012"
 msgid "Library"
-msgstr "Bibliothek"
+msgstr "Mediathek"
 
 msgctxt "#30013"
 msgid "Starred"
-msgstr "Mit Stern"
+msgstr "Markiert"
 
 msgctxt "#30014"
 msgid "Channels"
@@ -30,7 +30,7 @@ msgstr "Kanäle"
 
 msgctxt "#30015"
 msgid "Search"
-msgstr "Suche"
+msgstr "Suchen"
 
 msgctxt "#30016"
 msgid "Next page"
@@ -201,12 +201,12 @@ msgid "Home"
 msgstr "Start"
 
 msgctxt "#30021"
-msgid "Live now"
-msgstr "Jetzt live"
+msgid "Now"
+msgstr "Jetzt"
 
 msgctxt "#30022"
 msgid "New in the library"
-msgstr "Neu in der Bibliothek"
+msgstr "Neu in der Mediathek"
 
 msgctxt "#30023"
 msgid "Settings"

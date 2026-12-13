@@ -4,7 +4,7 @@ Kodeck is a Kodi add-on for Tapedeck, a server that records Twitch, YouTube, Kic
 
 > Tapedeck itself is a private project for now, so this add-on is only of use to those who run it.
 
-- A window of its own: a sidebar with **Home**, **Live now**, **Continue watching**, **Library** (newest first, loading more as you scroll), **Starred**, **Channels**, **Search** and **Settings**. Home has rows of tiles for what is live, what you were watching and what is new.
+- A window of its own: a sidebar with **Home**, then the pages as Tapedeck's web app names them: **Now**, **Continue watching**, **Library** (newest first, loading more as you scroll), **Starred**, **Channels**, **Search** and **Settings**. Home has rows of tiles for what is recording now, what you were watching and what is new.
 - A tile you stay on runs through stills from the whole recording, once Tapedeck has made its preview sheets.
 - **OK** opens a recording's page: its picture, channel, date, length, resolution and summary, *Resume from …* or *Play*, *From the beginning*, and its chapters to start from. The remote's **Play** key plays a tile right away, from where you stopped.
 - Saved recordings play from their MP4, so you can seek, and their chapters are shown. Transcripts play as subtitles.

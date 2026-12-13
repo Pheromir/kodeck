@@ -98,16 +98,15 @@ def home():
     rows = []
     width = 1920 - L.CONTENT_X
     for group, header, row in zip(L.ROW_GROUPS, L.ROW_HEADERS, L.ROW_LISTS):
-        # the window places each group (rows without entries are left out); a fixedlist keeps the focused tile at
-        # the left, where the preview's clip waits for it
+        # the window places each group (rows without entries are left out)
         rows.append(
             '<control type="group" id="%d"><left>%d</left><top>0</top>%s\n%s\n%s\n</control>' % (
                 group, L.CONTENT_X,
                 visible("String.IsEqual(%s,home) + Integer.IsGreater(Container(%d).NumItems,0)" % (PAGE, row)),
                 label(0, 0, width - 60, L.ROW_HEADER, "", "font30_title", TEXT, control_id=header),
-                recordings(row, "fixedlist", 0, L.ROW_HEADER, width, L.ROW_TILE[1] + L.ROW_TEXT,
+                recordings(row, "list", 0, L.ROW_HEADER, width, L.ROW_TILE[1] + L.ROW_TEXT,
                            (L.ROW_ITEM_WIDTH, L.ROW_TILE[1] + L.ROW_TEXT), L.ROW_TILE, "row",
-                           "<orientation>horizontal</orientation><focusposition>0</focusposition>")))
+                           "<orientation>horizontal</orientation>")))
     return "\n".join(rows)
 
 

@@ -278,7 +278,10 @@ class Window(xbmcgui.WindowXML):
         if not entry or xbmc.getCondVisibility("Player.HasVideo"):
             return None
         if focus in self.rows:
-            clip, x, y = L.PREVIEW_ROW, L.CONTENT_X, L.row_y(self.rows.index(focus)) + L.ROW_HEADER
+            # where the focused tile is among the visible ones; the row scrolls only at its edges
+            position = int(xbmc.getInfoLabel("Container(%d).Position" % focus) or 0)
+            clip = L.PREVIEW_ROW
+            x, y = L.CONTENT_X + position * L.ROW_ITEM_WIDTH, L.row_y(self.rows.index(focus)) + L.ROW_HEADER
         else:
             column = int(xbmc.getInfoLabel("Container(%d).Column" % L.GRID) or 0)
             row = int(xbmc.getInfoLabel("Container(%d).Row" % L.GRID) or 0)

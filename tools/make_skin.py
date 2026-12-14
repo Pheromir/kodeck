@@ -191,11 +191,17 @@ def preview(control_id, tile_size, name):
 
 
 def focus_badge():
-    """The focused tile's state badge, which the window places over the tile and counts down (see gui.py)."""
+    """The focused running recording's badge (LIVE, or its state, counting down), which the window places over the
+    tile with its latest picture (see gui.py)."""
+    live = visible("String.IsEqual(Window.Property(kodeck.focuslive),true)")
+    parts = ['<control type="image"><left>0</left><top>0</top><width>86</width><height>34</height>'
+             '<texture border="17" colordiffuse="%s">kodeck-pill.png</texture>%s</control>' % (LIVE, live),
+             label(0, 0, 86, 34, s(30400), "font_flag", TEXT, "<align>center</align><aligny>center</aligny>" + live)]
+    parts += state_badges(0, 0, L.ROW_TILE[0] - 2 * L.BADGE_INSET, "Window.Property(kodeck.focusstate)",
+                          "Window.Property(kodeck.focusstatesize)")
     return ('<control type="group" id="%d"><left>0</left><top>0</top>%s\n%s\n</control>'
-            % (L.FOCUS_BADGE, visible("!String.IsEmpty(Window.Property(kodeck.focusstate))"),
-               "\n".join(state_badges(0, 0, L.ROW_TILE[0] - 2 * L.BADGE_INSET, "Window.Property(kodeck.focusstate)",
-                                       "Window.Property(kodeck.focusstatesize)"))))
+            % (L.FOCUS_BADGE, visible("!String.IsEmpty(Window.Property(kodeck.focusstate)) | "
+                                      "String.IsEqual(Window.Property(kodeck.focuslive),true)"), "\n".join(parts)))
 
 
 def sidebar():

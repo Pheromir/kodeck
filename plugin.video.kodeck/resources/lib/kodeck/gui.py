@@ -1,6 +1,7 @@
 """Kodeck's own window: a sidebar of pages, a home page of rows, grids for the rest, and previews on focused tiles."""
 
 import os
+import shutil
 import threading
 import time
 
@@ -21,7 +22,7 @@ CLOSE_ACTIONS = (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK)
 LATEST = 20  # how many of the newest recordings the home page shows
 PREVIEW_DELAY = 0.9  # seconds on a tile before its preview starts, so scrolling past doesn't load sheets
 FRAME_SECS = 1.0
-STATES_SECS = 30  # how often running recordings' states (reconnecting, private show …) are asked for again
+STATES_SECS = 30  # how often running recordings, their states (reconnecting …) and pictures are asked for again
 TILES = L.ROW_LISTS + (L.GRID,)
 
 
@@ -29,7 +30,8 @@ class Window(xbmcgui.WindowXML):
     client = None
     ready = False
     played_from = None  # the list that had focus when playback started
-    badged = None  # (list, position) of the focused tile whose counting badge the window draws over it
+    badged = None  # (list, position) of the focused running recording, whose picture and badge the window draws
+    overlay_picture = None  # the picture the window draws over it
 
     def onInit(self):
         if self.ready:
@@ -43,6 +45,7 @@ class Window(xbmcgui.WindowXML):
         # a page is loaded from Kodi's thread (a click) and, after playback, from a thread of its own: one at a time
         self.loading = threading.RLock()
         self.entries = {}
+        self.live_pictures = {}  # a running recording's id: its latest picture, a local file (see States)
         self.rows = []
         self.page, self.query, self.more = None, {}, None
         self.getControl(L.SIDEBAR_LIST).addItems([self.page_item(page, string_id) for page, string_id in PAGES])
@@ -199,7 +202,7 @@ class Window(xbmcgui.WindowXML):
         shown = items.describe(entry, kodi.t, now)
         item = xbmcgui.ListItem(shown["title"], items.tile_details(entry), offscreen=True)
         path, version = items.thumbnail_path(entry, now)
-        item.setArt({"thumb": self.client.kodi_url(path, v=version)})
+        item.setArt({"thumb": self.live_pictures.get(entry["id"]) or self.client.kodi_url(path, v=version)})
         if shown["live"]:
             self.badge(item, entry, now)
         else:
@@ -218,11 +221,12 @@ class Window(xbmcgui.WindowXML):
         item.setProperty("statesize", str(items.state_width(state)) if state else "")
         item.setProperty("live", "" if state else "true")
 
-    def update_states(self, recordings=None):
-        """Counts the badges down; with `recordings` (a fresh `/recordings`), takes their states over first. The
-        focused tile's counting badge is the window's (see follow_focus): a list item whose text changes is drawn
-        anew, and its scrolling title would start over every second."""
+    def update_states(self, recordings=None, pictures=None):
+        """Counts the badges down; with `recordings` (a fresh `/recordings`), takes their states over first, and
+        with `pictures` (an id's latest picture) shows those. The focused running recording is the window's to draw
+        (see follow_focus): a list item that changes is drawn anew, and its scrolling title would start over."""
         fresh = {r["history_id"]: r for r in recordings or []}
+        pictures = pictures or {}
         now = int(time.time())
         with self.loading:
             for control_id in TILES:
@@ -232,37 +236,94 @@ class Window(xbmcgui.WindowXML):
                         continue
                     if entry["id"] in fresh:
                         items.update_live(entry, fresh[entry["id"]])
-                    elif not items.counts_down(entry):
+                    if (control_id, index) == self.badged:
                         continue
-                    if (control_id, index) != self.badged or not items.counts_down(entry):
-                        self.badge(control.getListItem(index), entry, now)
+                    item = control.getListItem(index)
+                    if entry["id"] in pictures:
+                        item.setArt({"thumb": pictures[entry["id"]]})
+                    if entry["id"] in fresh or items.counts_down(entry):
+                        self.badge(item, entry, now)
             self.follow_focus(now)
 
     def follow_focus(self, now):
-        """Draws the focused tile's counting badge over it, in place of the tile's own, and gives the tile it left
-        its own badge back."""
+        """The focused tile, while it is a running recording's, is the window's to draw: its latest picture and its
+        badge go over it, so that nothing of the tile changes while it has focus. The tile it left gets them back."""
         tile = self.focused_tile()
         entry = tile and tile["entry"]
-        state = entry and items.counts_down(entry) and items.state_text(entry, now, kodi.t)
+        live = bool(entry) and items.is_live(entry)
         focus = self.getFocusId()
-        key = (focus, self.getControl(focus).getSelectedPosition()) if state else None
+        key = (focus, self.getControl(focus).getSelectedPosition()) if live else None
         if key != self.badged and self.badged:
-            control_id, index = self.badged
-            entries = self.entries.get(control_id) or []
-            if index < len(entries) and index < self.getControl(control_id).size():
-                self.badge(self.getControl(control_id).getListItem(index), entries[index], now)
-        if not state:
+            self.restore(self.badged, now)
+        if not live:
             self.badged = None
             self.setProperty("kodeck.focusstate", "")
+            self.setProperty("kodeck.focuslive", "")
             return
         if key != self.badged:
             item = self.getControl(focus).getListItem(key[1])
             item.setProperty("statesize", "")
+            item.setProperty("live", "")
             inset = L.RING + L.BADGE_INSET
             self.getControl(L.FOCUS_BADGE).setPosition(tile["x"] + inset, tile["y"] + inset)
-            self.badged = key
-        self.setProperty("kodeck.focusstate", state)
-        self.setProperty("kodeck.focusstatesize", str(items.state_width(state)))
+            self.badged, self.overlay_picture = key, None
+        state = items.state_text(entry, now, kodi.t)
+        self.setProperty("kodeck.focusstate", state or "")
+        self.setProperty("kodeck.focusstatesize", str(items.state_width(state)) if state else "")
+        self.setProperty("kodeck.focuslive", "" if state else "true")
+        picture = self.live_pictures.get(entry["id"])
+        # the preview's thread clears the clip whenever the focus moves: put it back
+        if picture and (picture != self.overlay_picture or self.getProperty("kodeck.preview") != str(tile["clip"])):
+            self.getControl(L.PREVIEW_IMAGE[tile["clip"]]).setImage(picture, False)
+            self.getControl(tile["clip"]).setPosition(tile["x"], tile["y"])
+            self.setProperty("kodeck.preview", str(tile["clip"]))
+            self.overlay_picture = picture
+
+    def restore(self, key, now):
+        """Gives a tile the window drew over its own badge and latest picture back."""
+        control_id, index = key
+        entries = self.entries.get(control_id) or []
+        if index >= len(entries) or index >= self.getControl(control_id).size():
+            return
+        item = self.getControl(control_id).getListItem(index)
+        self.badge(item, entries[index], now)
+        picture = self.live_pictures.get(entries[index]["id"])
+        if picture:
+            item.setArt({"thumb": picture})
+
+    def sync_running(self, recordings):
+        """Takes recordings that started into the list of running ones (Home's first row, the Now page) and leaves
+        those that ended out, item by item: the list isn't built anew, so what has focus keeps it. True when the
+        page has to be laid out anew (Home's first row comes or goes)."""
+        control_id = {"home": L.ROW_LISTS[0], "live": L.GRID}.get(self.page)
+        if control_id is None:
+            return False
+        entries = self.entries.setdefault(control_id, [])
+        if self.page == "home" and bool(entries) != bool(recordings):
+            return True
+        running = {r["history_id"] for r in recordings}
+        control = self.getControl(control_id)
+        with self.loading:
+            for index in reversed(range(len(entries))):
+                if entries[index]["id"] not in running:
+                    control.removeItem(index)
+                    del entries[index]
+                    if self.badged and self.badged[0] == control_id:
+                        self.badged = None  # positions moved; the next look at the focus finds it again
+            known = {e["id"] for e in entries}
+            now = int(time.time())
+            for recording in recordings:
+                if recording["history_id"] not in known:
+                    entry = items.from_recording(recording)
+                    entries.append(entry)
+                    control.addItem(self.tile(entry, now))
+            if self.page == "live":
+                self.setProperty("kodeck.empty", "" if entries else kodi.t(30025))
+        return False
+
+    def watches_running(self):
+        """Whether running recordings are shown, or may come: Home and the Now page list them as they start."""
+        return self.page in ("home", "live") or self.shows_running()
 
     def shows_running(self):
         return any(items.is_live(e) for control_id in TILES for e in self.entries.get(control_id) or [])
@@ -417,19 +478,26 @@ class Preview(threading.Thread):
 
 
 class States(threading.Thread):
-    """Keeps the running recordings' badges current: their countdowns every second, their states from Tapedeck every
-    STATES_SECS, while any is shown and nothing plays."""
+    """Keeps the running recordings current while any is shown, or may come, and nothing plays: their countdowns
+    every second; every STATES_SECS which run (one that started comes in, one that ended goes), their states and
+    their latest pictures, which Tapedeck makes anew every 30 s. The pictures are fetched to local files, which Kodi
+    shows at once, where a new address would leave the tile empty until its picture arrived."""
 
     def __init__(self, window):
         super().__init__(daemon=True)
         self.window = window
         self.stopped = threading.Event()
+        self.folder = os.path.join(kodi.temp_dir(), "live")
+        self.fetched = 0
+        self.replaced = []  # pictures shown until the tiles took their successors
 
     def run(self):
+        shutil.rmtree(self.folder, ignore_errors=True)
+        os.makedirs(self.folder, exist_ok=True)
         asked = ticked = time.monotonic()
-        # the focused tile's badge follows the focus quickly; the countdowns move once a second
+        # the focused tile follows the focus quickly; the countdowns move once a second
         while not self.stopped.wait(0.2):
-            if xbmc.getCondVisibility("Player.HasVideo") or not self.window.shows_running():
+            if xbmc.getCondVisibility("Player.HasVideo") or not self.window.watches_running():
                 continue
             now = time.monotonic()
             try:
@@ -438,16 +506,54 @@ class States(threading.Thread):
                         self.window.follow_focus(int(time.time()))
                     continue
                 ticked = now
-                recordings = None
+                recordings, pictures = None, None
                 if now - asked >= STATES_SECS:
                     asked = now
-                    try:
-                        recordings = self.window.client.get("/recordings")
-                    except (api.ApiError, api.Unreachable) as e:
-                        kodi.log("Asking for the running recordings' states failed: %s" % e, xbmc.LOGWARNING)
-                self.window.update_states(recordings)
+                    recordings = self.ask()
+                    if recordings is not None:
+                        if self.window.sync_running(recordings):
+                            self.window.refresh()
+                        pictures = self.pictures()
+                self.window.update_states(recordings, pictures)
+                self.forget_replaced()
             except (RuntimeError, ValueError):
                 pass
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def forget_replaced(self):
+        for path in self.replaced:
+            try:
+                os.remove(path)
+            except OSError:
+                pass  # Kodi may still hold it: the folder goes when the window closes
+        self.replaced = []
+
+    def ask(self):
+        try:
+            return self.window.client.get("/recordings")
+        except (api.ApiError, api.Unreachable) as e:
+            kodi.log("Asking for the running recordings failed: %s" % e, xbmc.LOGWARNING)
+            return None
+
+    def pictures(self):
+        """Fetches the shown running recordings' latest pictures: {id: local file}."""
+        shown = {e["id"] for control_id in TILES for e in self.window.entries.get(control_id) or [] if items.is_live(e)}
+        fetched = {}
+        for history_id in shown:
+            try:
+                data = self.window.client.request("GET", "/history/%d/thumbnail" % history_id, raw=True)
+            except (api.ApiError, api.Unreachable) as e:
+                kodi.log("The latest picture of %d: %s" % (history_id, e), xbmc.LOGWARNING)
+                continue
+            self.fetched += 1
+            path = os.path.join(self.folder, "%d-%d.jpg" % (history_id, self.fetched))
+            with open(path, "wb") as f:
+                f.write(data)
+            old = self.window.live_pictures.get(history_id)
+            self.window.live_pictures[history_id] = fetched[history_id] = path
+            if old:
+                self.replaced.append(old)
+        return fetched
 
 
 def open_window(client):

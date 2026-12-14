@@ -207,6 +207,14 @@ class Control:
     def getSelectedItem(self):
         return self.items[self.selected] if 0 <= self.selected < len(self.items) else None
 
+    def getListItem(self, index):
+        return self.items[index]
+
+    def removeItem(self, index):
+        del self.items[index]
+        if self.selected > index or self.selected >= len(self.items):
+            self.selected = max(0, self.selected - 1)
+
     def setVisible(self, visible):
         self.visible = visible
 

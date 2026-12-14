@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.16" provider-name="Pheromir">
+<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.17" provider-name="Pheromir">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -17,7 +17,8 @@
     <license>MIT</license>
     <source>https://github.com/Pheromir/kodeck</source>
     <website>https://github.com/Pheromir/kodeck</website>
-    <news>v0.3.16: Kodeck's own settings page in its window, in its language, in place of Kodi's dialog
+    <news>v0.3.17: the settings page scrolls without shaking, and a row shows its own value and switch while it has focus
+v0.3.16: Kodeck's own settings page in its window, in its language, in place of Kodi's dialog
 v0.3.15: a language setting: Kodeck in English or German whatever Kodi's language is
 v0.3.14: running recordings show their latest picture and state every 30 s, and ones that start or end come and go, without the page built anew or the focus moved
 v0.3.13: thumbnails Tapedeck made again (HQ previews, a trim, a split) are loaded anew rather than taken from Kodi's cache

@@ -230,33 +230,15 @@ class Window(xbmcgui.WindowXML):
             if index < control.size():
                 self.setting_item(row, control.getListItem(index))
         self.entries[L.SETTINGS] = rows
-        self.follow_settings_focus()
-
-    def follow_settings_focus(self):
-        """Puts the focused settings row's value and switch over it, from the window's properties: Kodi shows a
-        changed item anew only once the focus has moved (see make_skin.settings_page)."""
-        rows = self.entries.get(L.SETTINGS) or []
-        index = self.getControl(L.SETTINGS).getSelectedPosition()
-        row = rows[index] if 0 <= index < len(rows) else None
-        dim = "[COLOR %s]%%s[/COLOR]" % DIMMED if row and row["off"] else "%s"
-        value = row["value"] if row and row["kind"] not in ("heading", "toggle") and row["value"] else ""
-        self.setProperty("kodeck.settingvalue", dim % value if value else "")
-        self.setProperty("kodeck.settingswitch", settings_page.switch_number(row))
-        position = int(xbmc.getInfoLabel("Container(%d).Position" % L.SETTINGS) or 0)
-        self.getControl(L.SETTINGS_FOCUS).setPosition(L.CONTENT_X, L.GRID_TOP + position * L.SETTINGS_ROW[1])
         self.redraw_settings()
 
     def redraw_settings(self):
-        """Kodi draws again only what it saw change, and a changed property or item isn't seen: the page would show
-        what it was until the next key. A control moved for a frame and back is."""
-        position = int(xbmc.getInfoLabel("Container(%d).Position" % L.SETTINGS) or 0)
-        moved = [(self.getControl(L.SETTINGS), L.CONTENT_X, L.GRID_TOP),
-                 (self.getControl(L.SETTINGS_FOCUS), L.CONTENT_X, L.GRID_TOP + position * L.SETTINGS_ROW[1])]
-        for control, x, y in moved:
-            control.setPosition(x, y + 1)
+        """Kodi draws again only what it saw change, and a changed item isn't seen: the rows would show what they were
+        until the next key. The clear cover over them, hidden for a frame, is."""
+        cover = self.getControl(L.SETTINGS_REDRAW)
+        cover.setVisible(False)
         time.sleep(REDRAW_FRAME)
-        for control, x, y in moved:
-            control.setPosition(x, y)
+        cover.setVisible(True)
 
     def change_setting(self, position):
         """Changes the setting on row `position`: a switch flips, a choice and the address ask, an action runs."""
@@ -442,7 +424,6 @@ class Window(xbmcgui.WindowXML):
             rows = self.entries.get(L.SETTINGS) or []
             control.selectItem(settings_page.step_past_headings(rows, control.getSelectedPosition(), 1))
             self.setFocusId(L.SETTINGS)
-            self.follow_settings_focus()
         elif self.page not in ("home", "channels") and self.getControl(L.GRID).size():
             self.setFocusId(L.GRID)
         else:
@@ -473,7 +454,6 @@ class Window(xbmcgui.WindowXML):
             position = settings_page.step_past_headings(rows, control.getSelectedPosition(), step)
             if position != control.getSelectedPosition():
                 control.selectItem(position)
-            self.follow_settings_focus()
         elif action_id in (xbmcgui.ACTION_MOVE_UP, xbmcgui.ACTION_MOVE_DOWN) and focus in self.rows:
             step = -1 if action_id == xbmcgui.ACTION_MOVE_UP else 1
             index = self.rows.index(focus) + step

@@ -78,16 +78,6 @@ def switch_picture(row):
     return "kodeck-switch-%s%s.png" % ("on" if row["on"] else "off", "-dim" if row["off"] else "")
 
 
-SWITCHES = ("kodeck-switch-on.png", "kodeck-switch-off.png", "kodeck-switch-on-dim.png", "kodeck-switch-off-dim.png")
-
-
-def switch_number(row):
-    """The number of a row's switch picture in SWITCHES, from 1, for the window's copy of the focused row; "" for
-    none (see make_skin.focused_value_and_switch)."""
-    picture = switch_picture(row) if row else ""
-    return str(SWITCHES.index(picture) + 1) if picture else ""
-
-
 def toggled(value):
     return "false" if value == "true" else "true"
 

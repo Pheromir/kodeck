@@ -84,8 +84,7 @@ class Page(unittest.TestCase):
         self.assertIs(item, before)
         self.assertEqual((item.getProperty("switch"), item.label2), ("kodeck-switch-on.png", "On"))
         self.assertEqual((self.list.getSelectedPosition(), self.window.getFocusId()), (self.row("osd_chat"), L.SETTINGS))
-        self.assertEqual(self.window.getProperty("kodeck.settingswitch"), "1")  # SWITCHES: on
-        self.assertEqual(self.window.getProperty("kodeck.settingvalue"), "")  # a switch shows no word
+        self.assertTrue(self.window.getControl(L.SETTINGS_REDRAW).visible)  # hidden for a frame only
 
     def test_a_setting_that_has_no_effect_does_not_change(self):
         self.kodi.settings["own_player"] = "false"
@@ -102,9 +101,7 @@ class Page(unittest.TestCase):
         labels, preselect = self.kodi.selects[-1]
         self.assertEqual((labels[preselect], labels[3]), ("50", "100"))
         self.assertEqual(self.kodi.settings["page_size"], "100")
-        self.list.selectItem(self.row("page_size"))
-        self.window.show_settings()
-        self.assertEqual(self.window.getProperty("kodeck.settingvalue"), "100")
+        self.assertEqual(self.list.getListItem(self.row("page_size")).label2, "100")
 
     def test_the_address_is_cleaned_and_kept(self):
         self.kodi.inputs.append("nas.example:8080/link")

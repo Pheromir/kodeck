@@ -10,7 +10,6 @@ ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin.video.kodeck"
 sys.path.insert(0, str(PLUGIN / "resources" / "lib"))
 from kodeck import items  # noqa: E402
-from kodeck.settings_page import SWITCHES  # noqa: E402
 from kodeck import layout as L  # noqa: E402
 
 BACKGROUND = "FF111215"
@@ -184,9 +183,8 @@ def settings_page():
     """Kodeck's own settings (see kodeck/settings_page.py): a group's heading, then a row per setting with its
     value or a switch; the focused row's help stands beside the list. A row's properties heading and toggle are
     "true" or empty, set once: a list's layout neither takes String.IsEqual of a property against a word nor
-    evaluates a visibility again when the property changes. Nor does it show a changed item's values anew, in its
-    row or through Container(…).ListItem, before the focus moves: the focused row's value and switch are the
-    window's (SETTINGS_FOCUS, see focused_value_and_switch), at the row the window moves them to."""
+    evaluates a visibility again when the property changes. Over the list lies a clear cover (SETTINGS_REDRAW),
+    which the window hides for a frame after a change, so that Kodi draws the rows again."""
     w, h = L.SETTINGS_ROW
     heading = "!String.IsEmpty(ListItem.Property(heading))"
     toggle = "!String.IsEmpty(ListItem.Property(toggle))"
@@ -203,8 +201,7 @@ def settings_page():
             label(28, 0, w - 520, h, "$INFO[ListItem.Label]", "font13", TEXT,
                   "<aligny>center</aligny>" + visible("!" + heading)),
         ]
-        if not focused:
-            parts += value_and_switch("ListItem.Label2", "ListItem.Property(switch)", "!%s + !%s" % (heading, toggle))
+        parts += value_and_switch("ListItem.Label2", "ListItem.Property(switch)", "!%s + !%s" % (heading, toggle))
         return "\n".join(parts)
 
     shown = visible("String.IsEqual(%s,settings)" % PAGE)
@@ -219,24 +216,11 @@ def settings_page():
         '<textcolor>%s</textcolor><label>$INFO[Container(%d).ListItem.Property(help)]</label>%s</control>'
         % (L.CONTENT_X + w + L.SETTINGS_HELP, L.GRID_TOP + 6, 1920 - (L.CONTENT_X + w + L.SETTINGS_HELP) - 80,
            MUTED, L.SETTINGS, shown),
-        '<control type="group" id="%d"><left>%d</left><top>%d</top>%s\n%s\n</control>'
-        % (L.SETTINGS_FOCUS, L.CONTENT_X, L.GRID_TOP, shown, "\n".join(focused_value_and_switch())),
+        # no visibility of its own: the window shows and hides it (see gui.Window.redraw_settings)
+        '<control type="image" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+        '<texture colordiffuse="00FFFFFF">kodeck-white.png</texture></control>'
+        % (L.SETTINGS_REDRAW, L.CONTENT_X, L.GRID_TOP, w, 1080 - L.GRID_TOP - 40),
     ])
-
-
-def focused_value_and_switch():
-    """The focused settings row's value and switch, from the window's properties. Each switch picture is a control
-    of its own, shown by the property: a picture named by one changed only with the property's next change."""
-    w, h = L.SETTINGS_ROW
-    parts = [label(w - 28 - 460, 0, 460, h, "$INFO[Window.Property(kodeck.settingvalue)]", "font12", MUTED,
-                   "<align>right</align><aligny>center</aligny>")]
-    # numbered from 1 (settings_page.switch_number): a number compares where a word didn't
-    for number, picture in enumerate(SWITCHES, 1):
-        parts.append('<control type="image"><left>%d</left><top>%d</top><width>68</width><height>36</height>'
-                     '<texture>%s</texture>%s</control>'
-                     % (w - 28 - 68, (h - 36) // 2, picture,
-                        visible("String.IsEqual(Window.Property(kodeck.settingswitch),%d)" % number)))
-    return parts
 
 
 def value_and_switch(value, switch, value_shown):

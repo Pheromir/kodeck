@@ -29,7 +29,7 @@ CHANNELS = 510
 SETTINGS = 520
 SETTINGS_ROW = (1080, 92)
 SETTINGS_HELP = 60  # the gap between the list and the help beside it
-SETTINGS_FOCUS = 521  # the focused row's value and switch, which the window draws over the row
+SETTINGS_REDRAW = 521  # a clear cover over the settings, hidden for a frame to have them drawn again
 CHANNEL_PICTURE = 190
 CHANNEL_ITEM = (288, 300)
 

@@ -1,0 +1,89 @@
+import time
+import unittest
+
+from . import kodi_stubs
+
+kodi_stubs.install()
+
+from kodeck import api, detail, items, kodi  # noqa: E402
+
+NOW = int(time.time())
+
+
+def entry(**fields):
+    base = {"id": 7, "login": "vexa", "title": "Boss rush", "status": "done", "started_at": NOW - 7200,
+            "ended_at": NOW - 3600, "missing": 0, "position": None, "watched_at": None}
+    base.update(fields)
+    return base
+
+
+class Client:
+    def __init__(self, fail=None):
+        self.puts, self.fail = [], fail
+
+    def put(self, path, body):
+        if self.fail:
+            raise self.fail
+        self.puts.append((path, body))
+
+    def kodi_url(self, path, **params):
+        return "http://nas" + path
+
+
+class Marking(unittest.TestCase):
+    def test_started_or_watched(self):
+        self.assertFalse(items.started(entry()))
+        self.assertTrue(items.started(entry(position=12.5)))
+        self.assertTrue(items.started(entry(position=3600.0, watched_at=NOW)))
+
+    def test_marked_watched_ends_where_the_video_ends(self):
+        marked, position = items.marked(entry(position=200.0), True, NOW)
+        self.assertEqual(position, 3600.0)
+        self.assertEqual((marked["position"], marked["watched_at"]), (3600.0, NOW))
+        self.assertIsNone(items.resume(marked, NOW))
+        marked, position = items.marked(marked, False, NOW)
+        self.assertEqual((position, marked["position"], marked["watched_at"]), (0.0, 0.0, None))
+        self.assertFalse(items.started(marked))
+
+
+class Page(unittest.TestCase):
+    def open(self, shown, client=None):
+        self.kodi = kodi_stubs.reset()
+        page = detail.Detail("script-kodeck-detail.xml", "", "default", "1080i")
+        page.client, page.entry = client or Client(), shown
+        page.onInit()
+        return page
+
+    def test_a_started_one_can_be_marked_unwatched(self):
+        page = self.open(entry(position=1200.0))
+        self.assertEqual(page.getProperty("kodeck.button62"), kodi.t(30036))
+        self.assertEqual(page.getProperty("kodeck.button61"), kodi.t(30032))
+        page.onClick(detail.MARK)
+        self.assertEqual(page.client.puts, [("/history/7/progress", {"position": 0.0})])
+        self.assertTrue(page.changed)
+        # nothing to resume any more: play, and now marking it watched
+        self.assertEqual(page.getProperty("kodeck.button60"), kodi.t(30030))
+        self.assertEqual((page.getProperty("kodeck.button61"), page.getProperty("kodeck.percent")), ("", ""))
+        self.assertEqual(page.getProperty("kodeck.button62"), kodi.t(30035))
+
+    def test_an_unstarted_one_can_be_marked_watched(self):
+        page = self.open(entry())
+        self.assertEqual(page.getProperty("kodeck.button62"), kodi.t(30035))
+        page.onClick(detail.MARK)
+        self.assertEqual(page.client.puts, [("/history/7/progress", {"position": 3600.0})])
+        self.assertEqual(page.getProperty("kodeck.button62"), kodi.t(30036))
+
+    def test_a_running_one_has_no_marking(self):
+        page = self.open(entry(status="recording", ended_at=None))
+        self.assertEqual(page.getProperty("kodeck.button62"), "")
+
+    def test_a_refusal_leaves_it_as_it_was(self):
+        page = self.open(entry(), Client(fail=api.ApiError(403, "Forbidden")))
+        page.onClick(detail.MARK)
+        self.assertFalse(page.changed)
+        self.assertEqual(page.getProperty("kodeck.button62"), kodi.t(30035))
+        self.assertEqual(len(self.kodi.notifications), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

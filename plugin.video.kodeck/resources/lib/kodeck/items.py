@@ -105,6 +105,18 @@ def resume(entry, now):
     return (float(position), float(max(total, position)))
 
 
+def started(entry):
+    """Whether the viewer started or watched the recording: what the detail page offers to undo."""
+    return bool(entry.get("position")) or bool(entry.get("watched_at"))
+
+
+def marked(entry, watched, now):
+    """`entry` as it is once marked watched (where the viewer stands is its end, which Tapedeck counts as watched) or
+    not (no position at all, which isn't started either); and the position that says so to Tapedeck."""
+    position = float(video_seconds(entry, now)) if watched else 0.0
+    return dict(entry, position=position, watched_at=now if watched else None), position
+
+
 def describe(entry, t, now):
     started = time.localtime(entry["started_at"])
     return {

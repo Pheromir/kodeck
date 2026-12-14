@@ -244,6 +244,14 @@ msgctxt "#30034"
 msgid "Chapters"
 msgstr ""
 
+msgctxt "#30035"
+msgid "Mark as watched"
+msgstr ""
+
+msgctxt "#30036"
+msgid "Mark as unwatched"
+msgstr ""
+
 msgctxt "#30113"
 msgid "Kodi's list view"
 msgstr ""

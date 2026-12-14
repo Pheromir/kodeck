@@ -331,7 +331,8 @@ def detail_window():
          % (control_id, width, TEXT, TEXT, ACCENT, control_id, visibility))
         # the first is always there, so the page can focus it while it opens
         for control_id, width, visibility in (
-            (60, 420, ""), (61, 340, visible("!String.IsEmpty(Window.Property(kodeck.button61))"))))
+            (60, 420, ""), (61, 340, visible("!String.IsEmpty(Window.Property(kodeck.button61))")),
+            (62, 400, visible("!String.IsEmpty(Window.Property(kodeck.button62))"))))
     chapter = (label(20, 18, 260, 32, "$INFO[ListItem.Label2]", "font12", ACCENT)
                + label(20, 52, 260, 60, "$INFO[ListItem.Label]", "font12", TEXT, "<wrapmultiline>true</wrapmultiline>"))
     return """<?xml version="1.0" encoding="UTF-8"?>
@@ -362,7 +363,7 @@ def detail_window():
 <control type="progress" id="80"><left>120</left><top>586</top><width>480</width><height>6</height>
 <texturebg colordiffuse="44FFFFFF">kodeck-white.png</texturebg><midtexture colordiffuse="%(accent)s">kodeck-white.png</midtexture>
 <visible>!String.IsEmpty(Window.Property(kodeck.percent))</visible></control>
-<control type="grouplist" id="50"><left>120</left><top>620</top><width>1200</width><height>80</height>
+<control type="grouplist" id="50"><left>120</left><top>620</top><width>1600</width><height>80</height>
 <orientation>horizontal</orientation><itemgap>24</itemgap><ondown>70</ondown>
 %(buttons)s
 </control>

@@ -2,11 +2,12 @@
 
 import time
 
+import xbmc
 import xbmcgui
 
-from . import items, kodi, timeline
+from . import api, items, kodi, timeline
 
-RESUME, FROM_START, CHAPTERS, PROGRESS = 60, 61, 70, 80
+RESUME, FROM_START, MARK, CHAPTERS, PROGRESS = 60, 61, 62, 70, 80
 TITLE, PLOT, LONG_TITLE = 81, 82, 83
 TITLE_WIDTH = 1080
 # the room the page has for them, and the font each is drawn in
@@ -20,6 +21,7 @@ class Detail(xbmcgui.WindowXMLDialog):
     client = None
     entry = None
     start = None  # where to play from once closed: seconds, 0 for the beginning; None: don't play
+    changed = False  # whether the viewer marked it watched or not, which the window's lists then show
 
     def onInit(self):
         entry, now = self.entry, int(time.time())
@@ -42,22 +44,46 @@ class Detail(xbmcgui.WindowXMLDialog):
         self.setProperty("kodeck.live", "true" if shown["live"] and not state else "")
         self.setProperty("kodeck.state", state or "")
         self.setProperty("kodeck.statesize", str(items.state_width(state)) if state else "")
-        resume = shown["resume"]
-        if shown["live"]:
-            self.setProperty("kodeck.button60", kodi.t(30033))
-        elif resume:
-            self.setProperty("kodeck.button60", kodi.t(30031) % items.length_text(resume[0]))
-            self.setProperty("kodeck.button61", kodi.t(30032))
-            self.setProperty("kodeck.percent", "1")
-            self.getControl(PROGRESS).setPercent(100.0 * resume[0] / resume[1])
-        else:
-            self.setProperty("kodeck.button60", kodi.t(30030))
+        self.show_buttons(shown, now)
         chapters = self.getControl(CHAPTERS)
         for chapter in entry.get("chapters") or []:
             item = xbmcgui.ListItem(items.plain(chapter.get("title")), items.length_text(chapter["start"]), offscreen=True)
             item.setProperty("start", str(chapter["start"]))
             chapters.addItem(item)
         self.setFocusId(RESUME)
+
+    def show_buttons(self, shown, now):
+        """Play or resume, from the beginning where it was started, and marking it watched or not; a running
+        recording, which has no end yet, is watched live only."""
+        resume = shown["resume"]
+        self.setProperty("kodeck.button61", "")
+        self.setProperty("kodeck.button62", "")
+        self.setProperty("kodeck.percent", "")
+        if shown["live"]:
+            self.setProperty("kodeck.button60", kodi.t(30033))
+            return
+        if resume:
+            self.setProperty("kodeck.button60", kodi.t(30031) % items.length_text(resume[0]))
+            self.setProperty("kodeck.button61", kodi.t(30032))
+            self.setProperty("kodeck.percent", "1")
+            self.getControl(PROGRESS).setPercent(100.0 * resume[0] / resume[1])
+        else:
+            self.setProperty("kodeck.button60", kodi.t(30030))
+        self.setProperty("kodeck.button62", kodi.t(30036 if items.started(self.entry) else 30035))
+
+    def mark(self):
+        """Marks the recording watched, or not where it was started or watched: either way it leaves Continue
+        watching. A viewer may: it is their own progress."""
+        now = int(time.time())
+        entry, position = items.marked(self.entry, not items.started(self.entry), now)
+        try:
+            self.client.put("/history/%d/progress" % entry["id"], {"position": position})
+        except (api.ApiError, api.Unreachable) as e:
+            kodi.log("Marking %d failed: %s" % (entry["id"], e), xbmc.LOGWARNING)
+            kodi.notify(kodi.explain(e), error=True)
+            return
+        self.entry, self.changed = entry, True
+        self.show_buttons(items.describe(entry, kodi.t, now), now)
 
     def fitted(self, title, big_lines, small_lines):
         """The title as the page shows it: in the big font when it fits its lines there; else in a smaller one (a
@@ -82,6 +108,8 @@ class Detail(xbmcgui.WindowXMLDialog):
             self.choose(self.resume_at())
         elif control_id == FROM_START:
             self.choose(0)
+        elif control_id == MARK:
+            self.mark()
         elif control_id == CHAPTERS:
             self.choose(float(self.getControl(CHAPTERS).getSelectedItem().getProperty("start")))
 
@@ -97,10 +125,11 @@ class Detail(xbmcgui.WindowXMLDialog):
 
 
 def show(client, entry):
-    """Shows the page for `entry` (a `/history/{id}` answer); returns where to start playing, or None."""
+    """Shows the page for `entry` (a `/history/{id}` answer); returns where to start playing (or None) and whether
+    it was marked watched or not, and the entry as it is then."""
     dialog = Detail("script-kodeck-detail.xml", kodi.PATH, "default", "1080i")
     dialog.client, dialog.entry = client, entry
     dialog.doModal()
-    start = dialog.start
+    start, changed, entry = dialog.start, dialog.changed, dialog.entry
     del dialog
-    return start
+    return start, changed, entry

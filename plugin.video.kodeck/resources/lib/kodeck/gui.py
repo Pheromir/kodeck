@@ -503,9 +503,12 @@ class Window(xbmcgui.WindowXML):
         except (api.ApiError, api.Unreachable) as e:
             kodi.notify(kodi.explain(e), error=True)
             return
-        start = detail.show(self.client, full)
+        start, changed, full = detail.show(self.client, full)
         if start is not None:
             self.play(full, start)
+        elif changed:
+            # out of Continue watching, its tile's progress gone or full: the page anew, the focus where it was
+            threading.Thread(target=self.refresh, daemon=True).start()
 
     def play(self, entry, start):
         self.setProperty("kodeck.preview", "")

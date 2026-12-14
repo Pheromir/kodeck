@@ -40,10 +40,11 @@
 <control type="progress" id="80"><left>120</left><top>586</top><width>480</width><height>6</height>
 <texturebg colordiffuse="44FFFFFF">kodeck-white.png</texturebg><midtexture colordiffuse="FF7C3AED">kodeck-white.png</midtexture>
 <visible>!String.IsEmpty(Window.Property(kodeck.percent))</visible></control>
-<control type="grouplist" id="50"><left>120</left><top>620</top><width>1200</width><height>80</height>
+<control type="grouplist" id="50"><left>120</left><top>620</top><width>1600</width><height>80</height>
 <orientation>horizontal</orientation><itemgap>24</itemgap><ondown>70</ondown>
 <control type="button" id="60"><width>420</width><height>76</height><font>font13</font><align>center</align><aligny>center</aligny><textcolor>FFFFFFFF</textcolor><focusedcolor>FFFFFFFF</focusedcolor><texturefocus border="20" colordiffuse="FF7C3AED">kodeck-pill.png</texturefocus><texturenofocus border="20" colordiffuse="FF2A2B31">kodeck-pill.png</texturenofocus><label>$INFO[Window.Property(kodeck.button60)]</label><ondown>70</ondown></control>
 <control type="button" id="61"><width>340</width><height>76</height><font>font13</font><align>center</align><aligny>center</aligny><textcolor>FFFFFFFF</textcolor><focusedcolor>FFFFFFFF</focusedcolor><texturefocus border="20" colordiffuse="FF7C3AED">kodeck-pill.png</texturefocus><texturenofocus border="20" colordiffuse="FF2A2B31">kodeck-pill.png</texturenofocus><label>$INFO[Window.Property(kodeck.button61)]</label><ondown>70</ondown><visible>!String.IsEmpty(Window.Property(kodeck.button61))</visible></control>
+<control type="button" id="62"><width>400</width><height>76</height><font>font13</font><align>center</align><aligny>center</aligny><textcolor>FFFFFFFF</textcolor><focusedcolor>FFFFFFFF</focusedcolor><texturefocus border="20" colordiffuse="FF7C3AED">kodeck-pill.png</texturefocus><texturenofocus border="20" colordiffuse="FF2A2B31">kodeck-pill.png</texturenofocus><label>$INFO[Window.Property(kodeck.button62)]</label><ondown>70</ondown><visible>!String.IsEmpty(Window.Property(kodeck.button62))</visible></control>
 </control>
 <control type="label"><left>120</left><top>746</top><width>600</width><height>44</height><font>font25_title</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window(Home).Property(kodeck.t30034)]</label><visible>Integer.IsGreater(Container(70).NumItems,0)</visible></control>
 <control type="list" id="70"><left>120</left><top>800</top><width>1800</width><height>140</height>

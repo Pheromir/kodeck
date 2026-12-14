@@ -47,41 +47,63 @@ class Marking(unittest.TestCase):
 
 
 class Page(unittest.TestCase):
-    def open(self, shown, client=None):
+    def open_page(self, shown, client=None):
         self.kodi = kodi_stubs.reset()
         page = detail.Detail("script-kodeck-detail.xml", "", "default", "1080i")
         page.client, page.entry = client or Client(), shown
         page.onInit()
         return page
 
-    def test_a_started_one_can_be_marked_unwatched(self):
+    def open(self, shown, client=None):
+        page = self.open_page(shown, client)
+        # the buttons Kodi shows: those with a text
+        for button in (detail.MARK_WATCHED, detail.MARK_UNWATCHED):
+            self.kodi.conditions["Control.IsVisible(%d)" % button] = True
+        return page
+
+    def marks(self, page):
+        return page.getProperty("kodeck.button62"), page.getProperty("kodeck.button63")
+
+    def test_a_started_one_has_both(self):
         page = self.open(entry(position=1200.0))
-        self.assertEqual(page.getProperty("kodeck.button62"), kodi.t(30036))
+        self.assertEqual(self.marks(page), (kodi.t(30035), kodi.t(30036)))
         self.assertEqual(page.getProperty("kodeck.button61"), kodi.t(30032))
-        page.onClick(detail.MARK)
+        page.onClick(detail.MARK_UNWATCHED)
         self.assertEqual(page.client.puts, [("/history/7/progress", {"position": 0.0})])
         self.assertTrue(page.changed)
-        # nothing to resume any more: play, and now marking it watched
+        # nothing to resume any more: play, and marking it watched, which has the focus
         self.assertEqual(page.getProperty("kodeck.button60"), kodi.t(30030))
         self.assertEqual((page.getProperty("kodeck.button61"), page.getProperty("kodeck.percent")), ("", ""))
-        self.assertEqual(page.getProperty("kodeck.button62"), kodi.t(30035))
+        self.assertEqual(self.marks(page), (kodi.t(30035), ""))
+        self.assertEqual(page.getFocusId(), detail.MARK_WATCHED)
 
-    def test_an_unstarted_one_can_be_marked_watched(self):
-        page = self.open(entry())
-        self.assertEqual(page.getProperty("kodeck.button62"), kodi.t(30035))
-        page.onClick(detail.MARK)
+    def test_marking_a_started_one_watched(self):
+        page = self.open(entry(position=1200.0))
+        page.onClick(detail.MARK_WATCHED)
         self.assertEqual(page.client.puts, [("/history/7/progress", {"position": 3600.0})])
-        self.assertEqual(page.getProperty("kodeck.button62"), kodi.t(30036))
+        self.assertEqual(self.marks(page), ("", kodi.t(30036)))
+        self.assertEqual(page.getFocusId(), detail.MARK_UNWATCHED)
+
+    def test_an_unstarted_one_can_be_marked_watched_only(self):
+        page = self.open(entry())
+        self.assertEqual(self.marks(page), (kodi.t(30035), ""))
+        page.onClick(detail.MARK_WATCHED)
+        self.assertEqual(page.client.puts, [("/history/7/progress", {"position": 3600.0})])
+        self.assertEqual(self.marks(page), ("", kodi.t(30036)))
+
+    def test_a_watched_one_can_be_marked_unwatched_only(self):
+        page = self.open(entry(position=3600.0, watched_at=NOW))
+        self.assertEqual(self.marks(page), ("", kodi.t(30036)))
 
     def test_a_running_one_has_no_marking(self):
         page = self.open(entry(status="recording", ended_at=None))
-        self.assertEqual(page.getProperty("kodeck.button62"), "")
+        self.assertEqual(self.marks(page), ("", ""))
 
     def test_a_refusal_leaves_it_as_it_was(self):
         page = self.open(entry(), Client(fail=api.ApiError(403, "Forbidden")))
-        page.onClick(detail.MARK)
+        page.onClick(detail.MARK_WATCHED)
         self.assertFalse(page.changed)
-        self.assertEqual(page.getProperty("kodeck.button62"), kodi.t(30035))
+        self.assertEqual(self.marks(page), (kodi.t(30035), ""))
         self.assertEqual(len(self.kodi.notifications), 1)
 
 

@@ -7,7 +7,8 @@ import xbmcgui
 
 from . import api, items, kodi, timeline
 
-RESUME, FROM_START, MARK, CHAPTERS, PROGRESS = 60, 61, 62, 70, 80
+RESUME, FROM_START, MARK_WATCHED, MARK_UNWATCHED, CHAPTERS, PROGRESS = 60, 61, 62, 63, 70, 80
+SHOWN_AFTER = 0.5  # how long a button just shown may take to become visible, so that it can take the focus
 TITLE, PLOT, LONG_TITLE = 81, 82, 83
 TITLE_WIDTH = 1080
 # the room the page has for them, and the font each is drawn in
@@ -53,11 +54,12 @@ class Detail(xbmcgui.WindowXMLDialog):
         self.setFocusId(RESUME)
 
     def show_buttons(self, shown, now):
-        """Play or resume, from the beginning where it was started, and marking it watched or not; a running
-        recording, which has no end yet, is watched live only."""
+        """Play or resume, from the beginning where it was started, marking it watched unless it is, and unwatched
+        once started (a recording in Continue watching has both); a running recording, which has no end yet, is
+        watched live only."""
         resume = shown["resume"]
-        self.setProperty("kodeck.button61", "")
-        self.setProperty("kodeck.button62", "")
+        for button in (61, 62, 63):
+            self.setProperty("kodeck.button%d" % button, "")
         self.setProperty("kodeck.percent", "")
         if shown["live"]:
             self.setProperty("kodeck.button60", kodi.t(30033))
@@ -69,13 +71,16 @@ class Detail(xbmcgui.WindowXMLDialog):
             self.getControl(PROGRESS).setPercent(100.0 * resume[0] / resume[1])
         else:
             self.setProperty("kodeck.button60", kodi.t(30030))
-        self.setProperty("kodeck.button62", kodi.t(30036 if items.started(self.entry) else 30035))
+        if not items.watched(self.entry):
+            self.setProperty("kodeck.button62", kodi.t(30035))
+        if items.started(self.entry):
+            self.setProperty("kodeck.button63", kodi.t(30036))
 
-    def mark(self):
-        """Marks the recording watched, or not where it was started or watched: either way it leaves Continue
-        watching. A viewer may: it is their own progress."""
+    def mark(self, watched):
+        """Marks the recording watched or not: either way it leaves Continue watching. A viewer may: it is their own
+        progress. The focus goes to the other marking button: the one pressed may be gone."""
         now = int(time.time())
-        entry, position = items.marked(self.entry, not items.started(self.entry), now)
+        entry, position = items.marked(self.entry, watched, now)
         try:
             self.client.put("/history/%d/progress" % entry["id"], {"position": position})
         except (api.ApiError, api.Unreachable) as e:
@@ -84,6 +89,15 @@ class Detail(xbmcgui.WindowXMLDialog):
             return
         self.entry, self.changed = entry, True
         self.show_buttons(items.describe(entry, kodi.t, now), now)
+        self.focus_when_shown(MARK_UNWATCHED if watched else MARK_WATCHED)
+
+    def focus_when_shown(self, control_id):
+        """Focuses a button once Kodi shows it: a property just set shows it with the next frame."""
+        waited = 0.0
+        while not xbmc.getCondVisibility("Control.IsVisible(%d)" % control_id) and waited < SHOWN_AFTER:
+            time.sleep(0.03)
+            waited += 0.03
+        self.setFocusId(control_id)
 
     def fitted(self, title, big_lines, small_lines):
         """The title as the page shows it: in the big font when it fits its lines there; else in a smaller one (a
@@ -108,8 +122,8 @@ class Detail(xbmcgui.WindowXMLDialog):
             self.choose(self.resume_at())
         elif control_id == FROM_START:
             self.choose(0)
-        elif control_id == MARK:
-            self.mark()
+        elif control_id in (MARK_WATCHED, MARK_UNWATCHED):
+            self.mark(control_id == MARK_WATCHED)
         elif control_id == CHAPTERS:
             self.choose(float(self.getControl(CHAPTERS).getSelectedItem().getProperty("start")))
 

@@ -110,6 +110,10 @@ def started(entry):
     return bool(entry.get("position")) or bool(entry.get("watched_at"))
 
 
+def watched(entry):
+    return bool(entry.get("watched_at"))
+
+
 def marked(entry, watched, now):
     """`entry` as it is once marked watched (where the viewer stands is its end, which Tapedeck counts as watched) or
     not (no position at all, which isn't started either); and the position that says so to Tapedeck."""

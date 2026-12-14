@@ -39,11 +39,12 @@ CHOICE_MOST = 10  # options the dropdown's list has room for; Kodi doesn't lay a
 KEY = (96, 80)  # a key of the keyboard
 KEYBOARD = (334, 197, 1252, 686)  # its panel: left, top, width, height
 KEYBOARD_BUTTON_GAP = 14
-CHOICE_GROUP, CHOICE_BACKGROUND, CHOICE_LIST = 2, 3, 10
-KEYBOARD_HEADING, KEYBOARD_FIELD, KEYBOARD_REDRAW = 1, 11, 12
-KEYBOARD_KEYS = 100  # the first key's button; the others follow, key by key (kodeck/entry.KEYS)
+# The dialogs' ids stay clear of the window's: Kodi answers the window's Control.HasFocus(id) for the dialog in front
+CHOICE_GROUP, CHOICE_BACKGROUND, CHOICE_LIST = 1201, 1202, 1210
+KEYBOARD_HEADING, KEYBOARD_FIELD, KEYBOARD_REDRAW = 1111, 1112, 1113
+KEYBOARD_KEYS = 1000  # the first key's button; the others follow, key by key (kodeck/entry.KEYS)
 # the buttons under the keys: id, text (Space, Delete, Clear, Cancel, Done)
-KEYBOARD_BUTTONS = ((31, 30131), (32, 30132), (33, 30133), (34, 30209), (35, 30134))
+KEYBOARD_BUTTONS = ((1101, 30131), (1102, 30132), (1103, 30133), (1104, 30209), (1105, 30134))
 CHANNEL_PICTURE = 190
 CHANNEL_ITEM = (288, 300)
 

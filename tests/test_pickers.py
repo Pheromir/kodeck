@@ -101,8 +101,9 @@ class Skin(unittest.TestCase):
                 for i, body in re.findall(r'<control type="button" id="(\d+)">(.*?)</control>', xml)}
         self.assertEqual(len(ways), len(entry.KEYS) + len(L.KEYBOARD_BUTTONS))
         m = L.KEYBOARD_KEYS + entry.KEYS.index("m")
-        self.assertEqual(ways[m]["ondown"], "33")  # the last row's 7th key: Clear under it
-        self.assertEqual(int(ways[35]["onup"]), L.KEYBOARD_KEYS + entry.KEYS.index("?"))
+        buttons = [control_id for control_id, _ in L.KEYBOARD_BUTTONS]
+        self.assertEqual(int(ways[m]["ondown"]), buttons[2])  # the last row's 7th key: Clear under it
+        self.assertEqual(int(ways[buttons[4]]["onup"]), L.KEYBOARD_KEYS + entry.KEYS.index("?"))
         self.assertEqual(int(ways[L.KEYBOARD_KEYS]["ondown"]), L.KEYBOARD_KEYS + entry.COLUMNS)
         self.assertNotIn("onleft", ways[L.KEYBOARD_KEYS])
         self.assertIn("<label>[COLOR FFFFFFFF]1[/COLOR]</label>", xml)  # not Kodi's text #1

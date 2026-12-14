@@ -19,7 +19,8 @@ def t(string_id):
 class Rows(unittest.TestCase):
     def test_every_setting_once_under_its_group(self):
         rows = settings_page.rows({}, t)
-        self.assertEqual(rows[0], {"kind": "heading", "id": "", "label": "General", "value": "", "help": "",
+        self.assertEqual(rows[0]["id"], "language")  # the first setting, with no heading over it
+        self.assertEqual(rows[1], {"kind": "heading", "id": "", "label": "#30100", "value": "", "help": "",
                                    "on": False, "off": False})
         ids = [r["id"] for r in rows if r["kind"] != "heading"]
         self.assertEqual(len(ids), len(set(ids)))
@@ -52,7 +53,7 @@ class Rows(unittest.TestCase):
 
     def test_the_focus_passes_headings(self):
         rows = settings_page.rows({}, t)
-        self.assertEqual(settings_page.step_past_headings(rows, 0, -1), 1)  # up from the first setting: stays
+        self.assertEqual(settings_page.step_past_headings(rows, 0, -1), 0)  # up from the first setting: stays
         server = next(i for i, r in enumerate(rows) if r["kind"] == "heading" and i > 0)
         self.assertEqual(settings_page.step_past_headings(rows, server, 1), server + 1)
         self.assertEqual(settings_page.step_past_headings(rows, server, -1), server - 1)

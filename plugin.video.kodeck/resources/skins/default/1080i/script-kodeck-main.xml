@@ -265,7 +265,7 @@
 <control type="image"><left>44</left><top>5</top><width>200</width><height>200</height><texture colordiffuse="FF7C3AED">kodeck-focus-channel.png</texture><visible>Control.HasFocus(510)</visible></control>
 </focusedlayout>
 </control>
-<control type="list" id="520"><left>168</left><top>150</top><width>1080</width><height>890</height><onleft>100</onleft><orientation>vertical</orientation><scrolltime tween="cubic" easing="out">200</scrolltime><visible>String.IsEqual(Window.Property(kodeck.page),settings)</visible>
+<control type="list" id="520"><left>168</left><top>150</top><width>1080</width><height>890</height><onleft>100</onleft><onup>521</onup><ondown>521</ondown><orientation>vertical</orientation><scrolltime tween="cubic" easing="out">200</scrolltime><visible>String.IsEqual(Window.Property(kodeck.page),settings)</visible>
 <itemlayout width="1080" height="92">
 <control type="label"><left>24</left><top>26</top><width>1032</width><height>60</height><font>font25_title</font><textcolor>FF9A9CA3</textcolor><label>$INFO[ListItem.Label]</label><visible>!String.IsEmpty(ListItem.Property(heading))</visible></control>
 <control type="label"><left>28</left><top>0</top><width>560</width><height>92</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label><aligny>center</aligny><visible>!!String.IsEmpty(ListItem.Property(heading))</visible></control>

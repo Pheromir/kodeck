@@ -184,7 +184,8 @@ def settings_page():
     value or a switch; the focused row's help stands beside the list. A row's properties heading and toggle are
     "true" or empty, set once: a list's layout neither takes String.IsEqual of a property against a word nor
     evaluates a visibility again when the property changes. Over the list lies a clear cover (SETTINGS_REDRAW),
-    which the window hides for a frame after a change, so that Kodi draws the rows again."""
+    which the window hides for a frame after a change, so that Kodi draws the rows again. Up and down at the list's
+    ends lead to the cover, which takes no focus: the list neither wraps round nor moves."""
     w, h = L.SETTINGS_ROW
     heading = "!String.IsEmpty(ListItem.Property(heading))"
     toggle = "!String.IsEmpty(ListItem.Property(toggle))"
@@ -207,10 +208,12 @@ def settings_page():
     shown = visible("String.IsEqual(%s,settings)" % PAGE)
     return "\n".join([
         '<control type="list" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
-        '<onleft>%d</onleft><orientation>vertical</orientation><scrolltime tween="cubic" easing="out">200</scrolltime>%s\n'
+        '<onleft>%d</onleft><onup>%d</onup><ondown>%d</ondown><orientation>vertical</orientation>'
+        '<scrolltime tween="cubic" easing="out">200</scrolltime>%s\n'
         '<itemlayout width="%d" height="%d">\n%s\n</itemlayout>\n<focusedlayout width="%d" height="%d">\n%s\n'
         '</focusedlayout>\n</control>'
-        % (L.SETTINGS, L.CONTENT_X, L.GRID_TOP, w, 1080 - L.GRID_TOP - 40, L.SIDEBAR_LIST, shown,
+        % (L.SETTINGS, L.CONTENT_X, L.GRID_TOP, w, 1080 - L.GRID_TOP - 40, L.SIDEBAR_LIST, L.SETTINGS_REDRAW,
+           L.SETTINGS_REDRAW, shown,
            w, h, row(False), w, h, row(True)),
         '<control type="textbox"><left>%d</left><top>%d</top><width>%d</width><height>400</height><font>font12</font>'
         '<textcolor>%s</textcolor><label>$INFO[Container(%d).ListItem.Property(help)]</label>%s</control>'

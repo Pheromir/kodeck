@@ -8,8 +8,10 @@ def _toggle(setting_id, label, helps=None, needs=None):
     return {"kind": "toggle", "id": setting_id, "label": label, "help": helps, "needs": needs}
 
 
+# a group's heading, then its settings. The first group has none: right under the page's title it needs none, and the
+# focus would land on it going up from the first setting, Kodi's list moving there before the window moves it back
 GROUPS = [
-    (30123, [
+    (None, [
         {"kind": "choice", "id": "language", "label": 30124, "help": 30125,
          "options": [("system", 30126), ("en", 30127), ("de", 30128)]},
     ]),
@@ -59,8 +61,9 @@ def rows(values, t):
     setting that has no effect while the one it needs is off (the chat while Kodi's player plays)."""
     listed = []
     for heading, group in GROUPS:
-        listed.append({"kind": "heading", "id": "", "label": t(heading), "value": "", "help": "", "on": False,
-                       "off": False})
+        if heading:
+            listed.append({"kind": "heading", "id": "", "label": t(heading), "value": "", "help": "", "on": False,
+                           "off": False})
         for entry in group:
             value = values.get(entry["id"], "")
             listed.append({

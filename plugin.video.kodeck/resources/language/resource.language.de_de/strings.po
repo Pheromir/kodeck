@@ -491,3 +491,19 @@ msgstr "An"
 msgctxt "#30130"
 msgid "Off"
 msgstr "Aus"
+
+msgctxt "#30131"
+msgid "Space"
+msgstr "Leerzeichen"
+
+msgctxt "#30132"
+msgid "Delete"
+msgstr "Löschen"
+
+msgctxt "#30133"
+msgid "Clear"
+msgstr "Leeren"
+
+msgctxt "#30134"
+msgid "Done"
+msgstr "Fertig"

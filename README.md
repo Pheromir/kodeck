@@ -39,7 +39,7 @@ Kodi then sends its own token with every request. To sign it out, remove it in T
 
 ## Settings
 
-**Settings** in Kodeck's sidebar opens its own settings page, in Kodeck's language: a switch flips with OK, a choice and the address ask, linking and unlinking run from there. Kodi's own settings dialog (the add-on's context menu) shows the same settings, in Kodi's language.
+**Settings** in Kodeck's sidebar opens its own settings page, in Kodeck's language: a switch flips with OK, a choice opens a dropdown at its row, the address opens Kodeck's on-screen keyboard (as does the search), linking and unlinking run from there. Kodi's own settings dialog (the add-on's context menu) shows the same settings, in Kodi's language.
 
 | Setting | |
 |---|---|

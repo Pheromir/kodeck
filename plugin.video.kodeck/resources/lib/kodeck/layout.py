@@ -30,6 +30,20 @@ SETTINGS = 520
 SETTINGS_ROW = (1080, 92)
 SETTINGS_HELP = 60  # the gap between the list and the help beside it
 SETTINGS_REDRAW = 521  # a clear cover over the settings, hidden for a frame to have them drawn again
+
+# Kodeck's own dropdown (a choice in the settings) and keyboard (an address, a search)
+CHOICE_WIDTH = 460
+CHOICE_ROW = 72
+CHOICE_PADDING = 8
+CHOICE_MOST = 10  # options the dropdown's list has room for; Kodi doesn't lay a list out again for a new height
+KEY = (96, 80)  # a key of the keyboard
+KEYBOARD = (334, 197, 1252, 686)  # its panel: left, top, width, height
+KEYBOARD_BUTTON_GAP = 14
+CHOICE_GROUP, CHOICE_BACKGROUND, CHOICE_LIST = 2, 3, 10
+KEYBOARD_HEADING, KEYBOARD_FIELD, KEYBOARD_REDRAW = 1, 11, 12
+KEYBOARD_KEYS = 100  # the first key's button; the others follow, key by key (kodeck/entry.KEYS)
+# the buttons under the keys: id, text (Space, Delete, Clear, Cancel, Done)
+KEYBOARD_BUTTONS = ((31, 30131), (32, 30132), (33, 30133), (34, 30209), (35, 30134))
 CHANNEL_PICTURE = 190
 CHANNEL_ITEM = (288, 300)
 

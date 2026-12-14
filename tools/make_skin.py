@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin.video.kodeck"
 sys.path.insert(0, str(PLUGIN / "resources" / "lib"))
-from kodeck import items  # noqa: E402
+from kodeck import entry, items  # noqa: E402
 from kodeck import layout as L  # noqa: E402
 
 BACKGROUND = "FF111215"
@@ -573,9 +573,115 @@ def osd_window(theater):
 """ % (L.OSD_SEEKBAR, "\n".join(c for c in controls if c))
 
 
+def dialog(default, controls):
+    return """<?xml version="1.0" encoding="UTF-8"?>
+<!-- written by tools/make_skin.py -->
+<window>
+<defaultcontrol always="true">%d</defaultcontrol>
+<animation type="WindowOpen" reversible="false"><effect type="fade" start="0" end="100" time="150"/></animation>
+<animation type="WindowClose" reversible="false"><effect type="fade" start="100" end="0" time="120"/></animation>
+<controls>
+%s
+</controls>
+</window>
+""" % (default, "\n".join(controls))
+
+
+def pill(left, top, width, height, color, extra="", control_id=None):
+    ident = ' id="%d"' % control_id if control_id else ""
+    return ('<control type="image"%s><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+            '<texture border="20" colordiffuse="%s">kodeck-pill.png</texture>%s</control>'
+            % (ident, left, top, width, height, color, extra))
+
+
+def choice_window():
+    """Kodeck's dropdown (kodeck/pickers.py): a settings row's options in a box at the row, which the dialog moves
+    there, its background sized to them; it shows the box only then (kodeck.placed), so it never flashes elsewhere first."""
+    w, h, pad = L.CHOICE_WIDTH, L.CHOICE_ROW, L.CHOICE_PADDING
+    current = "!String.IsEmpty(ListItem.Property(current))"
+    layouts = []
+    for focused in (False, True):
+        tag = "focusedlayout" if focused else "itemlayout"
+        parts = []
+        if focused:
+            parts.append(pill(0, 0, w - 2 * pad, h, ACCENT, visible("Control.HasFocus(%d)" % L.CHOICE_LIST)))
+        parts += [
+            label(24, 0, w - 2 * pad - 80, h, "$INFO[ListItem.Label]", "font13", TEXT, "<aligny>center</aligny>"),
+            '<control type="image"><left>%d</left><top>%d</top><width>16</width><height>16</height>'
+            '<texture colordiffuse="%s">kodeck-dot.png</texture>%s</control>'
+            % (w - 2 * pad - 40, (h - 16) // 2, TEXT if focused else ACCENT, visible(current)),
+        ]
+        layouts.append('<%s width="%d" height="%d">\n%s\n</%s>' % (tag, w - 2 * pad, h, "\n".join(parts), tag))
+    return dialog(L.CHOICE_LIST, [
+        image(0, 0, 1920, 1080, "kodeck-white.png", "60000000"),
+        '<control type="group" id="%d"><left>0</left><top>0</top>%s' % (
+            L.CHOICE_GROUP, visible("!String.IsEmpty(Window.Property(kodeck.placed))")),
+        pill(0, 0, w, h + 2 * pad, "FF2E2F36", control_id=L.CHOICE_BACKGROUND),
+        '<control type="list" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+        '<orientation>vertical</orientation><scrolltime>0</scrolltime>\n%s\n</control>'
+        % (L.CHOICE_LIST, pad, pad, w - 2 * pad, h * L.CHOICE_MOST, "\n".join(layouts)),
+        '</control>',
+    ])
+
+
+def keyboard_window():
+    """Kodeck's keyboard (kodeck/pickers.py): a heading, the text typed so far, the keys of kodeck/entry.py and a row
+    of buttons under them. Every key is a button of its own, with its way to each side written here, so that Kodi
+    moves the focus itself: down from the last row to the button under the key, up from a button to the key over it."""
+    left, top, width, height = L.KEYBOARD
+    inner = width - 100
+    key_w, key_h = L.KEY
+    columns, rows = entry.COLUMNS, len(entry.KEY_ROWS)
+    keys_top = 216
+    bar_top = keys_top + rows * key_h + 24
+    ids = [control_id for control_id, _ in L.KEYBOARD_BUTTONS]
+    button_w = (inner - (len(ids) - 1) * L.KEYBOARD_BUTTON_GAP) // len(ids)
+
+    def button(control_id, x, y, w, h, text, ways):
+        return ('<control type="button" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+                '<font>font13</font><align>center</align><aligny>center</aligny><textcolor>%s</textcolor>'
+                '<focusedcolor>%s</focusedcolor><texturefocus border="20" colordiffuse="%s">kodeck-pill.png</texturefocus>'
+                '<texturenofocus border="20" colordiffuse="FF2A2B31">kodeck-pill.png</texturenofocus><label>%s</label>%s'
+                '</control>' % (control_id, x, y, w, h, TEXT, TEXT, ACCENT, text,
+                                "".join("<%s>%d</%s>" % (way, target, way) for way, target in ways if target)))
+
+    controls = []
+    for index, key in enumerate(entry.KEYS):
+        row, column = divmod(index, columns)
+        key_id = L.KEYBOARD_KEYS + index
+        ways = [("onleft", key_id - 1 if column else None), ("onright", key_id + 1 if column < columns - 1 else None),
+                ("onup", key_id - columns if row else None),
+                ("ondown", key_id + columns if row < rows - 1 else ids[entry.button_under(column, len(ids))])]
+        # Kodi takes a number for the id of one of its texts
+        text = "[COLOR %s]%s[/COLOR]" % (TEXT, key) if key.isdigit() else key
+        controls.append(button(key_id, 50 + column * key_w + 4, keys_top + row * key_h + 4, key_w - 8, key_h - 8,
+                               text, ways))
+    for index, (control_id, string_id) in enumerate(L.KEYBOARD_BUTTONS):
+        over = L.KEYBOARD_KEYS + (rows - 1) * columns + entry.column_over(index, len(ids))
+        ways = [("onleft", ids[index - 1] if index else None), ("onright", ids[index + 1] if index < len(ids) - 1 else None),
+                ("onup", over)]
+        controls.append(button(control_id, 50 + index * (button_w + L.KEYBOARD_BUTTON_GAP), bar_top, button_w, 76,
+                               s(string_id), ways))
+    return dialog(L.KEYBOARD_KEYS, [
+        image(0, 0, 1920, 1080, "kodeck-white.png", "C0000000"),
+        '<control type="group"><left>%d</left><top>%d</top>' % (left, top),
+        pill(0, 0, width, height, "FF1C1D21"),
+        label(50, 36, inner, 50, "", "font30_title", TEXT, control_id=L.KEYBOARD_HEADING),
+        pill(50, 106, inner, 80, "FF111215"),
+        label(78, 106, inner - 56, 80, "", "font13", TEXT, "<aligny>center</aligny>", L.KEYBOARD_FIELD),
+        *controls,
+        # a clear cover over the text, hidden for a frame after a key so that Kodi draws it again (see
+        # gui.Window.redraw_settings)
+        '<control type="image" id="%d"><left>50</left><top>106</top><width>%d</width><height>80</height>'
+        '<texture colordiffuse="00FFFFFF">kodeck-white.png</texture></control>' % (L.KEYBOARD_REDRAW, inner),
+        '</control>',
+    ])
+
 if __name__ == "__main__":
     out = PLUGIN / "resources" / "skins" / "default" / "1080i"
     (out / "script-kodeck-main.xml").write_text(main_window(), encoding="utf-8", newline="\n")
     (out / "script-kodeck-detail.xml").write_text(detail_window(), encoding="utf-8", newline="\n")
     (out / "script-kodeck-osd.xml").write_text(osd_window(False), encoding="utf-8", newline="\n")
     (out / "script-kodeck-theater.xml").write_text(osd_window(True), encoding="utf-8", newline="\n")
+    (out / "script-kodeck-choice.xml").write_text(choice_window(), encoding="utf-8", newline="\n")
+    (out / "script-kodeck-keyboard.xml").write_text(keyboard_window(), encoding="utf-8", newline="\n")

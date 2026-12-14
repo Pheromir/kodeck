@@ -5,7 +5,7 @@ from . import kodi_stubs
 
 kodi_stubs.install()
 
-from kodeck import gui, kodi, settings_page  # noqa: E402
+from kodeck import gui, kodi, pickers, settings_page  # noqa: E402
 from kodeck import layout as L  # noqa: E402
 
 TEXTS = {30123: "General", 30124: "Language", 30126: "Kodi's language", 30127: "English", 30128: "Deutsch",
@@ -70,6 +70,17 @@ class Page(unittest.TestCase):
         self.window.page = "settings"
         self.window.load_settings()
         self.list = self.window.getControl(L.SETTINGS)
+        # Kodeck's own dropdown and keyboard, answered as Kodi's dialogs are in kodi_stubs
+        self.asked = []
+        self.chosen = []
+        self.patched = (pickers.ask, pickers.choose)
+        pickers.ask = lambda heading, text="": self.asked.append(text) or (
+            self.kodi.inputs.pop(0) if self.kodi.inputs else None)
+        pickers.choose = lambda labels, current, anchor: self.chosen.append((labels, current, anchor)) or (
+            self.kodi.choices.pop(0) if self.kodi.choices else -1)
+
+    def tearDown(self):
+        pickers.ask, pickers.choose = self.patched
 
     def row(self, setting_id):
         return next(i for i, r in enumerate(self.window.entries[L.SETTINGS]) if r["id"] == setting_id)
@@ -98,8 +109,9 @@ class Page(unittest.TestCase):
     def test_a_choice_asks_with_the_current_one_chosen(self):
         self.kodi.choices.append(3)
         self.window.change_setting(self.row("page_size"))
-        labels, preselect = self.kodi.selects[-1]
+        labels, preselect, anchor = self.chosen[-1]
         self.assertEqual((labels[preselect], labels[3]), ("50", "100"))
+        self.assertEqual(anchor, (L.CONTENT_X + 1080 - 28 - L.CHOICE_WIDTH, L.GRID_TOP + 6, 80))
         self.assertEqual(self.kodi.settings["page_size"], "100")
         self.assertEqual(self.list.getListItem(self.row("page_size")).label2, "100")
 
@@ -108,6 +120,7 @@ class Page(unittest.TestCase):
         self.window.change_setting(self.row("server_url"))
         self.assertEqual(self.kodi.settings["server_url"], "http://nas.example:8080")
         self.assertEqual(self.window.client.base, "http://nas.example:8080")
+        self.assertEqual(self.asked, ["https://old.example"])
         self.kodi.inputs.append("")
         self.window.change_setting(self.row("server_url"))
         self.assertEqual(self.kodi.settings["server_url"], "http://nas.example:8080")

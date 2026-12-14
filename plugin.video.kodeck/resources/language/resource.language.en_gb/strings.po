@@ -491,3 +491,19 @@ msgstr ""
 msgctxt "#30130"
 msgid "Off"
 msgstr ""
+
+msgctxt "#30131"
+msgid "Space"
+msgstr ""
+
+msgctxt "#30132"
+msgid "Delete"
+msgstr ""
+
+msgctxt "#30133"
+msgid "Clear"
+msgstr ""
+
+msgctxt "#30134"
+msgid "Done"
+msgstr ""

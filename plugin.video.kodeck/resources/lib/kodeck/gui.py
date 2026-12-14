@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 import xbmc
 import xbmcgui
 
-from . import api, detail, items, kodi, link, playback, settings_page
+from . import api, detail, items, kodi, link, pickers, playback, settings_page
 from .sheets import Sheets
 from . import layout as L
 
@@ -77,7 +77,7 @@ class Window(xbmcgui.WindowXML):
 
     def open_page(self, page, **query):
         if page == "search":
-            text = xbmcgui.Dialog().input(kodi.t(30017)).strip()
+            text = (pickers.ask(kodi.t(30017)) or "").strip()
             if not text:
                 return
             page, query = "search", {"q": text}
@@ -240,6 +240,17 @@ class Window(xbmcgui.WindowXML):
         time.sleep(REDRAW_FRAME)
         cover.setVisible(True)
 
+    @staticmethod
+    def dropdown_anchor():
+        """Where the focused settings row is on the screen, for a dropdown: its value's left edge, its top and height
+        (the focused row's highlight, inside the row)."""
+        try:
+            shown = int(xbmc.getInfoLabel("Container(%d).Position" % L.SETTINGS) or 0)
+        except ValueError:
+            shown = 0
+        width, height = L.SETTINGS_ROW
+        return (L.CONTENT_X + width - 28 - L.CHOICE_WIDTH, L.GRID_TOP + shown * height + 6, height - 12)
+
     def change_setting(self, position):
         """Changes the setting on row `position`: a switch flips, a choice and the address ask, an action runs."""
         rows = self.entries.get(L.SETTINGS) or []
@@ -252,14 +263,14 @@ class Window(xbmcgui.WindowXML):
             kodi.set_setting(entry["id"], settings_page.toggled(value))
         elif entry["kind"] == "choice":
             options = entry["options"]
-            chosen = xbmcgui.Dialog().select(kodi.t(entry["label"]),
-                                             [settings_page.option_text(label, option, kodi.t) for option, label in options],
-                                             preselect=next((i for i, (option, _) in enumerate(options) if option == value), -1))
+            chosen = pickers.choose([settings_page.option_text(label, option, kodi.t) for option, label in options],
+                                    next((i for i, (option, _) in enumerate(options) if option == value), -1),
+                                    self.dropdown_anchor())
             if chosen < 0:
                 return
             kodi.set_setting(entry["id"], options[chosen][0])
         elif entry["kind"] == "text":
-            address = api.normalize_base(xbmcgui.Dialog().input(kodi.t(entry["label"]), value or "https://"))
+            address = api.normalize_base(pickers.ask(kodi.t(entry["label"]), value or "https://") or "")
             if not urlsplit(address).netloc:
                 return
             kodi.set_setting(entry["id"], address)

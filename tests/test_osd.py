@@ -1,4 +1,5 @@
 import json
+import os
 import time
 import unittest
 
@@ -339,16 +340,36 @@ class LiveTest(unittest.TestCase):
 
     def test_pauses_before_the_end_while_it_doesnt_grow(self):
         self.kodi.player.update(time=3586.0)
+        self.kodi.frame = (bytes([10, 200, 40, 255]), 16 / 9.0)
         self.stall = True
         dialog = self.open()
         self.assertTrue(wait_for(lambda: self.kodi.player["paused"]))
-        self.assertEqual(self.kodi.notifications, ["The stream is away: Tapedeck waits for it to come back"])
         self.assertEqual(dialog.getProperty("kodeck.held"), "1")
-        # it grows again: on it goes
+        # why, over the picture rather than in a notification one may miss: Tapedeck's state, here none of its own
+        self.assertEqual(self.kodi.notifications, [])
+        self.assertEqual((dialog.getProperty("kodeck.heldstate"), dialog.getProperty("kodeck.heldwarn")),
+                         ("The stream is away: Tapedeck waits for it to come back", ""))
+        # and the frame it stopped at, in grey
+        self.assertTrue(wait_for(lambda: dialog.getProperty("kodeck.heldstill")))
+        still = dialog.getProperty("kodeck.heldstill")
+        self.assertTrue(os.path.exists(still))
+        self.assertEqual(self.kodi.captures, [(640, 360)])
+        # it grows again: on it goes, the frame gone
         self.kodi.conditions["Player.Paused"] = True
         osd.PROXY.length[7] = 3650.0
         self.assertTrue(wait_for(lambda: not self.kodi.player["paused"]))
-        self.assertEqual(dialog.getProperty("kodeck.held"), "")
+        self.assertEqual((dialog.getProperty("kodeck.held"), dialog.getProperty("kodeck.heldstill")), ("", ""))
+        self.assertFalse(os.path.exists(still))
+
+    def test_while_it_waits_it_shows_tapedecks_state(self):
+        self.kodi.player.update(time=3586.0)
+        self.entry["live"] = {"capturing": False, "saved_at": int(time.time()) + 250}
+        self.stall = True
+        dialog = self.open()
+        self.assertTrue(wait_for(lambda: dialog.getProperty("kodeck.heldwarn") == "1"))
+        self.assertTrue(dialog.getProperty("kodeck.heldstate").startswith("Reconnecting · 4:"))
+        # no frame from Kodi: the message over the paused video
+        self.assertEqual(dialog.getProperty("kodeck.heldstill"), "")
 
     def test_no_pause_while_it_grows(self):
         self.kodi.player.update(time=3586.0)

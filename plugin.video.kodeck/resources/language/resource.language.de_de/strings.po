@@ -416,6 +416,14 @@ msgctxt "#30531"
 msgid "InputStream Adaptive is turned off. Only with it can a running recording be paused and gone back in. Turn it on?"
 msgstr "InputStream Adaptive ist ausgeschaltet. Nur damit lässt sich eine laufende Aufnahme pausieren und zurückspulen. Einschalten?"
 
+msgctxt "#30532"
+msgid "Stream interrupted"
+msgstr "Stream unterbrochen"
+
+msgctxt "#30533"
+msgid "Playback goes on by itself as soon as there is more"
+msgstr "Die Wiedergabe geht von selbst weiter, sobald neue Teile kommen"
+
 msgctxt "#30410"
 msgid "Reconnecting"
 msgstr "Verbindet neu"

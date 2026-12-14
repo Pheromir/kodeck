@@ -80,7 +80,8 @@ class Live:
 
     def hold(self, position):
         """At the end of what was recorded while the recording doesn't grow (its stream is away, and Tapedeck waits
-        a while for it to come back), Kodi would wait for more and hang: playback pauses before, says why, and goes on
+        a while for it to come back), Kodi would wait for more and hang: playback pauses before, says why over the
+        picture, and goes on
         once there is more. inputstream.adaptive keeps asking for the playlist while paused, so the service sees it
         grow. A playlist that has its end ends playback as usual."""
         end = self.length()
@@ -92,13 +93,15 @@ class Live:
                 self.window.set("kodeck.held", "")
                 if xbmc.getCondVisibility("Player.Paused"):
                     self.window.player.pause()
+                self.window.held_changed(False)
             return
         if end - position <= HOLD_BEFORE and self.proxy.stalled(self.history_id, STALLED_AFTER):
             self.held = True
             self.window.set("kodeck.held", "1")
             if not xbmc.getCondVisibility("Player.Paused"):
                 self.window.player.pause()
-            kodi.notify(kodi.t(30525))
+            # the player says why over the picture for as long as it waits (see osd.Osd.held_changed)
+            self.window.held_changed(True)
             self.window.show_osd()
 
     def go_live(self):

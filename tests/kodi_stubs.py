@@ -47,6 +47,8 @@ class State:
         self.dialog = None
         self.player = {"time": 0.0, "total": 0.0, "playing": True, "paused": False, "seeks": [], "stops": 0,
                        "subtitles": False}
+        self.frame = None  # what RenderCapture hands out: (BGRA bytes, aspect), None for nothing
+        self.captures = []
 
 
 state = State()
@@ -315,6 +317,23 @@ class Player:
         state.player["subtitles"] = visible
 
 
+class RenderCapture:
+    """Hands out `state.frame` at the size asked for, the pixels repeated to fill it."""
+
+    def getAspectRatio(self):
+        return state.frame[1] if state.frame else 0.0
+
+    def capture(self, width, height):
+        state.captures.append((width, height))
+        self.size = width * height * 4
+
+    def getImage(self, msecs=0):
+        if not state.frame:
+            return bytearray()
+        pixels = state.frame[0]
+        return bytearray((pixels * (self.size // len(pixels) + 1))[:self.size])
+
+
 def _translate(path):
     for prefix, folder in state.paths.items():
         if path.startswith(prefix):
@@ -325,7 +344,7 @@ def _translate(path):
 def install():
     _module("xbmcaddon", Addon=Addon)
     _module(
-        "xbmc", LOGDEBUG=0, LOGINFO=1, LOGWARNING=2, LOGERROR=3, Monitor=Monitor, Player=Player,
+        "xbmc", LOGDEBUG=0, LOGINFO=1, LOGWARNING=2, LOGERROR=3, Monitor=Monitor, Player=Player, RenderCapture=RenderCapture,
         log=lambda message, level=1: state.log.append((level, message)),
         getInfoLabel=lambda label: "LibreELEC" if label == "System.FriendlyName" else "",
         ISO_639_1=0, getLanguage=lambda form=None, region=False: getattr(state, "kodi_language", "en"),

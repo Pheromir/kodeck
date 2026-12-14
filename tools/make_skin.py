@@ -413,6 +413,34 @@ def detail_window():
     }
 
 
+def held_message(frame, prop):
+    """While a running recording's playback waits for its stream (kodeck/live.py): over the video, the frame it
+    stopped at in grey (or the paused video, where Kodi gives no frame), dimmed, and a message with Tapedeck's state of
+    the recording in its middle; outside the controls' group, so it stays when they fade."""
+    vx, vy, vw, vh = frame.video
+    still = prop("kodeck.heldstill")
+    warn = "String.IsEqual(%s,1)" % prop("kodeck.heldwarn")
+    w, h = 920, 230
+    x, y = vx + (vw - w) // 2, vy + (vh - h) // 2 - 60  # a little up, clear of the controls at the bottom
+    return "\n".join([
+        '<control type="group">' + visible("String.IsEqual(%s,1)" % prop("kodeck.held"))
+        + '<animation effect="fade" time="300">VisibleChange</animation>',
+        image(vx, vy, vw, vh, "kodeck-white.png", "FF000000", visible("!String.IsEmpty(%s)" % still)),
+        '<control type="image"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+        '<aspectratio>keep</aspectratio><texture>$INFO[%s]</texture></control>' % (vx, vy, vw, vh, still),
+        image(vx, vy, vw, vh, "kodeck-white.png", "8C000000"),
+        '<control type="image"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+        '<texture border="20" colordiffuse="E6111215">kodeck-pill.png</texture></control>' % (x, y, w, h),
+        label(x, y + 34, w, 56, s(30532), "font30_title", TEXT, "<align>center</align>"),
+        label(x + 30, y + 100, w - 60, 44, "$INFO[%s]" % prop("kodeck.heldstate"), "font13", WARN,
+              "<align>center</align>" + visible(warn)),
+        label(x + 30, y + 100, w - 60, 44, "$INFO[%s]" % prop("kodeck.heldstate"), "font13", MUTED,
+              "<align>center</align>" + visible("!" + warn)),
+        label(x + 30, y + 156, w - 60, 40, s(30533), "font12", MUTED, "<align>center</align>"),
+        '</control>',
+    ])
+
+
 def osd_window(theater):
     """Kodeck's player windows (kodeck/osd.py), each showing the video itself: the recording's status at the top, the
     timeline and buttons at the bottom, which fade out rather than hide, so that they keep focus. With the video over
@@ -519,6 +547,7 @@ def osd_window(theater):
         image(0, 0, 1920, 1080, "kodeck-white.png", "FF000000"),
         '<control type="videowindow"><left>%d</left><top>%d</top><width>%d</width><height>%d</height></control>'
         % frame.video,
+        held_message(frame, prop),
         chat,
         '<control type="group">',
         '<animation effect="fade" start="100" end="0" time="250" condition="!%s">Conditional</animation>' % shown,

@@ -22,7 +22,7 @@ import traceback
 import xbmc
 import xbmcgui
 
-from . import api, items, kodi, timeline
+from . import api, items, kodi, stills, timeline
 from . import layout as L
 from .chatview import Chat
 from .live import Live
@@ -42,6 +42,7 @@ HIDE_AFTER = 4.0
 PEEK = 2.5  # how long the controls show after a jump made without them
 TICK = 0.25
 LIVE_REFRESH = 60
+HELD_REFRESH = 10  # how often the recording's state is read while playback waits for its stream
 SAME_ERROR_EVERY = 30  # seconds before an error the ticker keeps running into is logged again
 PROXY = None  # the service's playlists for running recordings (liveproxy.Proxy), which know where their parts begin
 AWAY = 1.0  # seconds another window is in front before the player stops (or comes back over Kodi's video)
@@ -87,6 +88,7 @@ class Controls:
         self.idle = 0.0
         self.window_id = xbmcgui.getCurrentWindowId()  # this window, active as it opens
         self.away = 0.0
+        self.still = None  # the grey frame shown while playback waits for the stream (see held_changed)
         self.live = items.is_live(self.entry)  # still recording: says the badge, and it is read again every minute
         try:
             playing = self.player.getPlayingFile()
@@ -243,9 +245,12 @@ class Controls:
         if total > 0 and abs(total - self.length) >= (30 if self.length else 0.5):
             self.length = total
             self.draw_timeline()
-        if self.live and time.monotonic() - self.loaded_at >= LIVE_REFRESH:
+        held = self.running is not None and self.running.held
+        if self.live and time.monotonic() - self.loaded_at >= (HELD_REFRESH if held else LIVE_REFRESH):
             self.loaded_at = time.monotonic()
             self.worker.submit("extras", self.load_extras)
+        if held:
+            self.show_held()
         if self.running is not None:
             position = self.running.follow(position)
             if position is None:
@@ -263,6 +268,45 @@ class Controls:
             self.chat.show(position)
         if self.seeking is not None:
             self.show_preview()
+
+    def held_changed(self, held):
+        """Playback waits for the stream (see live.Live.hold), or goes on: over the picture, the frame it stopped at
+        in grey and a message with Tapedeck's state of the recording (a private show, reconnecting and for how long),
+        which stays for as long as it waits; the state is read again every HELD_REFRESH seconds."""
+        if held:
+            self.show_held()
+            self.loaded_at = time.monotonic() - LIVE_REFRESH  # its state now, not in a minute
+            self.worker.submit("still", self.take_still)
+        else:
+            self.set("kodeck.heldstill", "")
+            self.drop_still()
+
+    def show_held(self):
+        state = items.state_text(self.entry, int(time.time()), kodi.t)
+        self.set("kodeck.heldstate", state or kodi.t(30525))
+        self.set("kodeck.heldwarn", "1" if state else "")
+
+    def take_still(self):
+        """The frame on screen, in grey; on the worker. Where Kodi gives none, the message is over the dimmed video."""
+        path = stills.capture(kodi.temp_dir(), "held-%d" % self.entry["id"])
+        if path is None:
+            kodi.log("No frame of %d to show while it waits" % self.entry["id"], xbmc.LOGINFO)
+            return
+        if self.running is None or not self.running.held:
+            # it went on meanwhile
+            os.remove(path)
+            return
+        self.drop_still()
+        self.still = path
+        self.set("kodeck.heldstill", path)
+
+    def drop_still(self):
+        path, self.still = self.still, None
+        if path:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
 
     def left(self):
         """Whether another window came in front of this one: Home (which Kodi switches to without asking the window)
@@ -540,6 +584,7 @@ class Controls:
                 os.remove(self.timeline_path)
             except OSError:
                 pass
+        self.drop_still()
 
 
 def has_chat(heat):

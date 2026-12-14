@@ -459,3 +459,27 @@ msgstr "Speicher fast voll"
 msgctxt "#30422"
 msgid "Held back by the recording limit"
 msgstr "Vom Aufnahmelimit zurückgehalten"
+
+msgctxt "#30123"
+msgid "General"
+msgstr "Allgemein"
+
+msgctxt "#30124"
+msgid "Language"
+msgstr "Sprache"
+
+msgctxt "#30125"
+msgid "Kodeck's texts in this language rather than Kodi's. Kodi draws its settings, these included, in its own."
+msgstr "Kodecks Texte in dieser Sprache statt in der von Kodi. Seine Einstellungen, auch diese, zeichnet Kodi in seiner eigenen."
+
+msgctxt "#30126"
+msgid "Kodi's language"
+msgstr "Kodis Sprache"
+
+msgctxt "#30127"
+msgid "English"
+msgstr "English"
+
+msgctxt "#30128"
+msgid "Deutsch"
+msgstr "Deutsch"

@@ -30,7 +30,7 @@
         <height>50</height>
         <font>font30_title</font>
         <textcolor>FFFFFFFF</textcolor>
-        <label>$ADDON[plugin.video.kodeck 30200]</label>
+        <label>$INFO[Window(Home).Property(kodeck.t30200)]</label>
       </control>
       <control type="label" id="2">
         <left>60</left>
@@ -39,7 +39,7 @@
         <height>40</height>
         <font>font13</font>
         <textcolor>FFB4B6BC</textcolor>
-        <label>$ADDON[plugin.video.kodeck 30201]</label>
+        <label>$INFO[Window(Home).Property(kodeck.t30201)]</label>
       </control>
       <control type="label" id="11">
         <left>60</left>
@@ -56,7 +56,7 @@
         <height>40</height>
         <font>font13</font>
         <textcolor>FFB4B6BC</textcolor>
-        <label>$ADDON[plugin.video.kodeck 30202]</label>
+        <label>$INFO[Window(Home).Property(kodeck.t30202)]</label>
       </control>
       <control type="label" id="10">
         <left>60</left>
@@ -86,7 +86,7 @@
         <focusedcolor>FFFFFFFF</focusedcolor>
         <texturefocus colordiffuse="FF7C3AED">kodeck-white.png</texturefocus>
         <texturenofocus colordiffuse="FF33363D">kodeck-white.png</texturenofocus>
-        <label>$ADDON[plugin.video.kodeck 30208]</label>
+        <label>$INFO[Window(Home).Property(kodeck.t30208)]</label>
         <onleft>31</onleft>
         <visible>false</visible>
       </control>
@@ -102,7 +102,7 @@
         <focusedcolor>FFFFFFFF</focusedcolor>
         <texturefocus colordiffuse="FF7C3AED">kodeck-white.png</texturefocus>
         <texturenofocus colordiffuse="FF33363D">kodeck-white.png</texturenofocus>
-        <label>$ADDON[plugin.video.kodeck 30209]</label>
+        <label>$INFO[Window(Home).Property(kodeck.t30209)]</label>
         <onright>30</onright>
       </control>
       <control type="image">
@@ -127,7 +127,7 @@
         <font>font12</font>
         <align>center</align>
         <textcolor>FFB4B6BC</textcolor>
-        <label>$ADDON[plugin.video.kodeck 30203]</label>
+        <label>$INFO[Window(Home).Property(kodeck.t30203)]</label>
       </control>
     </control>
   </controls>

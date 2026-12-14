@@ -12,7 +12,6 @@ sys.path.insert(0, str(PLUGIN / "resources" / "lib"))
 from kodeck import items  # noqa: E402
 from kodeck import layout as L  # noqa: E402
 
-ADDON = "plugin.video.kodeck"
 BACKGROUND = "FF111215"
 SIDEBAR_COLOR = "FF18191D"
 PLACEHOLDER = "FF24252B"
@@ -26,7 +25,8 @@ PAGE = "Window.Property(kodeck.page)"
 
 
 def s(string_id):
-    return "$ADDON[%s %d]" % (ADDON, string_id)
+    # Kodeck's chosen language, which kodi.texts puts on the home window; $ADDON[…] would be Kodi's
+    return "$INFO[Window(Home).Property(kodeck.t%d)]" % string_id
 
 
 def image(left, top, width, height, texture, color=None, extra=""):

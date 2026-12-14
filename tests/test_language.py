@@ -1,0 +1,65 @@
+import re
+import unittest
+from pathlib import Path
+
+from . import kodi_stubs
+
+kodi_stubs.install()
+
+from kodeck import kodi, po  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+SKINS = ROOT / "plugin.video.kodeck" / "resources" / "skins" / "default" / "1080i"
+
+
+class Po(unittest.TestCase):
+    def test_a_translation_or_else_the_english_source(self):
+        text = ('msgctxt "#30010"\nmsgid "Now"\nmsgstr "Jetzt"\n\n'
+                'msgctxt "#30011"\nmsgid "Continue watching"\nmsgstr ""\n\n'
+                'msgctxt "#30012"\nmsgid "Say \\"hi\\""\nmsgstr ""\n')
+        self.assertEqual(po.parse(text), {30010: "Jetzt", 30011: "Continue watching", 30012: 'Say "hi"'})
+
+    def test_both_languages_have_every_string(self):
+        folder = ROOT / "plugin.video.kodeck" / "resources" / "language"
+        english = po.read(folder / "resource.language.en_gb" / "strings.po")
+        german = po.read(folder / "resource.language.de_de" / "strings.po")
+        self.assertEqual(sorted(english), sorted(german))
+        self.assertEqual((english[30021], german[30021]), ("Now", "Jetzt"))
+
+
+class Language(unittest.TestCase):
+    def setUp(self):
+        self.kodi = kodi_stubs.reset()
+
+    def text(self, setting, kodi_language="en"):
+        self.kodi.settings["language"] = setting
+        self.kodi.kodi_language = kodi_language
+        kodi.texts(force=True)
+        return kodi.t(30021)
+
+    def test_the_setting_wins_over_kodis_language(self):
+        self.assertEqual(self.text("de", kodi_language="en"), "Jetzt")
+        self.assertEqual(self.text("en", kodi_language="de"), "Now")
+
+    def test_left_to_kodi_it_follows_kodi_and_falls_back_to_english(self):
+        self.assertEqual(self.text("system", kodi_language="de"), "Jetzt")
+        self.assertEqual(self.text("system", kodi_language="fr"), "Now")
+        self.assertEqual(self.text("", kodi_language="de"), "Jetzt")
+
+    def test_the_windows_get_the_texts_on_the_home_window(self):
+        self.text("de")
+        self.assertEqual(self.kodi.window["kodeck.t30400"], "LIVE")
+        self.assertEqual(self.kodi.window["kodeck.t30034"], "Kapitel")
+
+    def test_no_window_asks_kodi_for_a_text(self):
+        for xml in SKINS.glob("*.xml"):
+            self.assertNotIn("$ADDON[", xml.read_text(encoding="utf-8"), xml.name)
+        used = set()
+        for xml in SKINS.glob("*.xml"):
+            used |= {int(n) for n in re.findall(r"Window\(Home\)\.Property\(kodeck\.t(\d+)\)", xml.read_text(encoding="utf-8"))}
+        self.text("de")
+        self.assertEqual(sorted(n for n in used if "kodeck.t%d" % n not in self.kodi.window), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

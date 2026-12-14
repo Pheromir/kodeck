@@ -55,6 +55,14 @@ class Window(xbmcgui.WindowXML):
         self.states.start()
         self.open_page("home")
 
+    def show_language(self):
+        """Shows the window in the language just chosen in the settings, without leaving the page."""
+        kodi.texts(force=True)
+        sidebar = self.getControl(L.SIDEBAR_LIST)
+        for index, (_, string_id) in enumerate(PAGES):
+            sidebar.getListItem(index).setLabel(kodi.t(string_id))
+        threading.Thread(target=self.refresh, daemon=True).start()
+
     def page_item(self, page, string_id):
         item = xbmcgui.ListItem(kodi.t(string_id), offscreen=True)
         item.setArt({"icon": "kodeck-icon-%s.png" % page})
@@ -65,8 +73,11 @@ class Window(xbmcgui.WindowXML):
 
     def open_page(self, page, **query):
         if page == "settings":
+            before = kodi.language()
             kodi.ADDON.openSettings()
             self.client = kodi.client()
+            if kodi.language() != before:
+                self.show_language()
             return
         if page == "search":
             text = xbmcgui.Dialog().input(kodi.t(30017)).strip()

@@ -55,6 +55,10 @@ state = State()
 def reset():
     global state
     state = State()
+    loaded = sys.modules.get("kodeck.kodi")
+    if loaded:
+        # the texts a test chose stay with the module, a language of another test's settings
+        loaded._texts.update(language=None, strings={}, checked=0.0)
     return state
 
 
@@ -321,6 +325,7 @@ def install():
         "xbmc", LOGDEBUG=0, LOGINFO=1, LOGWARNING=2, LOGERROR=3, Monitor=Monitor, Player=Player,
         log=lambda message, level=1: state.log.append((level, message)),
         getInfoLabel=lambda label: "LibreELEC" if label == "System.FriendlyName" else "",
+        ISO_639_1=0, getLanguage=lambda form=None, region=False: getattr(state, "kodi_language", "en"),
         getCondVisibility=lambda condition: state.conditions.get(condition, False),
         executebuiltin=lambda command, wait=False: state.builtins.append(command),
         executeJSONRPC=lambda request: (state.rpc.append(__import__("json").loads(request)), '{"result": "OK"}')[1],

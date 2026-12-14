@@ -2,13 +2,15 @@
 
 import json
 import os
+import threading
+import time
 
 import xbmc
 import xbmcaddon
 import xbmcgui
 import xbmcvfs
 
-from . import api, fonts, items
+from . import api, fonts, items, po
 
 ID = "plugin.video.kodeck"
 ADDON = xbmcaddon.Addon(ID)
@@ -19,8 +21,46 @@ PLAYING = "kodeck.playing"  # home window property: what the plugin just started
 PROXY = "kodeck.proxy"  # home window property: the address of the service's playlists for running recordings
 
 
+# The languages Kodeck has texts in: a setting's value, and its strings.po
+LANGUAGES = {"en": "resource.language.en_gb", "de": "resource.language.de_de"}
+TEXT_PREFIX = "kodeck.t"  # home window properties with the chosen language's texts, for the windows' XML
+LANGUAGE_CHECK = 3  # seconds a language is used before the setting is read again
+_texts = {"language": None, "strings": {}, "checked": 0.0}
+_texts_lock = threading.Lock()
+
+
+def language():
+    """The language Kodeck's texts are in: the setting's, or Kodi's where it is left to Kodi (or one Kodeck lacks
+    texts for, which gets English)."""
+    chosen = setting("language") or "system"
+    if chosen == "system":
+        chosen = xbmc.getLanguage(xbmc.ISO_639_1) or "en"
+    return chosen if chosen in LANGUAGES else "en"
+
+
+def texts(force=False):
+    """The chosen language's texts, read again once it changed; they also go to the home window, where the windows'
+    XML takes them (Kodi's own $ADDON[…] would be in Kodi's language)."""
+    with _texts_lock:
+        now = time.monotonic()
+        if not force and _texts["language"] and now - _texts["checked"] < LANGUAGE_CHECK:
+            return _texts["strings"]
+        _texts["checked"] = now
+        chosen = language()
+        if force or chosen != _texts["language"]:
+            folder = os.path.join(PATH, "resources", "language")
+            strings = po.read(os.path.join(folder, LANGUAGES["en"], "strings.po"))
+            if chosen != "en":
+                strings.update(po.read(os.path.join(folder, LANGUAGES[chosen], "strings.po")))
+            window = home()
+            for string_id, text in strings.items():
+                window.setProperty("%s%d" % (TEXT_PREFIX, string_id), text)
+            _texts["language"], _texts["strings"] = chosen, strings
+        return _texts["strings"]
+
+
 def t(string_id):
-    return ADDON.getLocalizedString(string_id)
+    return texts().get(string_id) or ADDON.getLocalizedString(string_id)
 
 
 def recordings_text(count):

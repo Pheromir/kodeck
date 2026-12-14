@@ -459,3 +459,27 @@ msgstr ""
 msgctxt "#30422"
 msgid "Held back by the recording limit"
 msgstr ""
+
+msgctxt "#30123"
+msgid "General"
+msgstr ""
+
+msgctxt "#30124"
+msgid "Language"
+msgstr ""
+
+msgctxt "#30125"
+msgid "Kodeck's texts in this language rather than Kodi's. Kodi draws its settings, these included, in its own."
+msgstr ""
+
+msgctxt "#30126"
+msgid "Kodi's language"
+msgstr ""
+
+msgctxt "#30127"
+msgid "English"
+msgstr ""
+
+msgctxt "#30128"
+msgid "Deutsch"
+msgstr ""

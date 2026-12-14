@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.19" provider-name="Pheromir">
+<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.20" provider-name="Pheromir">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -17,7 +17,8 @@
     <license>MIT</license>
     <source>https://github.com/Pheromir/kodeck</source>
     <website>https://github.com/Pheromir/kodeck</website>
-    <news>v0.3.19: the keyboard no longer opens the sidebar, and the settings stay still at their top and bottom
+    <news>v0.3.20: a recording's page marks it watched or unwatched, which takes it out of Continue watching
+v0.3.19: the keyboard no longer opens the sidebar, and the settings stay still at their top and bottom
 v0.3.18: choices in the settings open a dropdown at their row, and the address and the search Kodeck's own keyboard, in place of Kodi's dialogs
 v0.3.17: the settings page scrolls without shaking, and a row shows its own value and switch while it has focus
 v0.3.16: Kodeck's own settings page in its window, in its language, in place of Kodi's dialog

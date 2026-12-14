@@ -483,3 +483,11 @@ msgstr ""
 msgctxt "#30128"
 msgid "Deutsch"
 msgstr ""
+
+msgctxt "#30129"
+msgid "On"
+msgstr ""
+
+msgctxt "#30130"
+msgid "Off"
+msgstr ""

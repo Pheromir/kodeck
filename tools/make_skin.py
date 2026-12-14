@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin.video.kodeck"
 sys.path.insert(0, str(PLUGIN / "resources" / "lib"))
 from kodeck import items  # noqa: E402
+from kodeck.settings_page import SWITCHES  # noqa: E402
 from kodeck import layout as L  # noqa: E402
 
 BACKGROUND = "FF111215"
@@ -135,13 +136,15 @@ def home():
 
 def grid_pages():
     width = 1920 - L.CONTENT_X
-    grid_visible = "!String.IsEqual(%s,home) + !String.IsEqual(%s,channels)" % (PAGE, PAGE)
+    grid_visible = "!String.IsEqual(%s,home) + !String.IsEqual(%s,channels) + !String.IsEqual(%s,settings)" % (
+        PAGE, PAGE, PAGE)
     return "\n".join([
         label(L.CONTENT_X, 44, width - 60, 64, "$INFO[Window.Property(kodeck.title)]", "font45_title", TEXT,
               visible("!String.IsEqual(%s,home)" % PAGE), L.TITLE),
         recordings(L.GRID, "panel", L.CONTENT_X, L.GRID_TOP, width, 1080 - L.GRID_TOP, L.GRID_ITEM, L.GRID_TILE, "grid",
                    "<orientation>vertical</orientation>" + visible(grid_visible)),
         channels(),
+        settings_page(),
         label(L.CONTENT_X, 420, width - 160, 120, "$INFO[Window.Property(kodeck.empty)]", "font13", MUTED,
               "<align>center</align><wrapmultiline>true</wrapmultiline>"
               + visible("!String.IsEmpty(Window.Property(kodeck.empty))"), L.EMPTY),
@@ -175,6 +178,76 @@ def channels():
             '<onleft>%d</onleft><orientation>vertical</orientation><scrolltime tween="cubic" easing="out">220</scrolltime>'
             '%s\n%s\n</control>' % (L.CHANNELS, L.CONTENT_X, L.GRID_TOP, 1920 - L.CONTENT_X, 1080 - L.GRID_TOP,
                                     L.SIDEBAR_LIST, visible("String.IsEqual(%s,channels)" % PAGE), "\n".join(layouts)))
+
+
+def settings_page():
+    """Kodeck's own settings (see kodeck/settings_page.py): a group's heading, then a row per setting with its
+    value or a switch; the focused row's help stands beside the list. A row's properties heading and toggle are
+    "true" or empty, set once: a list's layout neither takes String.IsEqual of a property against a word nor
+    evaluates a visibility again when the property changes. Nor does it show a changed item's values anew, in its
+    row or through Container(…).ListItem, before the focus moves: the focused row's value and switch are the
+    window's (SETTINGS_FOCUS, see focused_value_and_switch), at the row the window moves them to."""
+    w, h = L.SETTINGS_ROW
+    heading = "!String.IsEmpty(ListItem.Property(heading))"
+    toggle = "!String.IsEmpty(ListItem.Property(toggle))"
+
+    def row(focused):
+        parts = []
+        if focused:
+            parts.append('<control type="image"><left>0</left><top>6</top><width>%d</width><height>%d</height>'
+                         '<texture border="20" colordiffuse="FF2A2B31">kodeck-pill.png</texture>%s</control>'
+                         % (w, h - 12, visible("Control.HasFocus(%d) + !%s" % (L.SETTINGS, heading))))
+        # a dimmed row (off) comes with its colour in its text
+        parts += [
+            label(24, 26, w - 48, 60, "$INFO[ListItem.Label]", "font25_title", MUTED, visible(heading)),
+            label(28, 0, w - 520, h, "$INFO[ListItem.Label]", "font13", TEXT,
+                  "<aligny>center</aligny>" + visible("!" + heading)),
+        ]
+        if not focused:
+            parts += value_and_switch("ListItem.Label2", "ListItem.Property(switch)", "!%s + !%s" % (heading, toggle))
+        return "\n".join(parts)
+
+    shown = visible("String.IsEqual(%s,settings)" % PAGE)
+    return "\n".join([
+        '<control type="list" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+        '<onleft>%d</onleft><orientation>vertical</orientation><scrolltime tween="cubic" easing="out">200</scrolltime>%s\n'
+        '<itemlayout width="%d" height="%d">\n%s\n</itemlayout>\n<focusedlayout width="%d" height="%d">\n%s\n'
+        '</focusedlayout>\n</control>'
+        % (L.SETTINGS, L.CONTENT_X, L.GRID_TOP, w, 1080 - L.GRID_TOP - 40, L.SIDEBAR_LIST, shown,
+           w, h, row(False), w, h, row(True)),
+        '<control type="textbox"><left>%d</left><top>%d</top><width>%d</width><height>400</height><font>font12</font>'
+        '<textcolor>%s</textcolor><label>$INFO[Container(%d).ListItem.Property(help)]</label>%s</control>'
+        % (L.CONTENT_X + w + L.SETTINGS_HELP, L.GRID_TOP + 6, 1920 - (L.CONTENT_X + w + L.SETTINGS_HELP) - 80,
+           MUTED, L.SETTINGS, shown),
+        '<control type="group" id="%d"><left>%d</left><top>%d</top>%s\n%s\n</control>'
+        % (L.SETTINGS_FOCUS, L.CONTENT_X, L.GRID_TOP, shown, "\n".join(focused_value_and_switch())),
+    ])
+
+
+def focused_value_and_switch():
+    """The focused settings row's value and switch, from the window's properties. Each switch picture is a control
+    of its own, shown by the property: a picture named by one changed only with the property's next change."""
+    w, h = L.SETTINGS_ROW
+    parts = [label(w - 28 - 460, 0, 460, h, "$INFO[Window.Property(kodeck.settingvalue)]", "font12", MUTED,
+                   "<align>right</align><aligny>center</aligny>")]
+    # numbered from 1 (settings_page.switch_number): a number compares where a word didn't
+    for number, picture in enumerate(SWITCHES, 1):
+        parts.append('<control type="image"><left>%d</left><top>%d</top><width>68</width><height>36</height>'
+                     '<texture>%s</texture>%s</control>'
+                     % (w - 28 - 68, (h - 36) // 2, picture,
+                        visible("String.IsEqual(Window.Property(kodeck.settingswitch),%d)" % number)))
+    return parts
+
+
+def value_and_switch(value, switch, value_shown):
+    """A settings row's value (right-aligned) and its switch's picture, from these infolabels."""
+    w, h = L.SETTINGS_ROW
+    return [
+        label(w - 28 - 460, 0, 460, h, "$INFO[%s]" % value, "font12", MUTED,
+              "<align>right</align><aligny>center</aligny>" + visible(value_shown)),
+        '<control type="image"><left>%d</left><top>%d</top><width>68</width><height>36</height>'
+        '<texture>$INFO[%s]</texture></control>' % (w - 28 - 68, (h - 36) // 2, switch),
+    ]
 
 
 def preview(control_id, tile_size, name):

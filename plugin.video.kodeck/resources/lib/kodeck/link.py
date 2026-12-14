@@ -1,10 +1,11 @@
 import threading
 import time
+from urllib.parse import urlsplit
 
 import xbmc
 import xbmcgui
 
-from . import device, kodi, qr
+from . import api, device, kodi, qr
 from .api import ApiError, Unreachable
 
 CODE, ADDRESS, STATUS, QR_CODE = 10, 11, 12, 20
@@ -99,3 +100,34 @@ def link(client):
         kodi.set_setting("token", token)
         kodi.notify(kodi.t(30205))
     return token
+
+
+def ask_address():
+    """The server's address, asked for the first time; None when the viewer gives none."""
+    address = api.normalize_base(xbmcgui.Dialog().input(kodi.t(30101), "https://"))
+    if not urlsplit(address).netloc:
+        return None
+    kodi.set_setting("server_url", address)
+    return address
+
+
+def relink():
+    """Links this device anew, from the settings: asks for the address first where there is none."""
+    if not kodi.setting("server_url").strip() and not ask_address():
+        return
+    client = kodi.client()
+    client.token = None
+    try:
+        if not client.get("/auth/me").get("protected"):
+            xbmcgui.Dialog().ok(kodi.t(30200), kodi.t(30210))
+            return
+    except (api.ApiError, api.Unreachable) as e:
+        xbmcgui.Dialog().ok(kodi.t(30200), kodi.explain(e))
+        return
+    link(client)
+
+
+def unlink():
+    """Forgets this device's token; Tapedeck's list of devices still has it until removed there."""
+    kodi.set_setting("token", "")
+    kodi.notify(kodi.t(30212))

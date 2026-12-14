@@ -189,7 +189,7 @@
 </control>
 </control>
 <control type="label" id="201"><left>168</left><top>44</top><width>1692</width><height>64</height><font>font45_title</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window.Property(kodeck.title)]</label><visible>!String.IsEqual(Window.Property(kodeck.page),home)</visible></control>
-<control type="panel" id="500"><left>163</left><top>145</top><width>1757</width><height>940</height><onleft>100</onleft><scrolltime tween="cubic" easing="out">220</scrolltime><orientation>vertical</orientation><visible>!String.IsEqual(Window.Property(kodeck.page),home) + !String.IsEqual(Window.Property(kodeck.page),channels)</visible>
+<control type="panel" id="500"><left>163</left><top>145</top><width>1757</width><height>940</height><onleft>100</onleft><scrolltime tween="cubic" easing="out">220</scrolltime><orientation>vertical</orientation><visible>!String.IsEqual(Window.Property(kodeck.page),home) + !String.IsEqual(Window.Property(kodeck.page),channels) + !String.IsEqual(Window.Property(kodeck.page),settings)</visible>
 <itemlayout width="432" height="320">
 <control type="group"><left>5</left><top>5</top>
 <control type="image"><left>0</left><top>0</top><width>400</width><height>225</height><texture diffuse="kodeck-mask-grid.png" colordiffuse="FF24252B">kodeck-white.png</texture></control>
@@ -264,6 +264,27 @@
 <control type="label"><left>0</left><top>248</top><width>288</width><height>30</height><font>font10</font><textcolor>FF9A9CA3</textcolor><label>$INFO[ListItem.Label2]</label><align>center</align></control>
 <control type="image"><left>44</left><top>5</top><width>200</width><height>200</height><texture colordiffuse="FF7C3AED">kodeck-focus-channel.png</texture><visible>Control.HasFocus(510)</visible></control>
 </focusedlayout>
+</control>
+<control type="list" id="520"><left>168</left><top>150</top><width>1080</width><height>890</height><onleft>100</onleft><orientation>vertical</orientation><scrolltime tween="cubic" easing="out">200</scrolltime><visible>String.IsEqual(Window.Property(kodeck.page),settings)</visible>
+<itemlayout width="1080" height="92">
+<control type="label"><left>24</left><top>26</top><width>1032</width><height>60</height><font>font25_title</font><textcolor>FF9A9CA3</textcolor><label>$INFO[ListItem.Label]</label><visible>!String.IsEmpty(ListItem.Property(heading))</visible></control>
+<control type="label"><left>28</left><top>0</top><width>560</width><height>92</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label><aligny>center</aligny><visible>!!String.IsEmpty(ListItem.Property(heading))</visible></control>
+<control type="label"><left>592</left><top>0</top><width>460</width><height>92</height><font>font12</font><textcolor>FF9A9CA3</textcolor><label>$INFO[ListItem.Label2]</label><align>right</align><aligny>center</aligny><visible>!!String.IsEmpty(ListItem.Property(heading)) + !!String.IsEmpty(ListItem.Property(toggle))</visible></control>
+<control type="image"><left>984</left><top>28</top><width>68</width><height>36</height><texture>$INFO[ListItem.Property(switch)]</texture></control>
+</itemlayout>
+<focusedlayout width="1080" height="92">
+<control type="image"><left>0</left><top>6</top><width>1080</width><height>80</height><texture border="20" colordiffuse="FF2A2B31">kodeck-pill.png</texture><visible>Control.HasFocus(520) + !!String.IsEmpty(ListItem.Property(heading))</visible></control>
+<control type="label"><left>24</left><top>26</top><width>1032</width><height>60</height><font>font25_title</font><textcolor>FF9A9CA3</textcolor><label>$INFO[ListItem.Label]</label><visible>!String.IsEmpty(ListItem.Property(heading))</visible></control>
+<control type="label"><left>28</left><top>0</top><width>560</width><height>92</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label><aligny>center</aligny><visible>!!String.IsEmpty(ListItem.Property(heading))</visible></control>
+</focusedlayout>
+</control>
+<control type="textbox"><left>1308</left><top>156</top><width>532</width><height>400</height><font>font12</font><textcolor>FF9A9CA3</textcolor><label>$INFO[Container(520).ListItem.Property(help)]</label><visible>String.IsEqual(Window.Property(kodeck.page),settings)</visible></control>
+<control type="group" id="521"><left>168</left><top>150</top><visible>String.IsEqual(Window.Property(kodeck.page),settings)</visible>
+<control type="label"><left>592</left><top>0</top><width>460</width><height>92</height><font>font12</font><textcolor>FF9A9CA3</textcolor><label>$INFO[Window.Property(kodeck.settingvalue)]</label><align>right</align><aligny>center</aligny></control>
+<control type="image"><left>984</left><top>28</top><width>68</width><height>36</height><texture>kodeck-switch-on.png</texture><visible>String.IsEqual(Window.Property(kodeck.settingswitch),1)</visible></control>
+<control type="image"><left>984</left><top>28</top><width>68</width><height>36</height><texture>kodeck-switch-off.png</texture><visible>String.IsEqual(Window.Property(kodeck.settingswitch),2)</visible></control>
+<control type="image"><left>984</left><top>28</top><width>68</width><height>36</height><texture>kodeck-switch-on-dim.png</texture><visible>String.IsEqual(Window.Property(kodeck.settingswitch),3)</visible></control>
+<control type="image"><left>984</left><top>28</top><width>68</width><height>36</height><texture>kodeck-switch-off-dim.png</texture><visible>String.IsEqual(Window.Property(kodeck.settingswitch),4)</visible></control>
 </control>
 <control type="label" id="203"><left>168</left><top>420</top><width>1592</width><height>120</height><font>font13</font><textcolor>FF9A9CA3</textcolor><label>$INFO[Window.Property(kodeck.empty)]</label><align>center</align><wrapmultiline>true</wrapmultiline><visible>!String.IsEmpty(Window.Property(kodeck.empty))</visible></control>
 <control type="group" id="900"><left>0</left><top>0</top><visible>String.IsEqual(Window.Property(kodeck.preview),900)</visible><control type="image" id="902"><left>5</left><top>5</top><width>352</width><height>198</height><aspectratio>scale</aspectratio><texture diffuse="kodeck-mask-row.png"></texture></control><control type="image"><left>0</left><top>0</top><width>362</width><height>208</height><texture colordiffuse="FF7C3AED">kodeck-focus-row.png</texture></control></control>

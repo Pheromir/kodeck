@@ -4,11 +4,12 @@ import os
 import shutil
 import threading
 import time
+from urllib.parse import urlsplit
 
 import xbmc
 import xbmcgui
 
-from . import api, detail, items, kodi, link, playback
+from . import api, detail, items, kodi, link, playback, settings_page
 from .sheets import Sheets
 from . import layout as L
 
@@ -24,6 +25,9 @@ PREVIEW_DELAY = 0.9  # seconds on a tile before its preview starts, so scrolling
 FRAME_SECS = 1.0
 STATES_SECS = 30  # how often running recordings, their states (reconnecting …) and pictures are asked for again
 TILES = L.ROW_LISTS + (L.GRID,)
+DIMMED = "FF6A6B70"  # a setting that has no effect while the one it needs is off
+REDRAW_FRAME = 0.05  # long enough for Kodi to draw a frame
+LISTS = TILES + (L.CHANNELS, L.SETTINGS)  # what keeps its place when a page is loaded again
 
 
 class Window(xbmcgui.WindowXML):
@@ -72,13 +76,6 @@ class Window(xbmcgui.WindowXML):
     # -- pages
 
     def open_page(self, page, **query):
-        if page == "settings":
-            before = kodi.language()
-            kodi.ADDON.openSettings()
-            self.client = kodi.client()
-            if kodi.language() != before:
-                self.show_language()
-            return
         if page == "search":
             text = xbmcgui.Dialog().input(kodi.t(30017)).strip()
             if not text:
@@ -103,7 +100,7 @@ class Window(xbmcgui.WindowXML):
         self.played_from = None
         try:
             with self.loading:
-                positions = {cid: self.getControl(cid).getSelectedPosition() for cid in TILES + (L.CHANNELS,)}
+                positions = {cid: self.getControl(cid).getSelectedPosition() for cid in LISTS}
                 self.load()
                 for cid, position in positions.items():
                     if position > 0:
@@ -111,14 +108,14 @@ class Window(xbmcgui.WindowXML):
         except (api.ApiError, api.Unreachable) as e:
             kodi.log("Refreshing %s failed: %s" % (self.page, e), xbmc.LOGWARNING)
             return
-        if focus in TILES + (L.CHANNELS,) and self.getControl(focus).size():
+        if focus in LISTS and self.getControl(focus).size():
             self.setFocusId(focus)
 
     def load(self):
         loaders = {
             "home": self.load_home, "live": self.load_live, "continue": self.load_continue,
             "library": self.load_history, "starred": self.load_history, "channel": self.load_history,
-            "search": self.load_history, "channels": self.load_channels,
+            "search": self.load_history, "channels": self.load_channels, "settings": self.load_settings,
         }
         self.fetch(loaders[self.page])
 
@@ -199,6 +196,100 @@ class Window(xbmcgui.WindowXML):
         control.addItems(listed)
         self.entries[L.CHANNELS] = channels
         self.setProperty("kodeck.empty", "" if channels else kodi.t(30024))
+
+    def setting_values(self):
+        return {entry["id"]: kodi.setting(entry["id"]) for entry in settings_page.entries()
+                if entry["kind"] != "action"}
+
+    def load_settings(self):
+        self.setProperty("kodeck.title", kodi.t(30023))
+        rows = settings_page.rows(self.setting_values(), kodi.t)
+        control = self.getControl(L.SETTINGS)
+        control.reset()
+        control.addItems([self.setting_item(row) for row in rows])
+        self.entries[L.SETTINGS] = rows
+
+    @staticmethod
+    def setting_item(row, item=None):
+        item = item or xbmcgui.ListItem(offscreen=True)
+        dim = "[COLOR %s]%%s[/COLOR]" % DIMMED if row["off"] else "%s"
+        item.setLabel(dim % row["label"])
+        item.setLabel2(dim % row["value"])
+        item.setProperty("help", row["help"])
+        # see make_skin.settings_page: set once, "true" or empty
+        item.setProperty("heading", "true" if row["kind"] == "heading" else "")
+        item.setProperty("toggle", "true" if row["kind"] == "toggle" else "")
+        item.setProperty("switch", settings_page.switch_picture(row))
+        return item
+
+    def show_settings(self):
+        """Shows the settings' values again, row by row, so the focus stays where it is."""
+        rows = settings_page.rows(self.setting_values(), kodi.t)
+        control = self.getControl(L.SETTINGS)
+        for index, row in enumerate(rows):
+            if index < control.size():
+                self.setting_item(row, control.getListItem(index))
+        self.entries[L.SETTINGS] = rows
+        self.follow_settings_focus()
+
+    def follow_settings_focus(self):
+        """Puts the focused settings row's value and switch over it, from the window's properties: Kodi shows a
+        changed item anew only once the focus has moved (see make_skin.settings_page)."""
+        rows = self.entries.get(L.SETTINGS) or []
+        index = self.getControl(L.SETTINGS).getSelectedPosition()
+        row = rows[index] if 0 <= index < len(rows) else None
+        dim = "[COLOR %s]%%s[/COLOR]" % DIMMED if row and row["off"] else "%s"
+        value = row["value"] if row and row["kind"] not in ("heading", "toggle") and row["value"] else ""
+        self.setProperty("kodeck.settingvalue", dim % value if value else "")
+        self.setProperty("kodeck.settingswitch", settings_page.switch_number(row))
+        position = int(xbmc.getInfoLabel("Container(%d).Position" % L.SETTINGS) or 0)
+        self.getControl(L.SETTINGS_FOCUS).setPosition(L.CONTENT_X, L.GRID_TOP + position * L.SETTINGS_ROW[1])
+        self.redraw_settings()
+
+    def redraw_settings(self):
+        """Kodi draws again only what it saw change, and a changed property or item isn't seen: the page would show
+        what it was until the next key. A control moved for a frame and back is."""
+        position = int(xbmc.getInfoLabel("Container(%d).Position" % L.SETTINGS) or 0)
+        moved = [(self.getControl(L.SETTINGS), L.CONTENT_X, L.GRID_TOP),
+                 (self.getControl(L.SETTINGS_FOCUS), L.CONTENT_X, L.GRID_TOP + position * L.SETTINGS_ROW[1])]
+        for control, x, y in moved:
+            control.setPosition(x, y + 1)
+        time.sleep(REDRAW_FRAME)
+        for control, x, y in moved:
+            control.setPosition(x, y)
+
+    def change_setting(self, position):
+        """Changes the setting on row `position`: a switch flips, a choice and the address ask, an action runs."""
+        rows = self.entries.get(L.SETTINGS) or []
+        if not 0 <= position < len(rows) or rows[position]["kind"] == "heading" or rows[position]["off"]:
+            return
+        entry = next(e for e in settings_page.entries() if e["id"] == rows[position]["id"])
+        language = kodi.language()
+        value = kodi.setting(entry["id"])
+        if entry["kind"] == "toggle":
+            kodi.set_setting(entry["id"], settings_page.toggled(value))
+        elif entry["kind"] == "choice":
+            options = entry["options"]
+            chosen = xbmcgui.Dialog().select(kodi.t(entry["label"]),
+                                             [settings_page.option_text(label, option, kodi.t) for option, label in options],
+                                             preselect=next((i for i, (option, _) in enumerate(options) if option == value), -1))
+            if chosen < 0:
+                return
+            kodi.set_setting(entry["id"], options[chosen][0])
+        elif entry["kind"] == "text":
+            address = api.normalize_base(xbmcgui.Dialog().input(kodi.t(entry["label"]), value or "https://"))
+            if not urlsplit(address).netloc:
+                return
+            kodi.set_setting(entry["id"], address)
+        elif entry["id"] == "link":
+            link.relink()
+        else:
+            link.unlink()
+        self.client = kodi.client()
+        if kodi.language() != language:
+            self.show_language()
+        else:
+            self.show_settings()
 
     def fill(self, control_id, entries):
         now = int(time.time())
@@ -346,6 +437,12 @@ class Window(xbmcgui.WindowXML):
             self.setFocusId(self.rows[0])
         elif self.page == "channels" and self.getControl(L.CHANNELS).size():
             self.setFocusId(L.CHANNELS)
+        elif self.page == "settings":
+            control = self.getControl(L.SETTINGS)
+            rows = self.entries.get(L.SETTINGS) or []
+            control.selectItem(settings_page.step_past_headings(rows, control.getSelectedPosition(), 1))
+            self.setFocusId(L.SETTINGS)
+            self.follow_settings_focus()
         elif self.page not in ("home", "channels") and self.getControl(L.GRID).size():
             self.setFocusId(L.GRID)
         else:
@@ -368,6 +465,15 @@ class Window(xbmcgui.WindowXML):
                 self.setFocusId(L.SIDEBAR_LIST)
         elif action_id == xbmcgui.ACTION_MOVE_RIGHT and focus == L.SIDEBAR_LIST:
             self.focus_content()
+        elif action_id in (xbmcgui.ACTION_MOVE_UP, xbmcgui.ACTION_MOVE_DOWN) and focus == L.SETTINGS:
+            # a group's heading is no setting: the focus passes it
+            control = self.getControl(L.SETTINGS)
+            step = -1 if action_id == xbmcgui.ACTION_MOVE_UP else 1
+            rows = self.entries.get(L.SETTINGS) or []
+            position = settings_page.step_past_headings(rows, control.getSelectedPosition(), step)
+            if position != control.getSelectedPosition():
+                control.selectItem(position)
+            self.follow_settings_focus()
         elif action_id in (xbmcgui.ACTION_MOVE_UP, xbmcgui.ACTION_MOVE_DOWN) and focus in self.rows:
             step = -1 if action_id == xbmcgui.ACTION_MOVE_UP else 1
             index = self.rows.index(focus) + step
@@ -397,6 +503,8 @@ class Window(xbmcgui.WindowXML):
         elif control_id == L.CHANNELS:
             channel = self.entries[L.CHANNELS][self.getControl(L.CHANNELS).getSelectedPosition()]
             self.open_page("channel", login=channel["login"], name=channel["name"])
+        elif control_id == L.SETTINGS:
+            self.change_setting(self.getControl(L.SETTINGS).getSelectedPosition())
 
     def open_detail(self, entry):
         try:

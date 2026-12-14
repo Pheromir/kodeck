@@ -177,6 +177,21 @@ def shade(path, top, width=8, height=256, strongest=215):
     image.save(path, optimize=True)
 
 
+def switch(path, on, dim, width=68, height=36, knob=28):
+    """A settings row's switch, whole: a list's layout shows a property's picture anew when it changes, but not a
+    control whose visibility depends on one (see make_skin.settings_page)."""
+    big_w, big_h, inset = width * SCALE, height * SCALE, (height - knob) // 2 * SCALE
+    image = Image.new("RGBA", (big_w, big_h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    alpha = 110 if dim else 255
+    draw.rounded_rectangle((0, 0, big_w - 1, big_h - 1), big_h / 2,
+                           fill=(VIOLET if on else (58, 59, 66)) + (alpha,))
+    left = big_w - inset - knob * SCALE if on else inset
+    draw.ellipse((left, inset, left + knob * SCALE, inset + knob * SCALE),
+                 fill=((255, 255, 255) if on else (154, 156, 163)) + (alpha,))
+    save(image, path, (width, height))
+
+
 def dot(path, size=80):
     image = Image.new("RGBA", (size * SCALE, size * SCALE), (0, 0, 0, 0))
     ImageDraw.Draw(image).ellipse((0, 0, size * SCALE - 1, size * SCALE - 1), fill=WHITE)
@@ -276,6 +291,9 @@ def player_art(media):
     shade(media / "kodeck-shade-top.png", True)
     shade(media / "kodeck-shade-bottom.png", False)
     dot(media / "kodeck-dot.png")
+    for on in (True, False):
+        for dim in (False, True):
+            switch(media / ("kodeck-switch-%s%s.png" % ("on" if on else "off", "-dim" if dim else "")), on, dim)
     icons = {"play": osd_play, "pause": osd_pause, "back": osd_back, "forward": osd_forward, "previous": osd_previous,
              "next": osd_next, "highlight": osd_highlight, "moments": osd_moments, "bookmark": osd_bookmark,
              "chat": osd_chat, "theater": osd_theater, "subtitles": osd_subtitles, "stop": osd_stop}

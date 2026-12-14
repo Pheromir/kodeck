@@ -39,9 +39,11 @@ Kodi then sends its own token with every request. To sign it out, remove it in T
 
 ## Settings
 
+**Settings** in Kodeck's sidebar opens its own settings page, in Kodeck's language: a switch flips with OK, a choice and the address ask, linking and unlinking run from there. Kodi's own settings dialog (the add-on's context menu) shows the same settings, in Kodi's language.
+
 | Setting | |
 |---|---|
-| Language | Kodeck's texts in English or German, or in Kodi's language (English where Kodeck has none for it). Kodi draws the settings themselves in its own |
+| Language | Kodeck's texts in English or German, or in Kodi's language (English where Kodeck has none for it) |
 | Tapedeck address | Where Kodi reaches Tapedeck |
 | Check the TLS certificate | Off only for a server with a self-signed certificate |
 | Recordings per page | 25 to 200 |

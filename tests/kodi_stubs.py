@@ -129,6 +129,9 @@ class ListItem:
     def setLabel(self, label):
         self.label = label
 
+    def setLabel2(self, label):
+        self.label2 = label
+
     def getPath(self):
         return self.path
 

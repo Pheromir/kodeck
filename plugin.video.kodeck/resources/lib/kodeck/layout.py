@@ -24,6 +24,12 @@ GRID_TOP = 150
 GRID_COLUMNS = 4
 
 CHANNELS = 510
+
+# Kodeck's own settings: a list of rows under the page's title, the focused row's help beside it
+SETTINGS = 520
+SETTINGS_ROW = (1080, 92)
+SETTINGS_HELP = 60  # the gap between the list and the help beside it
+SETTINGS_FOCUS = 521  # the focused row's value and switch, which the window draws over the row
 CHANNEL_PICTURE = 190
 CHANNEL_ITEM = (288, 300)
 

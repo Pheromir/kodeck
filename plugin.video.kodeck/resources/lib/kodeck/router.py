@@ -25,18 +25,9 @@ def plugin_url(route, **params):
     return BASE + route + ("?" + query if query else "")
 
 
-def ask_address():
-    """The server's address, asked for the first time; None when the viewer gives none."""
-    address = api.normalize_base(xbmcgui.Dialog().input(kodi.t(30101), "https://"))
-    if not urlsplit(address).netloc:
-        return None
-    kodi.set_setting("server_url", address)
-    return address
-
-
 def connect():
     """A client the server answers, linking this device first where it has to; None when the viewer gives up."""
-    if not kodi.setting("server_url").strip() and not ask_address():
+    if not kodi.setting("server_url").strip() and not link.ask_address():
         return None
     client = kodi.client()
     if client.token:
@@ -161,26 +152,6 @@ def play(client, handle, params):
     xbmcplugin.setResolvedUrl(handle, True, item)
 
 
-def relink():
-    if not kodi.setting("server_url").strip() and not ask_address():
-        return
-    client = kodi.client()
-    client.token = None
-    try:
-        if not client.get("/auth/me").get("protected"):
-            xbmcgui.Dialog().ok(kodi.t(30200), kodi.t(30210))
-            return
-    except (api.ApiError, api.Unreachable) as e:
-        xbmcgui.Dialog().ok(kodi.t(30200), kodi.explain(e))
-        return
-    link.link(client)
-
-
-def unlink():
-    kodi.set_setting("token", "")
-    kodi.notify(kodi.t(30212))
-
-
 VIEWS = {
     "": show_root,
     "recordings": show_recordings,
@@ -190,7 +161,7 @@ VIEWS = {
     "search": show_search,
     "play": play,
 }
-ACTIONS = {"link": relink, "unlink": unlink}
+ACTIONS = {"link": link.relink, "unlink": link.unlink}
 
 
 def fail(handle, route):

@@ -77,7 +77,7 @@ Turning HTTP/2 off for Tapedeck's host in the proxy works too.
 - The token is sent to Tapedeck's host only, not to one a redirect leads to. With **Check the TLS certificate** off, nothing proves that host is Tapedeck.
 - The service's playlists for running recordings answer on 127.0.0.1 only, under an address with a secret of this Kodi session.
 - The repository gives a SHA-256 hash for each ZIP, which Kodi checks after downloading.
-- Emotes in the chat come from Twitch's and YouTube's servers and, with **Emotes in the chat** on *All*, from 7TV, BetterTTV and FrankerFaceZ: they see this device's address and which channel's recording plays, nothing of Tapedeck. *None* asks none of them.
+- Emotes in the chat come from Twitch's and YouTube's servers and, with **Emotes in the chat** on *All*, from 7TV, BetterTTV and FrankerFaceZ: they see this device's address and which channel's recording plays, nothing of Tapedeck. What was fetched is kept in Kodi's temp folder (`kodeck/emotes`), so they are asked only for what this device hasn't got: a picture once, a channel's lists every 6 hours; what wasn't used for 30 days goes. *None* asks none of them.
 
 ## Development
 

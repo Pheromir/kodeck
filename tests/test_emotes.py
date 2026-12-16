@@ -90,8 +90,15 @@ class Pictures(unittest.TestCase):
 class Loading(unittest.TestCase):
     def setUp(self):
         self.state = kodi_stubs.reset()
-        emotes.Emotes.LISTS.clear()
+        self.forget()
         self.asked = []
+        self.now = 1000.0
+
+    def forget(self):
+        """As Kodi started anew: nothing in memory, what is on disk stays."""
+        emotes.Emotes.LISTS.clear()
+        emotes.Emotes.PICTURES.clear()
+        emotes.Emotes.tidied = False
 
     def make(self, which=emotes.ALL, answers=None, pictures=None):
         answers = answers if answers is not None else {}
@@ -108,7 +115,7 @@ class Loading(unittest.TestCase):
                 raise OSError("down")
             return pictures[url]
         return emotes.Emotes({"login": "teosgame", "user_id": "981"}, which, True, os.path.join(self.state.temp, "e"),
-                             fetch_json, fetch_bytes, clock=lambda: 1000.0)
+                             fetch_json, fetch_bytes, clock=lambda: self.now)
 
     def test_lists_a_channel_has_and_the_ones_that_fail(self):
         found = self.make(answers={"https://7tv.io/v3/users/twitch/981": SEVEN,
@@ -142,6 +149,54 @@ class Loading(unittest.TestCase):
         self.assertIsNone(found.picture(Emote(emotes.TWITCH % ("9", "default"))))  # failed: stays a word
         self.assertFalse(found.want(messages))  # nothing to fetch again
         self.assertEqual(self.asked.count(url), 1)
+
+    def test_pictures_on_disk_are_not_fetched_again(self):
+        url = emotes.TWITCH % ("25", "default")
+        message = [{"text": "Kappa", "emotes": "25:0-4"}]
+        first = self.make(emotes.PLATFORM, pictures={url: PNG})
+        first.want(message)
+        first.load_pictures()
+        self.forget()
+        again = self.make(emotes.PLATFORM, pictures={})  # the service is down now: it isn't asked
+        again.want(message)
+        again.load_pictures()
+        self.assertEqual(again.picture(Emote(url))[1:], (56, 28))
+        self.assertEqual(self.asked, [url])
+
+    def test_lists_on_disk_until_they_are_old(self):
+        readers = {emotes.seventv: SEVEN, emotes.bttv: BTTV, emotes.ffz: FFZ}
+        answers = {url: readers[reader] for url, reader in emotes.sources("twitch", "981")}
+        self.make(answers=answers).load_sets()
+        asked = len(self.asked)
+        self.forget()
+        found = self.make(answers={})
+        found.load_sets()
+        self.assertEqual(len(self.asked), asked)  # from disk
+        self.assertEqual(found.named["SteerR"].url, "https://cdn.7tv.app/emote/B/2x.gif")
+        self.forget()
+        self.now += emotes.SETS_FOR + 1
+        self.make(answers=answers).load_sets()
+        self.assertEqual(len(self.asked), 2 * asked)  # old: asked again
+
+    def test_a_list_that_failed_is_asked_for_again_later(self):
+        self.make().load_sets()
+        asked = len(self.asked)
+        self.make().load_sets()
+        self.assertEqual(len(self.asked), asked)  # not right away
+        self.now += emotes.FAILED_AGAIN + 1
+        self.make().load_sets()
+        self.assertEqual(len(self.asked), 2 * asked)
+
+    def test_what_nobody_used_for_long_goes(self):
+        folder = os.path.join(self.state.temp, "e")
+        os.makedirs(folder)
+        old, new = os.path.join(folder, "old.png"), os.path.join(folder, "new.png")
+        for path in (old, new):
+            with open(path, "wb") as f:
+                f.write(PNG)
+        os.utime(old, (1, 1))
+        self.make(emotes.PLATFORM).load_sets()
+        self.assertEqual(os.listdir(folder), ["new.png"])
 
 
 if __name__ == "__main__":

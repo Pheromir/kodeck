@@ -5,6 +5,7 @@ animated ones, since Kodi plays animated GIFs but neither animated WebP nor APNG
 is off. Nothing here imports Kodi: fetching is handed in."""
 
 import hashlib
+import json
 import os
 import re
 import struct
@@ -13,6 +14,8 @@ import time
 
 ALL, PLATFORM, OFF = "all", "platform", "off"  # the setting chat_emotes: which emotes are pictures
 SETS_FOR = 6 * 3600  # seconds a channel's third-party emotes are kept before they are asked for again
+FAILED_AGAIN = 600  # seconds before a list that failed (a service down) is asked for again
+KEEP_FOR = 30 * 86400  # seconds a picture or list nobody used is kept on disk
 TWITCH = "https://static-cdn.jtvnw.net/emoticons/v2/%s/%s/dark/2.0"
 WORDS = re.compile(r"(\s+|:[\w-]+:)")  # YouTube's emoji can follow each other without a blank (":a::b:")
 
@@ -170,13 +173,23 @@ def picture_size(data):
 EXTENSIONS = {b"\x89PNG": ".png", b"GIF8": ".gif", b"RIFF": ".webp", b"\xff\xd8\xff": ".jpg"}
 
 
+def file_name(url):
+    return hashlib.sha1(url.encode()).hexdigest()[:20]
+
+
 class Emotes:
     """A recording's emotes for the player's chat. `fetch_json(url)` and `fetch_bytes(url)` ask the network (and
-    raise for what fails), `folder` keeps the pictures. `named` is ready once `load_sets` ran (`lists` counts that);
-    a picture is ready once `load_pictures` fetched it (`generation` counts those)."""
+    raise for what fails), `folder` keeps the pictures and lists. `named` is ready once `load_sets` ran (`lists`
+    counts that); a picture is ready once `load_pictures` has it (`generation` counts those).
 
-    LISTS = {}  # (url, animated): (when, emotes), for every player while Kodi runs
-    LISTS_LOCK = threading.Lock()
+    What was fetched once is kept on disk, so that another recording, or Kodi started anew, asks the services only
+    for what it hasn't got: a picture for good (its address names its version), a channel's lists for SETS_FOR.
+    What nobody used for KEEP_FOR goes."""
+
+    LISTS = {}  # (url, animated): (when, emotes, whether it came), for every player while Kodi runs
+    PICTURES = {}  # url: (path, width, height), the same
+    SHARED_LOCK = threading.Lock()
+    tidied = False  # once while Kodi runs
 
     def __init__(self, entry, which, animated, folder, fetch_json, fetch_bytes, clock=time.time):
         self.which, self.animated, self.folder = which, animated, folder
@@ -192,24 +205,74 @@ class Emotes:
         self.lists = 0  # counts the times the lists came
 
     def load_sets(self):
-        """The third-party emotes of the recording's channel, where wanted; a list that fails is left out."""
+        """The third-party emotes of the recording's channel, where wanted: from memory, else from disk, else asked
+        for and kept on both. A list that fails is left out, and asked for again after FAILED_AGAIN."""
+        self.tidy()
         if self.which != ALL:
             return
         named = {}
         for url, reader in sources(self.platform, self.user_id):
             key = (url, self.animated)
-            with self.LISTS_LOCK:
+            with self.SHARED_LOCK:
                 kept = self.LISTS.get(key)
-            if kept is None or self.clock() - kept[0] > SETS_FOR:
+            if not self.fresh(kept):
+                kept = self.read_list(key)
+            if not self.fresh(kept):
                 try:
-                    kept = (self.clock(), reader(self.fetch_json(url), self.animated))
+                    kept = (self.clock(), reader(self.fetch_json(url), self.animated), True)
+                    self.write_list(key, kept)
                 except Exception:  # a service that is down, or no such channel there: its names stay words
-                    kept = (self.clock(), {})
-                with self.LISTS_LOCK:
-                    self.LISTS[key] = kept
+                    kept = (self.clock(), {}, False)
+            with self.SHARED_LOCK:
+                self.LISTS[key] = kept
             named.update(kept[1])
         self.named = named
         self.lists += 1
+
+    def fresh(self, kept):
+        return kept is not None and self.clock() - kept[0] < (SETS_FOR if kept[2] else FAILED_AGAIN)
+
+    def list_path(self, key):
+        url, animated = key
+        return os.path.join(self.folder, "lists", "%s-%s.json" % (file_name(url), "a" if animated else "s"))
+
+    def read_list(self, key):
+        try:
+            with open(self.list_path(key), encoding="utf-8") as f:
+                kept = json.load(f)
+            return (float(kept["at"]), {name: Emote(*found) for name, found in kept["emotes"].items()}, True)
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def write_list(self, key, kept):
+        path = self.list_path(key)
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path + ".part", "w", encoding="utf-8") as f:
+                json.dump({"at": kept[0], "emotes": {name: [e.url, e.width, e.height] for name, e in kept[1].items()}},
+                          f)
+            os.replace(path + ".part", path)
+        except OSError:
+            pass  # kept in memory all the same
+
+    def tidy(self):
+        """Removes the pictures and lists nobody used for KEEP_FOR; once while Kodi runs."""
+        with self.SHARED_LOCK:
+            if Emotes.tidied:
+                return
+            Emotes.tidied = True
+        for folder in (self.folder, os.path.join(self.folder, "lists")):
+            try:
+                names = os.listdir(folder)
+            except OSError:
+                continue
+            for name in names:
+                path = os.path.join(folder, name)
+                try:
+                    if os.path.isfile(path) and time.time() - os.path.getmtime(path) > KEEP_FOR:
+                        os.remove(path)
+                except OSError:
+                    pass
 
     def pieces(self, message):
         if self.which == OFF:
@@ -231,25 +294,54 @@ class Emotes:
             return bool(self.wanted)
 
     def load_pictures(self):
-        """Fetches the pictures wanted, one after another; one that fails stays a word."""
+        """Gets the pictures wanted, one after another: one kept from before, else fetched; one that fails stays a
+        word."""
         while True:
             with self.lock:
                 if not self.wanted:
                     return
                 url = self.wanted.pop(0)
             try:
-                data = self.fetch_bytes(url)
-                size = picture_size(data)
-                extension = next((e for magic, e in EXTENSIONS.items() if data.startswith(magic)), None)
-                if not size or not extension or not size[0] or not size[1]:
-                    raise ValueError("not a picture")
-                os.makedirs(self.folder, exist_ok=True)
-                path = os.path.join(self.folder, hashlib.sha1(url.encode()).hexdigest()[:20] + extension)
-                with open(path, "wb") as f:
-                    f.write(data)
+                found = self.kept_picture(url) or self.fetch_picture(url)
+                with self.SHARED_LOCK:
+                    self.PICTURES[url] = found
                 with self.lock:
-                    self.ready[url] = (path, size[0], size[1])
+                    self.ready[url] = found
                     self.generation += 1
             except Exception:
                 with self.lock:
                     self.failed.add(url)
+
+    def kept_picture(self, url):
+        """A picture this Kodi has: in memory, or on disk from before (whose time of use is noted, see tidy)."""
+        with self.SHARED_LOCK:
+            found = self.PICTURES.get(url)
+        if found and os.path.exists(found[0]):
+            return found
+        for extension in EXTENSIONS.values():
+            path = os.path.join(self.folder, file_name(url) + extension)
+            try:
+                with open(path, "rb") as f:
+                    size = picture_size(f.read(1 << 16))
+            except OSError:
+                continue
+            if size and size[0] and size[1]:
+                try:
+                    os.utime(path)
+                except OSError:
+                    pass
+                return path, size[0], size[1]
+        return None
+
+    def fetch_picture(self, url):
+        data = self.fetch_bytes(url)
+        size = picture_size(data)
+        extension = next((e for magic, e in EXTENSIONS.items() if data.startswith(magic)), None)
+        if not size or not extension or not size[0] or not size[1]:
+            raise ValueError("not a picture")
+        os.makedirs(self.folder, exist_ok=True)
+        path = os.path.join(self.folder, file_name(url) + extension)
+        with open(path + ".part", "wb") as f:
+            f.write(data)
+        os.replace(path + ".part", path)
+        return path, size[0], size[1]

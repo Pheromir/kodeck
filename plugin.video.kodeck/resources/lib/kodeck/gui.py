@@ -4,6 +4,7 @@ import os
 import shutil
 import threading
 import time
+import traceback
 from urllib.parse import urlsplit
 
 import xbmc
@@ -557,37 +558,44 @@ class Preview(threading.Thread):
         shown, frames, index, next_at = None, [], 0, 0.0
         while not self.stopped.wait(0.1) and not monitor.abortRequested():
             if xbmc.getCondVisibility("Player.HasVideo"):
-                # the player is in front: no tile to preview, and no need to ask Kodi ten times a second
-                shown = None
+                # the player is in front: no tile to preview, and no need to ask Kodi ten times a second. Its frames
+                # go too: with no tile focused afterwards, nothing would be new, and they would be shown for no tile
+                shown, frames = None, []
                 self.stopped.wait(1.0)
                 continue
             try:
                 tile = self.window.focused_tile()
             except (RuntimeError, ValueError):
                 continue
-            key = tile and (tile["clip"], tile["entry"]["id"], tile["x"], tile["y"])
-            now = time.monotonic()
-            if key != shown:
-                self.window.setProperty("kodeck.preview", "")
-                shown, index, next_at = key, 0, now + PREVIEW_DELAY
-                frames = items.preview_frames(tile["entry"], int(time.time())) if tile else []
-                if frames:
-                    sheets.want(self.window.client, tile["entry"], items.sheet_order(frames))
-                continue
-            if not frames or now < next_at:
-                continue
-            frame = frames[index % len(frames)]
-            sheet = items.frame_cell(frame)[0]
-            # a frame waits for its sheet, and the next one comes a full second after it
-            if sheets.ready(tile["entry"], sheet):
-                path = sheets.frame_path(tile["entry"], frame)
-                if not path:
-                    frames = []  # no Pillow, or a sheet it can't read: no preview
-                    continue
-                self.window.show_frame(tile, path)
-                index += 1
-                next_at = now + FRAME_SECS
+            try:
+                shown, frames, index, next_at = self.step(sheets, tile, shown, frames, index, next_at)
+            except Exception:  # whatever went wrong with one tile: the next still gets its preview
+                kodi.log("Preview: %s" % traceback.format_exc(), xbmc.LOGERROR)
+                shown, frames = None, []
         sheets.stop()
+
+    def step(self, sheets, tile, shown, frames, index, next_at):
+        """One look at the focused tile: its frames once it is new, else its next frame when it is time."""
+        key = tile and (tile["clip"], tile["entry"]["id"], tile["x"], tile["y"])
+        now = time.monotonic()
+        if key != shown:
+            self.window.setProperty("kodeck.preview", "")
+            frames = items.preview_frames(tile["entry"], int(time.time())) if tile else []
+            if frames:
+                sheets.want(self.window.client, tile["entry"], items.sheet_order(frames))
+            return key, frames, 0, now + PREVIEW_DELAY
+        if tile is None or not frames or now < next_at:
+            return shown, frames, index, next_at
+        frame = frames[index % len(frames)]
+        sheet = items.frame_cell(frame)[0]
+        # a frame waits for its sheet, and the next one comes a full second after it
+        if sheets.ready(tile["entry"], sheet):
+            path = sheets.frame_path(tile["entry"], frame)
+            if not path:
+                return shown, [], index, next_at  # no Pillow, or a sheet it can't read: no preview
+            self.window.show_frame(tile, path)
+            return shown, frames, index + 1, now + FRAME_SECS
+        return shown, frames, index, next_at
 
 
 class States(threading.Thread):

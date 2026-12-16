@@ -1,0 +1,103 @@
+import threading
+import time
+import unittest
+
+from . import kodi_stubs
+
+kodi_stubs.install()
+
+from kodeck import gui, items  # noqa: E402
+
+TILE = {"clip": 401, "entry": {"id": 7}, "x": 0, "y": 0}
+
+
+class Sheets:
+    """A sheet is always here, a frame a picture of its own."""
+
+    def __init__(self, folder):
+        pass
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def want(self, client, entry, sheets):
+        pass
+
+    def ready(self, entry, sheet):
+        return True
+
+    def frame_path(self, entry, frame):
+        return "/frame-%d.jpg" % frame
+
+
+class Window:
+    client = None
+
+    def __init__(self):
+        self.tile = TILE
+        self.shown = []
+        self.properties = {}
+
+    def focused_tile(self):
+        return self.tile
+
+    def setProperty(self, key, value):
+        self.properties[key] = value
+
+    def show_frame(self, tile, path):
+        self.shown.append(path)
+
+
+def wait_for(condition, timeout=3.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if condition():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+class PreviewTest(unittest.TestCase):
+    def setUp(self):
+        self.kodi = kodi_stubs.reset()
+        for name, value in (("PREVIEW_DELAY", 0.05), ("FRAME_SECS", 0.05), ("Sheets", Sheets)):
+            self.addCleanup(setattr, gui, name, getattr(gui, name))
+            setattr(gui, name, value)
+        for name, value in (("preview_frames", lambda entry, now: [0, 1]), ("sheet_order", lambda frames: [0]),
+                            ("frame_cell", lambda frame: (0, 0, frame))):
+            self.addCleanup(setattr, items, name, getattr(items, name))
+            setattr(items, name, value)
+        self.window = Window()
+        self.preview = gui.Preview(self.window)
+        self.addCleanup(self.preview.stopped.set)
+
+    def test_after_playback_with_no_tile_focused_it_goes_on(self):
+        self.preview.start()
+        self.assertTrue(wait_for(lambda: len(self.window.shown) >= 2))
+        # a recording plays, and once it ends no tile has focus
+        self.kodi.conditions["Player.HasVideo"] = True
+        time.sleep(0.3)
+        self.window.tile = None
+        self.kodi.conditions["Player.HasVideo"] = False
+        time.sleep(1.3)  # the player's wait, and some looks at no tile
+        self.assertTrue(self.preview.is_alive())
+        self.assertFalse([line for line in self.kodi.log if "Preview:" in line[1]])
+        # a tile again: its preview
+        shown = len(self.window.shown)
+        self.window.tile = dict(TILE, x=300)
+        self.assertTrue(wait_for(lambda: len(self.window.shown) > shown))
+
+    def test_a_tile_that_fails_doesnt_end_the_previews(self):
+        def broken(entry, now):
+            raise KeyError("started_at")
+        items.preview_frames = broken
+        self.preview.start()
+        self.assertTrue(wait_for(lambda: any("Preview:" in line[1] for line in self.kodi.log)))
+        self.assertTrue(self.preview.is_alive())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -160,6 +160,17 @@ class SkinText:
         """A font's size in the window's coordinates, `default` when the skin's fonts couldn't be read."""
         return self.named[name][1] if name in self.named else default
 
+    def measure(self, name):
+        """How wide a text is in a font, in the window's coordinates: `measure(text, bold)`; None when the skin's fonts
+        couldn't be read. Kodi draws bold by thickening a glyph, which widens it by a 24th of the font's size."""
+        if name not in self.named:
+            return None
+        font, size, _ = self.named[name]
+
+        def measure(text, bold=False):
+            return font.width(text) * size + (len(text) * size / 24.0 if bold else 0.0)
+        return measure
+
     def line_height(self, name):
         """A line's height in a font, in the window's coordinates; None when the skin's fonts couldn't be read."""
         if name not in self.named:

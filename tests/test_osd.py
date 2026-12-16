@@ -25,6 +25,13 @@ HEAT = {"bucket": 30, "counts": [10] * 120, "paid": [],
         "highlights": [{"at": 1500, "from": 1490, "to": 1530, "strength": 3.5}]}
 
 
+def chat_lines(dialog):
+    """The chat's lines as shown: its labels with a text, top to bottom where the group puts them."""
+    shown = [(c.position[1], c.label) for i, c in dialog.controls.items()
+             if L.OSD_CHAT_LINES <= i < L.OSD_CHAT_EMOTES and c.visible and c.label]
+    return [label for _, label in sorted(shown)]
+
+
 def wait_for(condition, timeout=3.0):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -63,7 +70,9 @@ class OsdTest(unittest.TestCase):
                                                   {"at": 100, "user": "b", "text": "yo", "color": "#1E90FF"}]),
         })
         self.addCleanup(self.stub.close)
-        self.kodi.settings.update(server_url=self.stub.base, token="tok", own_player="true", seek_accelerate="true")
+        # no emotes: they would ask other services (see test_chatlines for them)
+        self.kodi.settings.update(server_url=self.stub.base, token="tok", own_player="true", seek_accelerate="true",
+                                  chat_emotes="off")
         self.kodi.player.update(time=100.0, total=3600.0)
         self.dialog = self.look(self.look.XML, "", "default", "1080i")
         self.dialog.client, self.dialog.entry = Client(self.stub.base, "tok"), dict(ENTRY)
@@ -177,10 +186,8 @@ class OsdTest(unittest.TestCase):
         self.assertEqual(self.prop("kodeck.chat"), "")
         self.dialog.press("chat")
         self.assertEqual(self.kodi.settings["osd_chat"], "true")
-        chat = self.dialog.getControl(L.OSD_CHAT)
-        self.assertTrue(wait_for(lambda: len(chat.items) == 2))
-        self.assertEqual(chat.selected, 1)
-        self.assertIn("[B]b[/B]", chat.items[1].label)
+        self.assertTrue(wait_for(lambda: len(chat_lines(self.dialog)) == 2))
+        self.assertIn("[B]b[/B]", chat_lines(self.dialog)[1])  # the newest at the bottom
         requests = [r[1] for r in self.stub.requests if r[1].startswith("/api/history/7/chat")]
         self.assertIn("from=100.0", requests[0])
         self.assertIn("earlier=40", requests[0])
@@ -220,7 +227,7 @@ class OsdTest(unittest.TestCase):
             self.dialog.press("chat")
         self.assertTrue(wait_for(lambda: self.prop("kodeck.chatnote") == "The chat can't be reached right now"))
         self.stub.routes[("GET", "/api/history/7/chat")] = chat
-        self.assertTrue(wait_for(lambda: len(self.dialog.getControl(L.OSD_CHAT).items) == 2))
+        self.assertTrue(wait_for(lambda: len(chat_lines(self.dialog)) == 2))
         self.assertEqual(self.prop("kodeck.chatnote"), "")
 
     def test_titles_lose_kodis_formatting(self):
@@ -251,8 +258,7 @@ class TheaterTest(OsdTest):
     def test_the_chat_is_always_there(self):
         self.assertEqual(self.prop("kodeck.chat"), "1")
         self.assertEqual(self.prop("kodeck.osd"), "")  # the controls only when wanted
-        chat = self.dialog.getControl(L.OSD_CHAT)
-        self.assertTrue(wait_for(lambda: len(chat.items) == 2))
+        self.assertTrue(wait_for(lambda: len(chat_lines(self.dialog)) == 2))
 
     def test_theater_button_switches_back(self):
         self.dialog.press("theater")

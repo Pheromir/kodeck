@@ -34,10 +34,11 @@ def table12(ranges):
     return struct.pack(">HHIII", 12, 0, 16 + len(groups), 0, len(ranges)) + groups
 
 
-def make_font(subtables, units=1000, ascender=1069, descender=-293, gap=0):
-    """A font file with just what fonts.Font reads: head, hhea and a cmap of `(platform, encoding, subtable)`."""
+def make_font(subtables, units=1000, ascender=1069, descender=-293, gap=0, advances=()):
+    """A font file with just what fonts.Font reads: head, hhea, a cmap of `(platform, encoding, subtable)` and the
+    glyphs' `advances`."""
     head = b"\0" * 18 + struct.pack(">H", units) + b"\0" * 34
-    hhea = b"\0" * 4 + struct.pack(">hhh", ascender, descender, gap) + b"\0" * 26
+    hhea = b"\0" * 4 + struct.pack(">hhh", ascender, descender, gap) + b"\0" * 24 + struct.pack(">H", len(advances))
     cmap = struct.pack(">HH", 0, len(subtables))
     at = 4 + 8 * len(subtables)
     for platform, encoding, subtable in subtables:
@@ -45,6 +46,8 @@ def make_font(subtables, units=1000, ascender=1069, descender=-293, gap=0):
         at += len(subtable)
     cmap += b"".join(subtable for _, _, subtable in subtables)
     tables = [(b"cmap", cmap), (b"head", head), (b"hhea", hhea)]
+    if advances:
+        tables.append((b"hmtx", b"".join(struct.pack(">Hh", advance, 0) for advance in advances)))
     out = struct.pack(">IHHHH", 0x00010000, len(tables), 0, 0, 0)
     at = 12 + 16 * len(tables)
     data = b""

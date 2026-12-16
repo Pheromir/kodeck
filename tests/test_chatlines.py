@@ -1,0 +1,194 @@
+import struct
+import time
+import unittest
+
+from . import kodi_stubs
+
+kodi_stubs.install()
+
+from kodeck import chatlines, chatview, fonts  # noqa: E402
+from kodeck import layout as L  # noqa: E402
+from kodeck.chatlines import Line  # noqa: E402
+from kodeck.emotes import Emote  # noqa: E402
+
+from .test_fonts import make_font  # noqa: E402
+
+
+def measure(text, bold=False):
+    """Every character 10 pixels, 11 in bold."""
+    return len(text) * (11 if bold else 10)
+
+
+KAPPA = Emote("k")
+WIDE = Emote("w")
+PICTURES = {KAPPA: ("/k.png", 56, 56), WIDE: ("/w.gif", 112, 56)}
+MESSAGE = {"at": 61, "user": "ann", "color": "#FFFFFF"}
+HEAD = "[COLOR FF6E7079]1:01[/COLOR]  [COLOR FFFFFFFF][B]ann[/B][/COLOR]  "  # 6 + 3 bold + 2: 60 + 33 + 20 = 113
+
+
+class Lines(unittest.TestCase):
+    def lines(self, pieces, width=300, **message):
+        return chatlines.lines(dict(MESSAGE, **message), pieces, PICTURES.get, measure, width, 28)
+
+    def test_blanks_where_an_emote_goes(self):
+        found = self.lines([("hi", None), (" ", None), ("Kappa", KAPPA), (" ", None), ("yo", None)])
+        # "hi" ends at 133; a blank, then 28 + 2 + 2 pixels of emote: 4 blanks
+        self.assertEqual(found, [Line(HEAD + "hi " + " " * 4 + " yo", [(143 + 6, 28, 28, "/k.png")])])
+
+    def test_a_wide_emote_takes_its_width(self):
+        found = self.lines([("w", WIDE)])
+        self.assertEqual(found[0].emotes, [(113 + 2, 56, 28, "/w.gif")])  # 6 blanks for 60 pixels, in their middle
+        self.assertEqual(found[0].label, HEAD + " " * 6)
+
+    def test_an_emote_whose_picture_isnt_here_stays_its_name(self):
+        found = self.lines([("hi", None), (" ", None), ("Kappa", Emote("later"))])
+        self.assertEqual(found, [Line(HEAD + "hi Kappa")])
+
+    def test_lines_break_before_an_emote_that_doesnt_fit(self):
+        found = self.lines([("abcdefghijklmnop", None), (" ", None), ("Kappa", KAPPA)])
+        self.assertEqual(found[0].label, HEAD + "abcdefghijklmnop")
+        self.assertEqual(found[1], Line(" " * 4, [(6, 28, 28, "/k.png")]))
+
+    def test_a_long_name_puts_the_text_on_the_next_line(self):
+        found = self.lines([("hi", None)], user="a" * 20)
+        self.assertEqual([line.label.endswith("  ") for line in found], [True, False])
+        self.assertEqual(found[1].label, "hi")
+
+    def test_long_words_are_cut_and_long_messages_end(self):
+        found = self.lines([("x" * 60, None)], width=200)
+        self.assertEqual(len(found), 4)  # 8 after the head, then 20, 20, 12
+        self.assertEqual(found[1].label, "x" * 20)
+        many = self.lines([(" ".join(["word"] * 200), None)])
+        self.assertEqual(len(many), 6)
+        self.assertTrue(many[-1].label.endswith("…"))
+
+    def test_kodis_tags_in_a_message_are_words(self):
+        found = self.lines([("[B]loud[/B]", None)])
+        self.assertEqual(found[0].label, HEAD + "loud")
+
+
+class FakeControl(kodi_stubs.Control):
+    def __init__(self, calls):
+        super().__init__()
+        self.calls = calls
+
+    def __getattribute__(self, name):
+        if name.startswith("set"):
+            object.__getattribute__(self, "calls").append(name)
+        return object.__getattribute__(self, name)
+
+
+class BoardTest(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.controls = {}
+        self.board = chatview.Board(lambda i: self.controls.setdefault(i, FakeControl(self.calls)), (20, 70), 3, 35)
+
+    def shown(self):
+        """The labels on show, by where they are inside the panel."""
+        top = self.controls[L.OSD_CHAT].position[1] - 70 if L.OSD_CHAT in self.controls else 0
+        return sorted((c.position[1] + top, c.label) for i, c in self.controls.items()
+                      if L.OSD_CHAT_LINES <= i < L.OSD_CHAT_EMOTES and c.visible and c.label)
+
+    def test_new_lines_touch_only_themselves(self):
+        self.board.show([("a", Line("A")), ("b", Line("B", [(10, 28, 28, "/k.png")]))])
+        self.assertEqual(self.shown(), [(0, "A"), (35, "B")])
+        emote = self.controls[L.OSD_CHAT_EMOTES]
+        self.assertEqual((emote.position, emote.width, emote.image), ((10, 35 + 3), 28, "/k.png"))
+        self.calls.clear()
+        self.board.show([("a", Line("A")), ("b", Line("B")), ("c", Line("C"))])
+        self.assertEqual(self.calls, ["setLabel", "setPosition"])  # the new line only
+        self.assertEqual(self.shown(), [(0, "A"), (35, "B"), (70, "C")])
+        # a line more than there is room for: the group moves up, the first line's label is hidden
+        self.calls.clear()
+        self.board.show([("b", Line("B")), ("c", Line("C")), ("d", Line("D"))])
+        self.assertEqual(self.shown(), [(0, "B"), (35, "C"), (70, "D")])
+        self.assertFalse(self.controls[L.OSD_CHAT_LINES].visible)  # A's label, hidden
+        self.assertTrue(emote.visible)  # B's emote stays
+        # hiding A, moving the group, and D's label (the spare one, never hidden): setLabel and setPosition
+        self.assertEqual(self.calls, ["setVisible", "setPosition", "setLabel", "setPosition"])
+
+    def test_anything_else_starts_anew(self):
+        self.board.show([("a", Line("A")), ("b", Line("B"))])
+        self.board.show([("x", Line("X"))])
+        self.assertEqual(self.shown(), [(0, "X")])
+        self.board.show([])
+        self.assertEqual(self.shown(), [])
+
+    def test_more_emotes_than_pictures(self):
+        board = chatview.Board(lambda i: self.controls.setdefault(i, FakeControl(self.calls)), (20, 70), 3, 35,
+                               emote_slots=1)
+        board.show([("a", Line("A", [(0, 28, 28, "/1"), (40, 28, 28, "/2")]))])
+        self.assertEqual(self.controls[L.OSD_CHAT_EMOTES].image, "/1")
+        self.assertNotIn(L.OSD_CHAT_EMOTES + 1, self.controls)
+
+
+class Widths(unittest.TestCase):
+    def test_a_fonts_advances(self):
+        groups = struct.pack(">III", 0x20, 0x20, 1) + struct.pack(">III", 0x41, 0x42, 2)
+        cmap12 = struct.pack(">HHIII", 12, 0, 16 + len(groups), 0, 2) + groups
+        font = fonts.Font(make_font([(3, 10, cmap12)], advances=[500, 250, 600, 700]))
+        self.assertAlmostEqual(font.width("AB A"), (600 + 700 + 250 + 600) / 1000)
+        self.assertAlmostEqual(font.width("Z"), 0.5)  # what it lacks: its box
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class Window:
+    """What chatview.Chat needs of the player."""
+
+    def __init__(self, messages):
+        self.entry = {"id": 7, "login": "teosgame", "user_id": "981"}
+        self.frame = L.OVERLAY
+        self.controls, self.values = {}, {}
+        self.client = type("Client", (), {"get": lambda client, path, **params: messages})()
+        self.worker = type("Now", (), {"submit": lambda worker, key, job: job() or True})()
+
+    def getControl(self, control_id):
+        return self.controls.setdefault(control_id, kodi_stubs.Control())
+
+    def set(self, key, value):
+        self.values[key] = value
+
+
+class ChatTest(unittest.TestCase):
+    def setUp(self):
+        from kodeck import emotes, kodi
+        self.state = kodi_stubs.reset()
+        self.state.settings.update(chat_emotes="platform", chat_emotes_animated="true")
+        self.addCleanup(setattr, kodi.TEXT, "measure", kodi.TEXT.measure)
+        kodi.TEXT.measure = lambda name: measure
+        self.arrived = []
+        self.addCleanup(setattr, chatview, "fetch_picture", chatview.fetch_picture)
+        chatview.fetch_picture = lambda url: self.arrived.append(url) or PNG
+        self.emotes = emotes
+
+    def test_an_emote_shows_once_its_picture_is_here(self):
+        window = Window([{"at": 5.0, "user": "ann", "text": "Kappa hi", "emotes": "25:0-4"}])
+        chat = chatview.Chat(window)
+        self.addCleanup(chat.stop)
+        chat.show(10.0)
+        # the picture comes on the emotes' thread: until it is here, the emote is its name
+        self.assertTrue(lines_of(window)[0].endswith("Kappa hi"), lines_of(window))
+        deadline = time.monotonic() + 3
+        while not chat.emotes.generation and time.monotonic() < deadline:
+            time.sleep(0.02)
+        chat.show(10.0)
+        shown = lines_of(window)
+        self.assertEqual(len(shown), 1)
+        self.assertNotIn("Kappa", shown[0])
+        self.assertTrue(shown[0].endswith(" hi"))
+        picture = window.controls[L.OSD_CHAT_EMOTES]
+        self.assertTrue(picture.visible and picture.image.endswith(".png"))
+        self.assertEqual(self.arrived, [self.emotes.TWITCH % ("25", "default")])
+
+
+def lines_of(window):
+    shown = [(c.position[1], c.label) for i, c in window.controls.items()
+             if L.OSD_CHAT_LINES <= i < L.OSD_CHAT_EMOTES and c.visible and c.label]
+    return [label for _, label in sorted(shown)]
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + struct.pack(">II", 56, 56) + b"\x08\x06\0\0\0"

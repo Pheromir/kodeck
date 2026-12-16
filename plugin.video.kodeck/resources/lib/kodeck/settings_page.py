@@ -28,6 +28,9 @@ GROUPS = [
         _toggle("report_progress", 30111, 30112),
         _toggle("own_player", 30115, 30116),
         _toggle("osd_chat", 30117, 30118, needs="own_player"),
+        {"kind": "choice", "id": "chat_emotes", "label": 30135, "help": 30136, "needs": "own_player",
+         "options": [("all", 30137), ("platform", 30138), ("off", 30139)]},
+        _toggle("chat_emotes_animated", 30140, 30141, needs=("own_player", ("chat_emotes", "off"))),
         _toggle("theater", 30119, 30120, needs="own_player"),
         _toggle("seek_accelerate", 30121, 30122, needs="own_player"),
     ]),
@@ -58,7 +61,7 @@ def value_text(entry, value, t):
 
 def rows(values, t):
     """The page's rows, a group's heading before its settings: {kind, id, label, value, help, on, off}. `off` is a
-    setting that has no effect while the one it needs is off (the chat while Kodi's player plays)."""
+    setting that has no effect while what it needs isn't so (the chat while Kodi's player plays; see `effective`)."""
     listed = []
     for heading, group in GROUPS:
         if heading:
@@ -69,9 +72,20 @@ def rows(values, t):
             listed.append({
                 "kind": entry["kind"], "id": entry["id"], "label": t(entry["label"]),
                 "value": value_text(entry, value, t), "help": t(entry["help"]) if entry["help"] else "",
-                "on": value == "true", "off": bool(entry.get("needs")) and values.get(entry["needs"]) != "true",
+                "on": value == "true", "off": not effective(entry.get("needs"), values),
             })
     return listed
+
+
+def effective(needs, values):
+    """Whether a setting has an effect: `needs` is a switch that must be on, or a tuple of conditions, each a switch
+    that must be on or a `(setting, value)` it must not have."""
+    if not needs:
+        return True
+    if isinstance(needs, str):
+        needs = (needs,)
+    return all(values.get(need) == "true" if isinstance(need, str) else values.get(need[0]) != need[1]
+               for need in needs)
 
 
 def switch_picture(row):

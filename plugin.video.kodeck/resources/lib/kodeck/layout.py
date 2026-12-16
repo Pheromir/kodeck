@@ -82,6 +82,9 @@ OSD_KNOB_SIZE = 22
 CHAT_LINE = 35
 CHAT_TOP = 70  # the chat's lines below its panel's top
 CHAT_EM = 22.5  # the chat's font size in pixels, measured in Kodi, for its line breaks
+CHAT_LEFT = 20  # the chat's lines from its panel's left
+CHAT_EMOTE = 28  # an emote's height in the chat's lines
+CHAT_EMOTE_SLOTS = 48  # pictures for the emotes the chat shows at once
 
 
 class Frame:
@@ -134,4 +137,6 @@ OSD_KNOB = 306
 OSD_KNOB_RING = 307  # around the knob while the track has focus
 OSD_KNOB_RING_SIZE = 38
 OSD_BUTTONS = 310
-OSD_CHAT = 330
+OSD_CHAT = 330  # the group of the chat's lines (see chatview.Board)
+OSD_CHAT_LINES = 340  # its labels, one a line: as many as its rows, and one
+OSD_CHAT_EMOTES = 400  # its emotes' pictures (CHAT_EMOTE_SLOTS)

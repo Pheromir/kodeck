@@ -454,9 +454,12 @@ def osd_window(theater):
     timeline_height = L.OSD_TIMELINE_HEIGHT
     cx, cy, cw, ch = frame.chat
 
-    line = label(0, 0, cw - 44, L.CHAT_LINE, "$INFO[ListItem.Label]", "font10", TEXT, "<aligny>center</aligny>")
-    chat_layouts = ['<%s width="%d" height="%d">%s</%s>' % (tag, cw - 40, L.CHAT_LINE, line, tag)
-                    for tag in ("itemlayout", "focusedlayout")]
+    # the chat's lines: labels, and pictures for their emotes, which the player places (kodeck/chatview.py)
+    lines = [label(0, 0, cw - 44, L.CHAT_LINE, "", "font10", TEXT, "<aligny>center</aligny>", L.OSD_CHAT_LINES + i)
+             for i in range(frame.chat_lines + 1)]
+    pictures = ['<control type="image" id="%d"><left>0</left><top>0</top><width>%d</width><height>%d</height>'
+                '<aspectratio>keep</aspectratio><texture></texture></control>'
+                % (L.OSD_CHAT_EMOTES + i, L.CHAT_EMOTE, L.CHAT_EMOTE) for i in range(L.CHAT_EMOTE_SLOTS)]
     chat = "\n".join([
         '<control type="group"><left>%d</left><top>%d</top>' % (cx, cy),
         "" if theater else visible("String.IsEqual(%s,1)" % prop("kodeck.chat"))
@@ -471,10 +474,9 @@ def osd_window(theater):
         if theater else "",
         label(24, 300, cw - 48, 120, "$INFO[%s]" % prop("kodeck.chatnote"), "font12", MUTED,
               "<align>center</align><wrapmultiline>true</wrapmultiline>"),
-        # as many lines as the window gives it, so it never scrolls: the newest at the bottom
-        '<control type="list" id="%d"><left>20</left><top>%d</top><width>%d</width><height>%d</height>'
-        '<orientation>vertical</orientation><scrolltime>0</scrolltime>\n%s\n</control>'
-        % (L.OSD_CHAT, L.CHAT_TOP, cw - 40, frame.chat_lines * L.CHAT_LINE, "\n".join(chat_layouts)),
+        # as many lines as the window gives it, the newest at the bottom: the group moves up as lines come
+        '<control type="group" id="%d"><left>%d</left><top>%d</top>\n%s\n</control>'
+        % (L.OSD_CHAT, L.CHAT_LEFT, L.CHAT_TOP, "\n".join(lines + pictures)),
         '</control>',
     ])
 

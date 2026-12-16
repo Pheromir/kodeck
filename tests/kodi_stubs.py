@@ -192,6 +192,9 @@ class Control:
     def setHeight(self, height):
         self.height = height
 
+    def setWidth(self, width):
+        self.width = width
+
     def setPosition(self, x, y):
         self.position = (x, y)
 

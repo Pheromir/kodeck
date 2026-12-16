@@ -102,6 +102,34 @@
           </dependencies>
           <control type="toggle"/>
         </setting>
+        <setting id="chat_emotes" type="string" label="30135" help="30136">
+          <level>0</level>
+          <default>all</default>
+          <constraints>
+            <options>
+              <option label="30137">all</option>
+              <option label="30138">platform</option>
+              <option label="30139">off</option>
+            </options>
+          </constraints>
+          <dependencies>
+            <dependency type="enable" setting="own_player">true</dependency>
+          </dependencies>
+          <control type="spinner" format="string"/>
+        </setting>
+        <setting id="chat_emotes_animated" type="boolean" label="30140" help="30141">
+          <level>0</level>
+          <default>true</default>
+          <dependencies>
+            <dependency type="enable">
+              <and>
+                <condition setting="own_player">true</condition>
+                <condition setting="chat_emotes" operator="!is">off</condition>
+              </and>
+            </dependency>
+          </dependencies>
+          <control type="toggle"/>
+        </setting>
         <setting id="theater" type="boolean" label="30119" help="30120">
           <level>0</level>
           <default>false</default>

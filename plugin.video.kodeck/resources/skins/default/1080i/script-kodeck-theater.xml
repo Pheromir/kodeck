@@ -22,9 +22,84 @@
 <control type="label"><left>68</left><top>16</top><width>200</width><height>44</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window(Home).Property(kodeck.t30509)]</label><aligny>center</aligny></control>
 <control type="label"><left>176</left><top>16</top><width>200</width><height>44</height><font>font13</font><textcolor>FF9A9CA3</textcolor><label>$INFO[System.Time]</label><align>right</align><aligny>center</aligny></control>
 <control type="label"><left>24</left><top>300</top><width>352</width><height>120</height><font>font12</font><textcolor>FF9A9CA3</textcolor><label>$INFO[Window.Property(kodeck.chatnote)]</label><align>center</align><wrapmultiline>true</wrapmultiline></control>
-<control type="list" id="330"><left>20</left><top>70</top><width>360</width><height>980</height><orientation>vertical</orientation><scrolltime>0</scrolltime>
-<itemlayout width="360" height="35"><control type="label"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label><aligny>center</aligny></control></itemlayout>
-<focusedlayout width="360" height="35"><control type="label"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label><aligny>center</aligny></control></focusedlayout>
+<control type="group" id="330"><left>20</left><top>70</top>
+<control type="label" id="340"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="341"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="342"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="343"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="344"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="345"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="346"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="347"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="348"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="349"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="350"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="351"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="352"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="353"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="354"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="355"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="356"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="357"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="358"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="359"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="360"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="361"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="362"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="363"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="364"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="365"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="366"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="367"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="label" id="368"><left>0</left><top>0</top><width>356</width><height>35</height><font>font10</font><textcolor>FFFFFFFF</textcolor><label></label><aligny>center</aligny></control>
+<control type="image" id="400"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="401"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="402"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="403"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="404"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="405"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="406"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="407"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="408"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="409"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="410"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="411"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="412"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="413"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="414"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="415"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="416"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="417"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="418"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="419"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="420"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="421"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="422"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="423"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="424"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="425"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="426"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="427"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="428"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="429"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="430"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="431"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="432"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="433"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="434"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="435"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="436"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="437"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="438"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="439"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="440"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="441"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="442"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="443"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="444"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="445"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="446"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
+<control type="image" id="447"><left>0</left><top>0</top><width>28</width><height>28</height><aspectratio>keep</aspectratio><texture></texture></control>
 </control>
 </control>
 <control type="group">

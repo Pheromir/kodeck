@@ -523,3 +523,31 @@ msgstr "Leeren"
 msgctxt "#30134"
 msgid "Done"
 msgstr "Fertig"
+
+msgctxt "#30135"
+msgid "Emotes in the chat"
+msgstr "Emotes im Chat"
+
+msgctxt "#30136"
+msgid "Which of the chat's emotes are pictures: Twitch's and YouTube's own, and those a channel has on 7TV, BetterTTV and FrankerFaceZ. Their pictures come from those services, which then see this device's address and the channel being watched. None: the chat as text only, the lightest for a weak device."
+msgstr "Welche Emotes im Chat als Bild erscheinen: die von Twitch und YouTube und die, die ein Kanal bei 7TV, BetterTTV und FrankerFaceZ hat. Ihre Bilder kommen von diesen Diensten, die dabei die Adresse dieses Geräts und den geschauten Kanal sehen. Keine: der Chat nur als Text, am leichtesten für ein schwaches Gerät."
+
+msgctxt "#30137"
+msgid "All"
+msgstr "Alle"
+
+msgctxt "#30138"
+msgid "Twitch's and YouTube's own"
+msgstr "Nur von Twitch und YouTube"
+
+msgctxt "#30139"
+msgid "None"
+msgstr "Keine"
+
+msgctxt "#30140"
+msgid "Animated emotes"
+msgstr "Animierte Emotes"
+
+msgctxt "#30141"
+msgid "Plays animated emotes. Off: they stand still, which is lighter for a weak device."
+msgstr "Spielt animierte Emotes ab. Aus: Sie stehen still, das ist leichter für ein schwaches Gerät."

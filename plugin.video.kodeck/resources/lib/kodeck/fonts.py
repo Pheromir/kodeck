@@ -10,7 +10,9 @@ import xml.etree.ElementTree as ET
 
 
 class Font:
-    """`line` is a line's height for a font size of 1; `has(codepoint)` whether the font has a glyph for it."""
+    """`line` is a line's height for a font size of 1; `has(codepoint)` whether the font has a glyph for it, and
+    `width(text)` how far a text advances, for a font size of 1 (without kerning, which Kodi adds: a pixel or two in a
+    line)."""
 
     def __init__(self, data):
         start = struct.unpack(">I", data[12:16])[0] if data[:4] == b"ttcf" else 0  # a collection: its first font
@@ -23,6 +25,60 @@ class Font:
         ascender, descender, gap = struct.unpack(">hhh", tables[b"hhea"][4:10])
         self.line = (ascender - descender + gap) / units
         self.starts, self.ends = self._merged(self._ranges(tables[b"cmap"]))
+        self.units = units
+        self.cmap, self.table = tables[b"cmap"], self._best(tables[b"cmap"])
+        metrics = struct.unpack(">H", tables[b"hhea"][34:36])[0]
+        hmtx = tables.get(b"hmtx", b"")
+        self.advances = [struct.unpack(">H", hmtx[4 * g:4 * g + 2])[0] for g in range(min(metrics, len(hmtx) // 4))]
+        self.widths = {}  # codepoint: its advance, for a font size of 1
+
+    def width(self, text):
+        total = 0.0
+        for c in text:
+            code = ord(c)
+            advance = self.widths.get(code)
+            if advance is None:
+                glyph = self.glyph(code)
+                units = self.advances[min(glyph, len(self.advances) - 1)] if self.advances else self.units // 2
+                advance = self.widths[code] = units / self.units
+            total += advance
+        return total
+
+    def glyph(self, codepoint):
+        """The glyph a character is drawn with; 0 (the font's box) for one it lacks."""
+        cmap, (rank, offset) = self.cmap, self.table
+        if rank == 2:
+            groups = struct.unpack(">I", cmap[offset + 12:offset + 16])[0]
+            low, high = 0, groups - 1
+            while low <= high:
+                middle = (low + high) // 2
+                first, last, glyph = struct.unpack(">III", cmap[offset + 16 + 12 * middle:offset + 28 + 12 * middle])
+                if codepoint < first:
+                    high = middle - 1
+                elif codepoint > last:
+                    low = middle + 1
+                else:
+                    return glyph + codepoint - first
+            return 0
+        if codepoint > 0xFFFF:
+            return 0
+        segments = struct.unpack(">H", cmap[offset + 6:offset + 8])[0] // 2
+        ends_at = offset + 14
+        starts_at = ends_at + 2 * segments + 2
+        deltas_at, offsets_at = starts_at + 2 * segments, starts_at + 4 * segments
+        ends = struct.unpack(">%dH" % segments, cmap[ends_at:ends_at + 2 * segments])
+        i = bisect.bisect_left(ends, codepoint)
+        if i >= segments:
+            return 0
+        start, delta, range_offset = (struct.unpack(">H", cmap[at + 2 * i:at + 2 * i + 2])[0]
+                                      for at in (starts_at, deltas_at, offsets_at))
+        if codepoint < start:
+            return 0
+        if range_offset == 0:
+            return (codepoint + delta) & 0xFFFF
+        where = offsets_at + 2 * i + range_offset + 2 * (codepoint - start)
+        glyph = struct.unpack(">H", cmap[where:where + 2])[0] if where + 2 <= len(cmap) else 0
+        return (glyph + delta) & 0xFFFF if glyph else 0
 
     def has(self, codepoint):
         index = bisect.bisect_right(self.starts, codepoint) - 1
@@ -40,8 +96,8 @@ class Font:
         return starts, ends
 
     @staticmethod
-    def _ranges(cmap):
-        """The code points the font maps to a glyph, as `(first, last)`, from its best Unicode table."""
+    def _best(cmap):
+        """`(rank, offset)` of the font's best Unicode table: 2 for one of all of Unicode, 1 for its first 65536."""
         best = None
         for i in range(struct.unpack(">H", cmap[2:4])[0]):
             platform, encoding, offset = struct.unpack(">HHI", cmap[4 + 8 * i:12 + 8 * i])
@@ -56,7 +112,12 @@ class Font:
                 best = (rank, offset)
         if best is None:
             raise ValueError("no Unicode table")
-        rank, offset = best
+        return best
+
+    @classmethod
+    def _ranges(cls, cmap):
+        """The code points the font maps to a glyph, as `(first, last)`, from its best Unicode table."""
+        rank, offset = cls._best(cmap)
         if rank == 2:
             groups = struct.unpack(">I", cmap[offset + 12:offset + 16])[0]
             return [struct.unpack(">II", cmap[offset + 16 + 12 * g:offset + 24 + 12 * g]) for g in range(groups)]

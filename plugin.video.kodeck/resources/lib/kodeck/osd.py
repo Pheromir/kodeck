@@ -579,6 +579,7 @@ class Controls:
         if self.ready:
             self.sheets.stop()
             self.worker.stop()
+            self.chat.stop()
         if self.timeline_path:
             try:
                 os.remove(self.timeline_path)

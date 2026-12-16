@@ -1,0 +1,148 @@
+import os
+import struct
+import unittest
+
+from . import kodi_stubs
+
+kodi_stubs.install()
+
+from kodeck import emotes  # noqa: E402
+from kodeck.emotes import Emote  # noqa: E402
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + struct.pack(">II", 56, 28) + b"\x08\x06\0\0\0"
+GIF = b"GIF89a" + struct.pack("<HH", 64, 32) + b"\0" * 10
+
+SEVEN = {"emote_set": {"emotes": [
+    {"name": "baseg", "data": {"animated": False, "host": {"url": "//cdn.7tv.app/emote/A", "files": [
+        {"name": "2x.png", "width": 64, "height": 64}, {"name": "2x.webp", "width": 64, "height": 64}]}}},
+    {"name": "SteerR", "data": {"animated": True, "host": {"url": "//cdn.7tv.app/emote/B", "files": [
+        {"name": "2x.gif", "width": 128, "height": 64}, {"name": "2x.webp", "width": 128, "height": 64}]}}},
+]}}
+BTTV = {"channelEmotes": [{"id": "c1", "code": "Woweee", "animated": True}],
+        "sharedEmotes": [{"id": "s1", "code": "Clap", "animated": False}]}
+FFZ = {"sets": {"3": {"emoticons": [{"name": "LilZ", "width": 28, "height": 28, "urls": {"1": "//cdn.ffz/1", "2": "https://cdn.ffz/2"}}]}}}
+
+
+class Lists(unittest.TestCase):
+    def test_platform_and_lists_of_a_channel(self):
+        self.assertEqual(emotes.platform_of("kick:sam"), "kick")
+        self.assertEqual(emotes.platform_of("teosgame"), "twitch")
+        urls = [url for url, _ in emotes.sources("twitch", "981")]
+        self.assertEqual(urls[-1], "https://7tv.io/v3/users/twitch/981")  # the channel's 7TV last: it wins a name
+        self.assertIn("https://api.betterttv.net/3/cached/users/twitch/981", urls)
+        kick = [url for url, _ in emotes.sources("kick", "55")]
+        self.assertEqual(kick[-1], "https://7tv.io/v3/users/kick/55")
+        self.assertFalse(any("betterttv.net/3/cached/users" in url or "/room/" in url for url in kick))
+        self.assertEqual(len(emotes.sources("youtube", None)), 3)  # the global ones only
+
+    def test_7tv_gif_when_animated_else_still(self):
+        found = emotes.seventv(SEVEN, True)
+        self.assertEqual(found["baseg"], Emote("https://cdn.7tv.app/emote/A/2x.png"))
+        self.assertEqual((found["SteerR"].url, found["SteerR"].width), ("https://cdn.7tv.app/emote/B/2x.gif", 128))
+        # still: a WebP, whose first frame Kodi shows
+        self.assertEqual(emotes.seventv(SEVEN, False)["SteerR"].url, "https://cdn.7tv.app/emote/B/2x.webp")
+        self.assertEqual(emotes.seventv(SEVEN["emote_set"], True).keys(), found.keys())  # the global set as it is
+
+    def test_bttv_and_ffz(self):
+        found = emotes.bttv(BTTV, True)
+        self.assertEqual(found["Woweee"].url, "https://cdn.betterttv.net/emote/c1/2x")
+        self.assertEqual(found["Clap"].url, "https://cdn.betterttv.net/emote/s1/2x.png")
+        self.assertEqual(emotes.bttv(BTTV, False)["Woweee"].url, "https://cdn.betterttv.net/emote/c1/2x.png")
+        self.assertEqual(list(emotes.bttv([{"id": "g", "code": ":tf:"}], True)), [":tf:"])
+        self.assertEqual(emotes.ffz(FFZ, True)["LilZ"], Emote("https://cdn.ffz/2"))
+
+
+class Pieces(unittest.TestCase):
+    def test_twitchs_by_place_others_by_name(self):
+        message = {"text": "Kappa hi baseg yo Kappa", "emotes": "25:0-4,18-22"}
+        found = emotes.pieces(message, {"baseg": Emote("x")}, True)
+        self.assertEqual([(t, e.url if e else None) for t, e in found], [
+            ("Kappa", emotes.TWITCH % ("25", "default")), (" ", None), ("hi", None), (" ", None), ("baseg", "x"),
+            (" ", None), ("yo", None), (" ", None), ("Kappa", emotes.TWITCH % ("25", "default"))])
+        self.assertEqual(emotes.pieces(message, {}, False)[0][1].url, emotes.TWITCH % ("25", "static"))
+
+    def test_places_count_code_points(self):
+        found = emotes.pieces({"text": "🔥 Kappa", "emotes": "25:2-6"}, {}, True)
+        self.assertEqual([t for t, e in found if e], ["Kappa"])
+
+    def test_a_bad_tag_is_left_alone(self):
+        found = emotes.pieces({"text": "hi", "emotes": "25:0-9/:x"}, {}, True)
+        self.assertEqual(found, [("hi", None)])
+
+    def test_youtubes_emoji(self):
+        message = {"text": "nice:yt::wave:", "emoji": {":yt:": "https://yt/a.png", ":wave:": "https://yt/b.png"}}
+        found = emotes.pieces(message, {}, True)
+        self.assertEqual([(t, e.url if e else None) for t, e in found],
+                         [("nice", None), (":yt:", "https://yt/a.png"), (":wave:", "https://yt/b.png")])
+
+
+class Pictures(unittest.TestCase):
+    def test_sizes(self):
+        self.assertEqual(emotes.picture_size(PNG), (56, 28))
+        self.assertEqual(emotes.picture_size(GIF), (64, 32))
+        vp8x = b"RIFF\0\0\0\0WEBPVP8X" + b"\0" * 8 + (111).to_bytes(3, "little") + (55).to_bytes(3, "little")
+        self.assertEqual(emotes.picture_size(vp8x), (112, 56))
+        jpeg = b"\xff\xd8" + b"\xff\xe0\x00\x04ab" + b"\xff\xc0\x00\x11\x08" + struct.pack(">HH", 30, 40) + b"\0" * 8
+        self.assertEqual(emotes.picture_size(jpeg), (40, 30))
+        self.assertIsNone(emotes.picture_size(b"<html>"))
+
+
+class Loading(unittest.TestCase):
+    def setUp(self):
+        self.state = kodi_stubs.reset()
+        emotes.Emotes.LISTS.clear()
+        self.asked = []
+
+    def make(self, which=emotes.ALL, answers=None, pictures=None):
+        answers = answers if answers is not None else {}
+
+        def fetch_json(url):
+            self.asked.append(url)
+            if url not in answers:
+                raise OSError("down")
+            return answers[url]
+
+        def fetch_bytes(url):
+            self.asked.append(url)
+            if url not in (pictures or {}):
+                raise OSError("down")
+            return pictures[url]
+        return emotes.Emotes({"login": "teosgame", "user_id": "981"}, which, True, os.path.join(self.state.temp, "e"),
+                             fetch_json, fetch_bytes, clock=lambda: 1000.0)
+
+    def test_lists_a_channel_has_and_the_ones_that_fail(self):
+        found = self.make(answers={"https://7tv.io/v3/users/twitch/981": SEVEN,
+                                   "https://api.betterttv.net/3/cached/users/twitch/981": BTTV})
+        found.load_sets()
+        self.assertEqual(set(found.named), {"baseg", "SteerR", "Woweee", "Clap"})
+        self.assertEqual(found.lists, 1)
+        # kept for the next player
+        asked = len(self.asked)
+        self.make().load_sets()
+        self.assertEqual(len(self.asked), asked)
+
+    def test_only_the_platforms_own_or_none(self):
+        found = self.make(emotes.PLATFORM)
+        found.load_sets()
+        self.assertEqual(self.asked, [])  # no other service asked
+        self.assertEqual(len([e for _, e in found.pieces({"text": "Kappa", "emotes": "25:0-4"}) if e]), 1)
+        off = self.make(emotes.OFF)
+        self.assertEqual(off.pieces({"text": "Kappa x", "emotes": "25:0-4"}), [("Kappa x", None)])
+
+    def test_pictures_are_fetched_once_and_kept(self):
+        url = emotes.TWITCH % ("25", "default")
+        found = self.make(emotes.PLATFORM, pictures={url: PNG})
+        messages = [{"text": "Kappa", "emotes": "25:0-4"}, {"text": "Kappa", "emotes": "25:0-4"},
+                    {"text": "Bad", "emotes": "9:0-2"}]
+        self.assertTrue(found.want(messages))
+        found.load_pictures()
+        path, width, height = found.picture(Emote(url))
+        self.assertTrue(path.endswith(".png") and os.path.exists(path))
+        self.assertEqual((width, height, found.generation), (56, 28, 1))
+        self.assertIsNone(found.picture(Emote(emotes.TWITCH % ("9", "default"))))  # failed: stays a word
+        self.assertFalse(found.want(messages))  # nothing to fetch again
+        self.assertEqual(self.asked.count(url), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

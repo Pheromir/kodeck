@@ -45,6 +45,14 @@ class Rows(unittest.TestCase):
         listed = {e["id"] for e in settings_page.entries()}
         self.assertEqual(set(re.findall(r'<setting id="([^"]+)"', xml)) - listed, {"token"})
 
+    def test_animated_emotes_need_emotes_and_kodecks_player(self):
+        def off(**values):
+            return {r["id"]: r for r in settings_page.rows(values, t)}["chat_emotes_animated"]["off"]
+        self.assertFalse(off(own_player="true", chat_emotes="all"))
+        self.assertFalse(off(own_player="true", chat_emotes="platform"))
+        self.assertTrue(off(own_player="true", chat_emotes="off"))
+        self.assertTrue(off(own_player="false", chat_emotes="all"))
+
     def test_a_switch_is_a_picture_by_its_state(self):
         rows = {r["id"]: r for r in settings_page.rows({"own_player": "true", "osd_chat": "true"}, t)}
         self.assertEqual(settings_page.switch_picture(rows["osd_chat"]), "kodeck-switch-on.png")

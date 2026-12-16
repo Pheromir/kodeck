@@ -115,35 +115,6 @@ class TimelinePictureTest(unittest.TestCase):
 
 
 class ChatTest(unittest.TestCase):
-    def test_lines_with_colour(self):
-        lines = timeline.chat_lines({"at": 3725, "user": "vexa", "color": "#FF4500", "text": "hello [b]there [x]"}, 24)
-        self.assertEqual(lines, ["[COLOR FF6E7079]1:02:05[/COLOR]  [COLOR FFFF4500][B]vexa[/B][/COLOR]  hello there [x]"])
-
-    def test_long_messages_wrap_at_words(self):
-        text = "the quick brown fox jumps over the lazy dog " * 3
-        lines = timeline.chat_lines({"user": "a", "text": text}, 12)
-        self.assertGreater(len(lines), 2)
-        self.assertEqual(" ".join(lines).split("[/COLOR]  ")[-1].split(), text.split())
-        for line in lines[1:]:
-            self.assertLessEqual(timeline.text_width(line), 12)
-
-    def test_a_word_longer_than_a_line_is_cut(self):
-        lines = timeline.chat_lines({"user": "a", "text": "x" * 80}, 10)
-        self.assertEqual("".join(lines).split("[/COLOR]  ")[-1], "x" * 80)
-
-    def test_at_most_six_lines(self):
-        lines = timeline.chat_lines({"user": "a", "text": "word " * 200}, 10)
-        self.assertEqual(len(lines), 6)
-        self.assertTrue(lines[-1].endswith("…"))
-
-    def test_long_name_starts_the_text_below(self):
-        lines = timeline.chat_lines({"user": "W" * 14, "text": "hi"}, 14)
-        self.assertEqual(lines[1], "hi")
-
-    def test_paid_message(self):
-        lines = timeline.chat_lines({"user": "a", "text": "hi", "amount": "$5.00", "kind": "superchat"}, 16)
-        self.assertIn("[B]$5.00[/B]", lines[0])
-
     def test_widths(self):
         self.assertLess(timeline.text_width("iiii"), timeline.text_width("aaaa"))
         self.assertLess(timeline.text_width("aaaa"), timeline.text_width("MMMM"))

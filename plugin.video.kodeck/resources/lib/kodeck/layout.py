@@ -84,6 +84,7 @@ CHAT_TOP = 70  # the chat's lines below its panel's top
 CHAT_EM = 22.5  # the chat's font size in pixels, measured in Kodi, for its line breaks
 CHAT_LEFT = 20  # the chat's lines from its panel's left
 CHAT_EMOTE = 28  # an emote's height in the chat's lines
+CHAT_BADGE = 22  # a badge's icon before a name, square
 CHAT_EMOTE_SLOTS = 48  # pictures for the emotes the chat shows at once
 
 
@@ -98,8 +99,6 @@ class Frame:
         self.buttons_y = buttons_y
         self.preview_y = timeline_y - OSD_PREVIEW[1] - 92
         self.chat = chat  # x, y, width, height of its panel
-        # how wide its lines are in ems, a little narrower than they are so that Kodi doesn't cut one short
-        self.chat_width = (chat[2] - 48) / CHAT_EM * 0.95
         self.chat_lines = (chat[3] - CHAT_TOP - 16) // CHAT_LINE
         self.video = video  # theater mode's picture: x, y, width, height
 

@@ -287,6 +287,52 @@ def osd_stop(d, u):
     d.rounded_rectangle((16 * u, 16 * u, 48 * u, 48 * u), 4 * u, fill=WHITE)
 
 
+def badge(path, color, glyph, size=66):
+    """A chat badge's icon (kodeck/chatlines.py): a white sign on a rounded square of its colour, in a 64 unit grid;
+    drawn three times the size it shows at, for 4K."""
+    big = size * SCALE
+    image = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((0, 0, big - 1, big - 1), big * 12 / 64, fill=color + (255,))
+    glyph(draw, big / 64)
+    save(image, path, (size, size))
+
+
+def badge_camera(d, u):
+    d.rounded_rectangle((12 * u, 20 * u, 40 * u, 44 * u), 4 * u, fill=WHITE)
+    d.polygon([(42 * u, 32 * u), (54 * u, 22 * u), (54 * u, 42 * u)], fill=WHITE)
+
+
+def badge_sword(d, u):
+    d.line([(20 * u, 44 * u), (50 * u, 14 * u)], fill=WHITE, width=round(7 * u))
+    d.polygon([(46 * u, 12 * u), (54 * u, 10 * u), (52 * u, 18 * u)], fill=WHITE)
+    d.line([(14 * u, 36 * u), (28 * u, 50 * u)], fill=WHITE, width=round(6 * u))
+    d.line([(20 * u, 44 * u), (11 * u, 53 * u)], fill=WHITE, width=round(6 * u))
+
+
+def badge_diamond(d, u):
+    d.polygon([(20 * u, 16 * u), (44 * u, 16 * u), (54 * u, 28 * u), (32 * u, 52 * u), (10 * u, 28 * u)], fill=WHITE)
+
+
+def badge_star(d, u):
+    points = []
+    for i in range(10):
+        r = (22 if i % 2 == 0 else 9.5) * u
+        angle = math.pi / 2 + i * math.pi / 5
+        points.append((32 * u + r * math.cos(angle), 34 * u - r * math.sin(angle)))
+    d.polygon(points, fill=WHITE)
+
+
+def badge_check(d, u):
+    d.line([(15 * u, 33 * u), (27 * u, 45 * u), (50 * u, 20 * u)], fill=WHITE, width=round(8 * u), joint="curve")
+
+
+# a badge's icon: its colour (as Twitch's and YouTube's) and its sign
+BADGES = {"broadcaster": ((233, 25, 22), badge_camera), "moderator": ((0, 173, 3), badge_sword),
+          "vip": ((224, 5, 185), badge_diamond), "subscriber": ((130, 5, 180), badge_star),
+          "member": ((43, 166, 64), badge_star), "verified": ((145, 70, 255), badge_check)}
+
+
 def player_art(media):
     shade(media / "kodeck-shade-top.png", True)
     shade(media / "kodeck-shade-bottom.png", False)
@@ -299,6 +345,8 @@ def player_art(media):
              "chat": osd_chat, "theater": osd_theater, "subtitles": osd_subtitles, "stop": osd_stop}
     for name, draw_it in icons.items():
         draw_it(media / ("kodeck-osd-%s.png" % name))
+    for name, (color, glyph) in BADGES.items():
+        badge(media / ("kodeck-badge-%s.png" % name), color, glyph)
 
 
 if __name__ == "__main__":

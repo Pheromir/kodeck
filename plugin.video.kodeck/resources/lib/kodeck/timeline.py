@@ -255,31 +255,6 @@ def clock(secs):
     return "%d:%02d:%02d" % (hours, rest // 60, rest % 60) if hours else "%d:%02d" % divmod(rest, 60)
 
 
-def chat_lines(message, width, max_lines=6):
-    """The message as lines of a list, `width` ems wide: where it was written in the video, its author in their colour
-    (and what a paid one paid) start the first, as in Tapedeck's chat; Kodi's lists draw every item the same height,
-    so a long message takes several items."""
-    user = plain(message.get("user"))
-    text = plain(message.get("text"))
-    amount = plain(message.get("amount"))
-    stamp = clock(message.get("at") or 0)
-    head = "[COLOR FF6E7079]%s[/COLOR]  [COLOR %s][B]%s[/B][/COLOR]  " % (stamp, chat_color(message), user)
-    used = text_width(stamp + "  ") + text_width(user) * BOLD + text_width("  ")
-    if amount:
-        head += "[COLOR FF%02X%02X%02X][B]%s[/B][/COLOR] " % (PAID + (amount,))
-        used += text_width(amount) * BOLD + text_width(" ")
-    if used > width * 0.7:
-        # a name too long to leave room: the text starts on the next line
-        lines = [""] + wrap(text, width, width)
-    else:
-        lines = wrap(text, width - used, width)
-    if len(lines) > max_lines:
-        lines = lines[:max_lines]
-        lines[-1] = lines[-1].rstrip() + "…"
-    lines[0] = head + lines[0]
-    return lines
-
-
 class ChatFeed:
     """The chat around where the video plays, fetched a stretch ahead; a jump fetches anew, with some of what came
     before it. `fetch(start, end, earlier)` returns the messages between two seconds of the video (Tapedeck's

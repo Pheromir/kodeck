@@ -46,51 +46,80 @@ class Board:
         self.labels = list(range(L.OSD_CHAT_LINES, L.OSD_CHAT_LINES + rows + 1))
         self.pictures = list(range(L.OSD_CHAT_EMOTES, L.OSD_CHAT_EMOTES + emote_slots))
         self.hidden = set()
-        self.shown = []  # [key, row, label, pictures], top to bottom
+        self.shown = []  # [key, row, label, pictures, line], top to bottom
         self.top = 0  # the row at the group's top: rows count on while lines come, and start at 0 again
         self.short = False  # whether pictures ran out (logged once)
 
     def show(self, rows):
-        """Shows `rows` (`(key, chatlines.Line)`, top to bottom). Those still there from before keep their label and
-        pictures; those gone free theirs."""
+        """Shows `rows` (`(key, chatlines.Line)`, top to bottom). The rows that went off the top free their label
+        and pictures, the group moves up as many and new rows come below. A row that changed in place (an emote's
+        picture that came) gets its new text and pictures where it is; when nothing stays (a jump in the video), the
+        rows are written over where they are: nothing is hidden and shown again, which would flicker."""
         keys = [key for key, _ in rows]
-        old = [row[0] for row in self.shown]
-        gone = next(n for n in range(len(old) + 1) if old[n:] == keys[:len(old) - n])
-        for _, _, label, pictures in self.shown[:gone]:
-            for control_id in [label] + pictures:
-                self.hide(control_id)
-            self.labels.append(label)
-            self.pictures.extend(pictures)
-        kept = self.shown[gone:]
-        row = kept[-1][1] + 1 if kept else 0
+        old = self.shown
+        gone, best = 0, -1
+        for n in range(len(old) + 1):
+            same = sum(1 for i, row in enumerate(old[n:n + len(keys)]) if row[0] == keys[i])
+            if same > best:
+                gone, best = n, same
+        for row in old[:gone] + old[gone + len(rows):]:
+            self.release(row)
+        kept = old[gone:gone + len(rows)]
         top = kept[0][1] if kept else 0
         if top != self.top:
-            # first, so that what comes is drawn where it stays, inside the panel
+            # before the new rows, so that they are drawn where they stay, inside the panel
             self.control(L.OSD_CHAT).setPosition(self.origin[0], self.origin[1] - top * self.height)
             self.top = top
-        added = []
+        for row, (key, line) in zip(kept, rows):
+            row[0] = key
+            if row[4] != line:
+                self.place(row, line)
+        number = kept[-1][1] + 1 if kept else 0
         for key, line in rows[len(kept):]:
-            label = self.labels.pop(0)
+            row = [key, number, self.labels.pop(0), [], None]
+            self.control(row[2]).setPosition(0, number * self.height)
+            self.place(row, line)
+            kept.append(row)
+            number += 1
+        self.shown = kept
+
+    def place(self, row, line):
+        """Writes a row's text and puts its emotes' pictures, using the pictures it has first."""
+        label, pictures, before = row[2], row[3], row[4]
+        if before is None or before.label != line.label:
             self.control(label).setLabel(line.label)
-            self.control(label).setPosition(0, row * self.height)
-            self.unhide(label)
-            pictures = []
-            for x, width, height, path in line.emotes:
-                if not self.pictures:
-                    if not self.short:
-                        kodi.log("Chat: more emotes than pictures to show them", xbmc.LOGINFO)
-                        self.short = True
-                    break
+        self.unhide(label)
+        earlier = before.emotes if before is not None else []
+        used = []
+        for i, (x, width, height, path) in enumerate(line.emotes):
+            if i < len(pictures):
+                picture = pictures[i]
+            elif self.pictures:
                 picture = self.pictures.pop(0)
+            else:
+                if not self.short:
+                    kodi.log("Chat: more emotes than pictures to show them", xbmc.LOGINFO)
+                    self.short = True
+                break
+            if i >= len(earlier) or i >= len(pictures) or earlier[i] != (x, width, height, path):
                 control = self.control(picture)
                 control.setImage(path, False)
                 control.setWidth(width)
-                control.setPosition(x, row * self.height + (self.height - height) // 2)
-                self.unhide(picture)
-                pictures.append(picture)
-            added.append([key, row, label, pictures])
-            row += 1
-        self.shown = kept + added
+                # the skin's picture is CHAT_EMOTE high and keeps a picture's shape: a smaller one (a badge) is
+                # drawn in its middle, so the box, not the picture, is what centres on the line
+                control.setPosition(x, row[1] * self.height + (self.height - L.CHAT_EMOTE) // 2)
+            self.unhide(picture)
+            used.append(picture)
+        for picture in pictures[len(used):]:
+            self.hide(picture)
+            self.pictures.append(picture)
+        row[3], row[4] = used, line
+
+    def release(self, row):
+        for control_id in [row[2]] + row[3]:
+            self.hide(control_id)
+        self.labels.append(row[2])
+        self.pictures.extend(row[3])
 
     def hide(self, control_id):
         if control_id not in self.hidden:
@@ -168,7 +197,7 @@ class Chat:
 
             frame = self.window.frame
             made = chatlines.lines(message, self.emotes.pieces(message), picture, self.measure,
-                                   frame.chat[2] - 50, L.CHAT_EMOTE)
+                                   frame.chat[2] - 50, L.CHAT_EMOTE, L.CHAT_BADGE)
             if laid is not None and laid[0][0] == made:
                 laid = (laid[0], generation, bool(missing))
             else:
@@ -183,6 +212,9 @@ class Chat:
         window = self.window
         if not self.missing and time.monotonic() >= self.retry_at and self.feed.needs(position):
             window.worker.submit("chat", lambda: self.load(position))
+        if self.pictures is not None and self.emotes.wanted:
+            # pictures wanted just as the last fetching ended
+            self.pictures.submit("pictures", self.emotes.load_pictures)
         shown = self.feed.shown(position, SHOWN)
         key = (len(shown), self.missing, self.down, self.emotes.lists, self.emotes.generation) + \
             tuple((m["at"], m.get("user")) for m in shown[-1:] + shown[:1])

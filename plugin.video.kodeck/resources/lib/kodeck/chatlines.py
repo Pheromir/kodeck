@@ -6,9 +6,15 @@ fonts.py). Nothing here imports Kodi."""
 import math
 
 from .items import plain
-from .timeline import PAID, chat_color, clock
+from .timeline import PAID, chat_color
 
 GAP = 2  # pixels kept free beside an emote's picture
+# The badges before a name, as Tapedeck shows them (Host, Mod, VIP, Sub, Member, Verified), each Kodeck's own square
+# icon (tools/make_art.py): no picture to fetch, the same for Twitch, YouTube and Kick
+BADGES = {"broadcaster": "broadcaster", "moderator": "moderator", "vip": "vip", "subscriber": "subscriber",
+          "founder": "subscriber", "member": "member", "verified": "verified", "partner": "verified"}
+BADGE = "kodeck-badge-%s.png"
+COLON = "FFA1A1AA"  # Tapedeck's muted, as its chat writes the ": " after a name
 
 
 class Line:
@@ -26,25 +32,43 @@ class Line:
         return "Line(%r, %r)" % (self.label, self.emotes)
 
 
-def lines(message, pieces, picture, measure, width, size, max_lines=6):
-    """The message's lines, `width` pixels wide: where it was written in the video, its author in their colour (and
-    what a paid one paid) start the first, as in Tapedeck's chat. `pieces` are its text's (see emotes.pieces),
+def badges(text):
+    """The icons of a message's badges ("moderator/1,subscriber/12"), in their order, each once."""
+    found = []
+    for badge in (text or "").split(","):
+        icon = BADGES.get(badge.split("/")[0])
+        if icon and icon not in found:
+            found.append(icon)
+    return found
+
+
+def lines(message, pieces, picture, measure, width, size, badge_size=22, max_lines=6):
+    """The message's lines, `width` pixels wide: its author's badges, their name in their colour (and what a paid
+    one paid) and a ":" start the first, as in Tapedeck's chat. `pieces` are its text's (see emotes.pieces),
     `picture(emote)` an emote's `(path, width, height)` once it is here (else it stays a word), `size` an emote's
     height. A message longer than `max_lines` ends with an ellipsis."""
-    user, amount = plain(message.get("user")), plain(message.get("amount"))
-    stamp = clock(message.get("at") or 0)
-    head = "[COLOR FF6E7079]%s[/COLOR]  [COLOR %s][B]%s[/B][/COLOR]  " % (stamp, chat_color(message), user)
-    used = measure(stamp + "  ") + measure(user, True) + measure("  ")
-    if amount:
-        head += "[COLOR FF%02X%02X%02X][B]%s[/B][/COLOR] " % (PAID + (amount,))
-        used += measure(amount, True) + measure(" ")
+    user, amount = plain(message.get("user")).strip(), plain(message.get("amount")).strip()
     space = measure(" ") or 1.0
+    head, used, placed = "", 0.0, []
+    for icon in badges(message.get("badges")):
+        blanks = max(1, int(math.ceil((badge_size + 2 * GAP) / space)))
+        placed.append((int(round(used + (blanks * space - badge_size) / 2.0)), badge_size, badge_size, BADGE % icon))
+        head += " " * blanks
+        used += blanks * space
+    head += "[COLOR %s][B]%s[/B][/COLOR]" % (chat_color(message), user)
+    used += measure(user, True)
+    if amount:
+        head += " [COLOR FF%02X%02X%02X][B]%s[/B][/COLOR]" % (PAID + (amount,))
+        used += measure(" ") + measure(amount, True)
+    if plain(message.get("text")).strip():
+        head += "[COLOR %s]:[/COLOR] " % COLON
+        used += measure(": ")
     done, prefix = [], head
-    text, emotes, x = "", [], used
+    text, emotes, x = "", list(placed), used
     if used > width * 0.7:
         # a name too long to leave room: the text starts on the next line
-        done.append(Line(head))
-        prefix, x = "", 0.0
+        done.append(Line(head, placed))
+        prefix, emotes, x = "", [], 0.0
 
     def finish():
         nonlocal text, emotes, x
@@ -55,7 +79,8 @@ def lines(message, pieces, picture, measure, width, size, max_lines=6):
         blank = space if text else 0.0
         if emote is None:
             wide = measure(token)
-            if x > 0 and x + blank + wide > width:
+            if x > 0 and x + blank + wide > width and wide <= width:
+                # on the next line, unless it is longer than any line: then it is cut from here on
                 finish()
                 blank = 0.0
             while wide > width - x and len(token) > 1:

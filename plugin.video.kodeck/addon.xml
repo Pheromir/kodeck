@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.22" provider-name="Pheromir">
+<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.23" provider-name="Pheromir">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -16,7 +16,8 @@
     <license>MIT</license>
     <source>https://github.com/Pheromir/kodeck</source>
     <website>https://github.com/Pheromir/kodeck</website>
-    <news>v0.3.22: the player's chat shows emotes (Twitch's, YouTube's, 7TV, BetterTTV, FrankerFaceZ; animated ones move) and badges before names; settings turn the other services' emotes or all of them off
+    <news>v0.3.23: tiles keep their previews after playback
+v0.3.22: the player's chat shows emotes (Twitch's, YouTube's, 7TV, BetterTTV, FrankerFaceZ; animated ones move) and badges before names; settings turn the other services' emotes or all of them off
 v0.3.21: when a running recording's stream breaks off, the player says so over the frame it stopped at, in grey, with Tapedeck's state of the recording
 v0.3.20: a recording's page marks it watched or unwatched, which takes it out of Continue watching
 v0.3.19: the keyboard no longer opens the sidebar, and the settings stay still at their top and bottom

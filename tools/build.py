@@ -62,6 +62,10 @@ def addons_xml(folders):
     return "\n".join(parts) + "\n"
 
 
+def write(path, text):
+    path.write_bytes(text.encode("utf-8"))  # LF as it is, on Windows too
+
+
 def build(dist):
     if dist.exists():
         shutil.rmtree(dist)
@@ -79,14 +83,13 @@ def build(dist):
         # Kodi checks an add-on it downloads against this (the repository's <hashes>sha256</hashes>): the text up to
         # the first blank is the hash
         digest = hashlib.sha256(target.read_bytes()).hexdigest()
-        target.with_name(target.name + ".sha256").write_text("%s  %s\n" % (digest, target.name), encoding="ascii",
-                                                             newline="\n")
+        write(target.with_name(target.name + ".sha256"), "%s  %s\n" % (digest, target.name))
         for asset in ("icon.png", "fanart.jpg"):
             if (folder / asset).exists():
                 shutil.copy2(folder / asset, out / asset)
         zips[addon_id] = target.relative_to(dist).as_posix()
     index = addons_xml(folders)
-    (dist / "addons.xml").write_text(index, encoding="utf-8", newline="\n")
+    write(dist / "addons.xml", index)
     (dist / "addons.xml.md5").write_text(hashlib.md5(index.encode("utf-8")).hexdigest(), encoding="ascii")
     (dist / ".nojekyll").write_text("")
     for path in zips.values():
@@ -102,7 +105,7 @@ def write_listings(dist, intro):
         entries += sorted(p.name for p in folder.iterdir() if p.is_file() and p.name not in UNLISTED)
         rows = "\n".join('<tr><td><a href="%s">%s</a></td></tr>' % (name, name) for name in entries)
         page = PAGE.format(intro=intro if folder == dist else "", rows=rows)
-        (folder / "index.html").write_text(page, encoding="utf-8", newline="\n")
+        write(folder / "index.html", page)
 
 
 if __name__ == "__main__":

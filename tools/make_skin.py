@@ -747,10 +747,13 @@ def link_window():
 
 if __name__ == "__main__":
     out = PLUGIN / "resources" / "skins" / "default" / "1080i"
-    (out / "script-kodeck-main.xml").write_text(main_window(), encoding="utf-8", newline="\n")
-    (out / "script-kodeck-detail.xml").write_text(detail_window(), encoding="utf-8", newline="\n")
-    (out / "script-kodeck-osd.xml").write_text(osd_window(False), encoding="utf-8", newline="\n")
-    (out / "script-kodeck-theater.xml").write_text(osd_window(True), encoding="utf-8", newline="\n")
-    (out / "script-kodeck-choice.xml").write_text(choice_window(), encoding="utf-8", newline="\n")
-    (out / "script-kodeck-keyboard.xml").write_text(keyboard_window(), encoding="utf-8", newline="\n")
-    (out / "script-kodeck-link.xml").write_text(link_window(), encoding="utf-8", newline="\n")
+    for name, xml in (
+        ("main", main_window()),
+        ("detail", detail_window()),
+        ("osd", osd_window(False)),
+        ("theater", osd_window(True)),
+        ("choice", choice_window()),
+        ("keyboard", keyboard_window()),
+        ("link", link_window()),
+    ):
+        (out / ("script-kodeck-%s.xml" % name)).write_bytes(xml.encode("utf-8"))  # LF as it is, on Windows too

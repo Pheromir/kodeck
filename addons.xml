@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.25" provider-name="Pheromir">
+<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.26" provider-name="Pheromir">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -17,7 +17,8 @@
     <license>MIT</license>
     <source>https://github.com/Pheromir/kodeck</source>
     <website>https://github.com/Pheromir/kodeck</website>
-    <news>v0.3.25: Kodi no longer gets to see the device's token when it plays: Kodeck's service fetches the video and passes it on; the note that there is no chat yet goes before the chat's lines come
+    <news>v0.3.26: messages, questions, lists and short notes are Kodeck's own boxes in place of Kodi's, a signed out device's among them; a server out of reach can be given another address right there; what can't be played says why
+v0.3.25: Kodi no longer gets to see the device's token when it plays: Kodeck's service fetches the video and passes it on; the note that there is no chat yet goes before the chat's lines come
 v0.3.24: the chat of a running recording has no holes near the live point, and jumping on there no longer goes back; the device's token goes to the server that gave it only, and no longer into the addresses of pictures Kodi keeps (link the device anew to end an old one); long lists keep their place after playback; smaller fixes
 v0.3.23: tiles keep their previews after playback
 v0.3.22: the player's chat shows emotes (Twitch's, YouTube's, 7TV, BetterTTV, FrankerFaceZ; animated ones move) and badges before names; settings turn the other services' emotes or all of them off

@@ -221,7 +221,8 @@ class Chat:
             # pictures wanted just as the last fetching ended
             self.pictures.submit("pictures", self.emotes.load_pictures)
         shown = self.feed.shown(position, SHOWN)
-        key = (len(shown), self.missing, self.down, self.emotes.lists, self.emotes.generation) + \
+        asked = self.feed.start is not None
+        key = (len(shown), asked, self.missing, self.down, self.emotes.lists, self.emotes.generation) + \
             tuple((m["at"], m.get("user")) for m in shown[-1:] + shown[:1])
         if key == self.key:
             return
@@ -238,9 +239,13 @@ class Chat:
         rows = rows[-window.frame.chat_lines:]
         if self.board is None:
             self.board = Board(window.getControl, (L.CHAT_LEFT, L.CHAT_TOP), window.frame.chat_lines, L.CHAT_LINE)
+        if rows:
+            window.set("kodeck.chatnote", "")  # before the lines: Kodi takes a frame for each step, and shows both
         self.board.show(rows)
-        note = 30518 if self.missing else 30530 if self.down else 30517
-        window.set("kodeck.chatnote", "" if rows else kodi.t(note))
+        if not rows:
+            # that there is none is known only once Tapedeck was asked
+            note = 30518 if self.missing else 30530 if self.down else 30517 if asked else None
+            window.set("kodeck.chatnote", kodi.t(note) if note else "")
 
     def load(self, position, until=None):
         """Fetches the chat around `position`, on the worker. Tapedeck not answering is no reason to give the chat

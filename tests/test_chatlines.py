@@ -200,6 +200,50 @@ class ChatTest(unittest.TestCase):
         chatview.fetch_picture = lambda url: self.arrived.append(url) or PNG
         self.emotes = emotes
 
+    def noted(self, messages):
+        """A chat whose fetching waits for `run`, and what its note said at each change of its lines."""
+        window, jobs, seen = Window(messages), [], []
+        window.worker = type("Later", (), {"submit": lambda worker, key, job: jobs.append(job)})()
+
+        class Noting(kodi_stubs.Control):
+            def setLabel(self, label):
+                seen.append(window.values.get("kodeck.chatnote"))
+                super().setLabel(label)
+
+            def setVisible(self, visible):
+                seen.append(window.values.get("kodeck.chatnote"))
+                super().setVisible(visible)
+        window.getControl = lambda control_id: window.controls.setdefault(control_id, Noting())
+        chat = chatview.Chat(window)
+        self.addCleanup(chat.stop)
+
+        def run():
+            while jobs:
+                jobs.pop()()
+        return window, chat, run, seen
+
+    def test_the_note_and_the_lines_are_never_there_together(self):
+        # each line takes Kodi a frame: a note that went after them stood in the middle of them for seconds
+        window, chat, run, seen = self.noted([{"at": float(n), "user": "ann", "text": "hi %d" % n} for n in range(20, 40)])
+        chat.down = True
+        chat.show(30.0)
+        self.assertEqual(window.values["kodeck.chatnote"], "The chat can't be reached right now")
+        run()
+        chat.show(30.0)
+        self.assertEqual(len(lines_of(window)), 11)
+        self.assertEqual(set(seen), {""})
+        chat.show(5.0)  # back to before the first message: the lines go, then the note comes
+        self.assertEqual((lines_of(window), set(seen)), ([], {""}))
+        self.assertEqual(window.values["kodeck.chatnote"], "No chat up to here")
+
+    def test_no_note_before_the_chat_was_asked_for(self):
+        window, chat, run, _ = self.noted([])
+        chat.show(30.0)
+        self.assertEqual(window.values.get("kodeck.chatnote", ""), "")  # whether there is any isn't known yet
+        run()
+        chat.show(30.0)
+        self.assertEqual(window.values["kodeck.chatnote"], "No chat up to here")
+
     def test_an_emote_shows_once_its_picture_is_here(self):
         window = Window([{"at": 5.0, "user": "ann", "text": "Kappa hi", "emotes": "25:0-4"}])
         chat = chatview.Chat(window)

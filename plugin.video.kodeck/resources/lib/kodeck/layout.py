@@ -45,6 +45,19 @@ KEYBOARD_HEADING, KEYBOARD_FIELD, KEYBOARD_REDRAW = 1111, 1112, 1113
 KEYBOARD_KEYS = 1000  # the first key's button; the others follow, key by key (kodeck/entry.KEYS)
 # the buttons under the keys: id, text (Space, Delete, Clear, Cancel, Done)
 KEYBOARD_BUTTONS = ((1101, 30131), (1102, 30132), (1103, 30133), (1104, 30209), (1105, 30134))
+# Kodeck's own box for a message or a question, and its list to choose from
+MESSAGE = (920, 360)  # its panel: width and height, in the middle of the screen
+MESSAGE_YES, MESSAGE_NO = 1311, 1312
+CHOOSER_WIDTH = 900
+CHOOSER_ROW = 68
+CHOOSER_TOP = 104  # its heading's height, over the options
+CHOOSER_PADDING = 20
+CHOOSER_SHOWN = 9  # options shown at once; more scroll
+CHOOSER_GROUP, CHOOSER_BACKGROUND, CHOOSER_LIST = 1401, 1402, 1410
+# A note for a few seconds, at the top of Kodeck's windows (see kodi.notify)
+TOAST_TOP = 40
+TOASTS = ((620, 76), (960, 92))  # width and height, for a short one and a long one
+TOAST_SHORT = 40  # characters a short one has room for
 # The dialog that links the device (see link.py)
 LINK_CODE, LINK_ADDRESS, LINK_STATUS, LINK_QR, LINK_NEW_CODE, LINK_CANCEL = 10, 11, 12, 20, 30, 31
 CHANNEL_PICTURE = 190

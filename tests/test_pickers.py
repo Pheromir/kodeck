@@ -47,6 +47,65 @@ class Entry(unittest.TestCase):
         self.assertEqual(entry.dropdown_top(100, 80, 1000), 40)  # no room either way
 
 
+class Message(unittest.TestCase):
+    def setUp(self):
+        self.kodi = kodi_stubs.reset()
+
+    def box(self, **values):
+        box = pickers.Message("script-kodeck-message.xml", "", "default", "1080i")
+        for key, value in values.items():
+            setattr(box, key, value)
+        box.onInit()
+        return box
+
+    def test_a_question(self):
+        box = self.box(heading="Kodeck", text="Turn it on?", yes="Yes", no="No")
+        self.assertEqual([box.getProperty("kodeck." + key) for key in ("heading", "text", "yes", "no")],
+                         ["Kodeck", "Turn it on?", "Yes", "No"])
+        self.assertEqual(box.getFocusId(), L.MESSAGE_YES)
+        box.onClick(L.MESSAGE_YES)
+        self.assertEqual((box.agreed, box.closed.is_set()), (True, True))
+
+    def test_no_and_back_are_a_no(self):
+        for leave in (lambda box: box.onClick(L.MESSAGE_NO), lambda box: box.onAction(Action(92))):
+            box = self.box(text="?", yes="Yes", no="No")
+            leave(box)
+            self.assertEqual((box.agreed, box.closed.is_set()), (False, True))
+
+    def test_something_told_has_one_button(self):
+        self.assertEqual(self.box(text="!", yes="OK").getProperty("kodeck.no"), "")
+
+
+class Chooser(unittest.TestCase):
+    def box(self, count, current=-1):
+        kodi_stubs.reset()
+        box = pickers.Chooser("script-kodeck-chooser.xml", "", "default", "1080i")
+        box.heading, box.options, box.current = "Moments", [("Text %d" % n, "%d:00" % n) for n in range(count)], current
+        box.onInit()
+        return box
+
+    def test_choosing(self):
+        box = self.box(3, 1)
+        options = box.getControl(L.CHOOSER_LIST)
+        self.assertEqual([(i.label, i.label2) for i in options.items][:2], [("Text 0", "0:00"), ("Text 1", "1:00")])
+        self.assertEqual((options.getSelectedPosition(), box.getFocusId()), (1, L.CHOOSER_LIST))
+        options.selectItem(2)
+        box.onClick(L.CHOOSER_LIST)
+        self.assertEqual((box.chosen, box.closed.is_set()), (2, True))
+
+    def test_back_chooses_nothing(self):
+        box = self.box(3)
+        box.onAction(Action(92))
+        self.assertEqual((box.chosen, box.closed.is_set()), (-1, True))
+
+    def test_as_high_as_its_options_up_to_what_it_shows(self):
+        heights = [self.box(count).getControl(L.CHOOSER_BACKGROUND).height for count in (3, L.CHOOSER_SHOWN, 40)]
+        self.assertEqual(heights[1] - heights[0], (L.CHOOSER_SHOWN - 3) * L.CHOOSER_ROW)
+        self.assertEqual(heights[1], heights[2])
+        top = self.box(3).getControl(L.CHOOSER_GROUP).position[1]
+        self.assertEqual(2 * top + heights[0], 1080)
+
+
 class Keyboard(unittest.TestCase):
     def setUp(self):
         kodi_stubs.reset()

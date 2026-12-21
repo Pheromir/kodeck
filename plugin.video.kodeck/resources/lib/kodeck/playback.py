@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 import xbmc
 import xbmcgui
 
-from . import api, files, items, kodi
+from . import api, files, items, kodi, pickers
 
 FANART = os.path.join(kodi.PATH, "fanart.jpg")
 THUMB_TIMEOUT = 3  # seconds a recording's start waits for its picture at most
@@ -35,7 +35,7 @@ def adaptive():
     if home.getProperty(ADAPTIVE_DECLINED):
         return False
     if xbmc.getCondVisibility("System.HasAddon(%s)" % ADAPTIVE):
-        if xbmcgui.Dialog().yesno("Kodeck", kodi.t(30531)):
+        if pickers.confirm("Kodeck", kodi.t(30531), kodi.t(30214), kodi.t(30215)):
             answer = kodi.rpc("Addons.SetAddonEnabled", addonid=ADAPTIVE, enabled=True)
             kodi.log("Turning %s on for running recordings: %s" % (ADAPTIVE, answer.get("result", answer.get("error"))))
             if answer.get("result") == "OK":
@@ -96,6 +96,13 @@ def playable_item(client, entry, snapshot=False):
         except (api.ApiError, api.Unreachable, OSError) as e:
             kodi.log("No subtitles for %d: %s" % (history_id, e), xbmc.LOGWARNING)
     return item
+
+
+def check(client, entry):
+    """Asks Tapedeck for the first byte of what is about to play, and raises what stands in the way: Kodi would say no
+    more than that playback failed, in a box of its own."""
+    path = "/history/%d/%s" % (entry["id"], "live.m3u8" if items.is_live(entry) else "media")
+    client.open(client.url(path), None if items.is_live(entry) else "bytes=0-0").close()
 
 
 def announce(entry, offset=None, snapshot=False):

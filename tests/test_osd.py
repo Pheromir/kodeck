@@ -54,6 +54,7 @@ class OsdTest(unittest.TestCase):
 
     def setUp(self):
         self.kodi = kodi_stubs.reset()
+        kodi_stubs.answer_boxes(self)
         self.bookmarks = []
 
         def add_bookmark(handler):
@@ -163,7 +164,7 @@ class OsdTest(unittest.TestCase):
         self.kodi.choices.append(2)
         self.dialog.press("moments")
         labels, preselect = self.kodi.selects[0]
-        self.assertEqual(labels, ["0:00   Chapter: Intro", "10:00   Chapter: Any%", "25:00   Highlight: 3.5× the chat"])
+        self.assertEqual(labels, [("Chapter: Intro", "0:00"), ("Chapter: Any%", "10:00"), ("Highlight: 3.5× the chat", "25:00")])
         self.assertEqual(preselect, 0)
         self.assertEqual(self.kodi.player["seeks"], [1500.0])
 
@@ -171,7 +172,7 @@ class OsdTest(unittest.TestCase):
         self.kodi.choices.append(0)
         self.dialog.press("settings")
         labels, _ = self.kodi.selects[0]
-        self.assertEqual(labels, ["Video", "Audio", "Subtitles"])
+        self.assertEqual(labels, [("Video", ""), ("Audio", ""), ("Subtitles", "")])
         self.assertIn("ActivateWindow(osdvideosettings)", self.kodi.builtins)
         self.dialog.press("settings")  # cancelled: nothing opens
         self.assertEqual(len([b for b in self.kodi.builtins if b.startswith("ActivateWindow")]), 1)

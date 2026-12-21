@@ -5,7 +5,7 @@ import xbmc
 import xbmcgui
 import xbmcplugin
 
-from . import api, device, gui, items, kodi, link, playback
+from . import api, device, gui, items, kodi, link, pickers, playback
 
 BASE = "plugin://%s/" % kodi.ID
 FANART = playback.FANART
@@ -46,12 +46,26 @@ def folder(handle, label, url, icon, plot=None):
     xbmcplugin.addDirectoryItem(handle, url, item, True)
 
 
-def show_root(client, handle, params):
-    if not kodi.setting_bool("classic_view"):
-        # Kodi waits for a listing until this ends: end it first, or its busy dialog sits over the window
-        xbmcplugin.endOfDirectory(handle, succeeded=False)
-        gui.open_window(client)
+def open_window(handle):
+    """Kodeck's own window, the device linked first where it has to be. What stands in the way is told in Kodeck's box,
+    which leads to the address: without the window there are no settings to change it in."""
+    # Kodi waits for a listing until this ends: end it first, or its busy dialog sits over the windows
+    xbmcplugin.endOfDirectory(handle, succeeded=False)
+    kodi.own_toasts = True
+    while True:
+        try:
+            client = connect()
+        except (api.ApiError, api.Unreachable) as e:
+            kodi.log("Opening Kodeck failed: %s" % e, xbmc.LOGERROR)
+            if pickers.confirm("Kodeck", kodi.explain(e), kodi.t(30217), kodi.t(30209)) and link.ask_address():
+                continue
+            return
+        if client is not None:
+            gui.open_window(client)
         return
+
+
+def show_root(client, handle, params):
     for string_id, route, query, icon in MENU:
         folder(handle, kodi.t(string_id), plugin_url(route, **query), icon)
     xbmcplugin.endOfDirectory(handle)
@@ -193,6 +207,9 @@ def run(argv):
         ACTIONS[route]()
         return
     handle = int(argv[1])
+    if not route and not kodi.setting_bool("classic_view"):
+        open_window(handle)
+        return
     params = dict(parse_qsl(argv[2].lstrip("?")))
     try:
         client = connect() if route in VIEWS else None
@@ -202,10 +219,7 @@ def run(argv):
         VIEWS[route](client, handle, params)
     except api.Unauthorized as e:
         fail(handle, route)
-        if kodi.token():  # none: the server is another than the one that gave it, and wants its own
-            kodi.forget_token()
-            xbmcgui.Dialog().ok(kodi.t(30200), kodi.explain(e))
-        if link.link(kodi.client()):
+        if link.again(e):
             xbmc.executebuiltin("Container.Refresh")
     except (api.ApiError, api.Unreachable) as e:
         kodi.log("%s failed: %s" % (route or "root", e), xbmc.LOGERROR)

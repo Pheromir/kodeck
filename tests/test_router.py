@@ -28,6 +28,7 @@ class RouterTest(unittest.TestCase):
 
     def setUp(self):
         self.kodi = kodi_stubs.reset()
+        kodi_stubs.answer_boxes(self)
         self.stub = StubServer(dict(self.routes))
         self.addCleanup(self.stub.close)
         self.kodi.settings.update(server_url=self.stub.base, token="tok")
@@ -233,9 +234,32 @@ class Linking(RouterTest):
     def test_a_signed_out_device_forgets_its_token_and_links_again(self):
         self.run_route("history")
         self.assertEqual(self.kodi.ended, [False])
-        self.assertEqual(self.kodi.oks, ["This device was signed out in Tapedeck. Link it again."])
+        self.assertEqual(self.kodi.questions, ["This device was signed out in Tapedeck. Link it again."])
         self.assertEqual(self.kodi.settings["token"], "new")
         self.assertEqual(self.kodi.builtins, ["Container.Refresh"])
+
+    def test_a_signed_out_device_may_stay_so(self):
+        self.kodi.answers.append(False)
+        self.run_route("history")
+        self.assertEqual((self.kodi.settings["token"], self.kodi.dialog, self.kodi.builtins), ("", None, []))
+
+    def test_a_server_out_of_reach_can_be_given_another_address(self):
+        # Kodeck's window can't open without it, nor its settings: the box leads to the address
+        opened = []
+        original = router.gui.open_window
+        router.gui.open_window = opened.append
+        self.addCleanup(setattr, router.gui, "open_window", original)
+        self.kodi.settings.update(classic_view="false", token="", server_url="http://127.0.0.1:9")
+        self.kodi.inputs.append(self.stub.base)
+        self.run_route("")
+        self.assertIn("can't be reached", self.kodi.questions[0])
+        self.assertEqual(self.kodi.asked, ["http://127.0.0.1:9"])
+        self.assertEqual((opened[0].base, opened[0].token), (self.stub.base, "new"))
+        self.assertEqual((self.kodi.ended, self.kodi.notifications), ([False], []))
+        self.kodi.settings.update(token="", server_url="http://127.0.0.1:9")
+        self.kodi.answers.append(False)  # not now: nothing opens
+        self.run_route("")
+        self.assertEqual(len(opened), 1)
 
     def test_an_open_server_needs_no_link(self):
         self.kodi.settings["token"] = ""

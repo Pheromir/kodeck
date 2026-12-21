@@ -135,12 +135,10 @@ class Window(xbmcgui.WindowXML):
         try:
             load()
         except api.Unauthorized as e:
-            if kodi.token():  # none: the server is another than the one that gave it, and wants its own
-                kodi.forget_token()
-                xbmcgui.Dialog().ok(kodi.t(30200), kodi.explain(e))
-            if not link.link(kodi.client()):
+            client = link.again(e)
+            if client is None:
                 raise
-            self.client = kodi.client()
+            self.client = client
             load()
 
     def load_home(self):
@@ -547,6 +545,12 @@ class Window(xbmcgui.WindowXML):
             threading.Thread(target=self.refresh, daemon=True).start()
 
     def play(self, entry, start):
+        try:
+            self.fetch(lambda: playback.check(self.client, entry))
+        except (api.ApiError, api.Unreachable) as e:
+            kodi.log("Recording %d can't be played: %s" % (entry["id"], e), xbmc.LOGWARNING)
+            pickers.tell(kodi.t(30218), kodi.explain(e))
+            return
         self.setProperty("kodeck.preview", "")
         self.played_from = self.getFocusId()
         playback.start(entry, start)
@@ -721,4 +725,5 @@ def open_window(client):
         window.preview.stopped.set()
         window.states.stopped.set()
         window.pictures.stop()
+    kodi.clear_toast()
     del window

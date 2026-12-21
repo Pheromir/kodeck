@@ -148,6 +148,30 @@ msgctxt "#30212"
 msgid "Unlinked."
 msgstr ""
 
+msgctxt "#30213"
+msgid "OK"
+msgstr ""
+
+msgctxt "#30214"
+msgid "Yes"
+msgstr ""
+
+msgctxt "#30215"
+msgid "No"
+msgstr ""
+
+msgctxt "#30216"
+msgid "Link again"
+msgstr ""
+
+msgctxt "#30217"
+msgid "Change address"
+msgstr ""
+
+msgctxt "#30218"
+msgid "Can't be played"
+msgstr ""
+
 msgctxt "#30300"
 msgid "Tapedeck can't be reached: %s"
 msgstr ""

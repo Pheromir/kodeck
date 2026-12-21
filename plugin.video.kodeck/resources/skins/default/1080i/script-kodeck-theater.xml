@@ -137,5 +137,17 @@
 </control>
 <control type="label"><left>460</left><top>894</top><width>600</width><height>36</height><font>font12</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Container(310).ListItem.Label]</label><align>center</align><visible>Control.HasFocus(310)</visible></control>
 </control>
+<control type="group"><left>450</left><top>40</top><visible>!String.IsEmpty(Window(Home).Property(kodeck.toast)) + String.IsEmpty(Window(Home).Property(kodeck.toast.long))</visible><animation effect="fade" time="200">VisibleChange</animation>
+<control type="image"><left>0</left><top>0</top><width>620</width><height>76</height><texture border="20" colordiffuse="F22E2F36">kodeck-pill.png</texture></control>
+<control type="image"><left>30</left><top>30</top><width>16</width><height>16</height><texture colordiffuse="FF7C3AED">kodeck-dot.png</texture><visible>String.IsEmpty(Window(Home).Property(kodeck.toast.error))</visible></control>
+<control type="image"><left>30</left><top>30</top><width>16</width><height>16</height><texture colordiffuse="FFE5484D">kodeck-dot.png</texture><visible>!String.IsEmpty(Window(Home).Property(kodeck.toast.error))</visible></control>
+<control type="label"><left>66</left><top>0</top><width>524</width><height>76</height><font>font12</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window(Home).Property(kodeck.toast)]</label><aligny>center</aligny><wrapmultiline>true</wrapmultiline></control>
+</control>
+<control type="group"><left>280</left><top>40</top><visible>!String.IsEmpty(Window(Home).Property(kodeck.toast)) + !String.IsEmpty(Window(Home).Property(kodeck.toast.long))</visible><animation effect="fade" time="200">VisibleChange</animation>
+<control type="image"><left>0</left><top>0</top><width>960</width><height>92</height><texture border="20" colordiffuse="F22E2F36">kodeck-pill.png</texture></control>
+<control type="image"><left>30</left><top>38</top><width>16</width><height>16</height><texture colordiffuse="FF7C3AED">kodeck-dot.png</texture><visible>String.IsEmpty(Window(Home).Property(kodeck.toast.error))</visible></control>
+<control type="image"><left>30</left><top>38</top><width>16</width><height>16</height><texture colordiffuse="FFE5484D">kodeck-dot.png</texture><visible>!String.IsEmpty(Window(Home).Property(kodeck.toast.error))</visible></control>
+<control type="label"><left>66</left><top>0</top><width>864</width><height>92</height><font>font12</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window(Home).Property(kodeck.toast)]</label><aligny>center</aligny><wrapmultiline>true</wrapmultiline></control>
+</control>
 </controls>
 </window>

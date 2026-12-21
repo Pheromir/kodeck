@@ -319,7 +319,8 @@ def main_window():
 </controls>
 </window>
 """ % (L.SIDEBAR_LIST, image(0, 0, 1920, 1080, "kodeck-white.png", BACKGROUND), home(), grid_pages(),
-       preview(L.PREVIEW_ROW, L.ROW_TILE, "row"), preview(L.PREVIEW_GRID, L.GRID_TILE, "grid"), focus_badge(), sidebar())
+       preview(L.PREVIEW_ROW, L.ROW_TILE, "row"), preview(L.PREVIEW_GRID, L.GRID_TILE, "grid"), focus_badge(),
+       sidebar() + "\n" + toast(960))
 
 
 def detail_window():
@@ -386,6 +387,7 @@ def detail_window():
 %(chapter)s
 </focusedlayout>
 </control>
+%(toast)s
 </controls>
 </window>
 """ % {
@@ -407,7 +409,7 @@ def detail_window():
         "chapters_label": label(120, 746, 600, 44, s(30034), "font25_title", TEXT,
                                 visible("Integer.IsGreater(Container(70).NumItems,0)")),
         "chapter": chapter,
-        "text": TEXT, "muted": MUTED, "accent": ACCENT,
+        "text": TEXT, "muted": MUTED, "accent": ACCENT, "toast": toast(960),
         # the boxes get their heights from the skin's font (detail.py): whole lines. A long title goes in a smaller
         # font and is cut to its lines there; a long summary scrolls by
         "scroll": '<autoscroll delay="5000" time="2500" repeat="6000">true</autoscroll>',
@@ -598,6 +600,7 @@ def osd_window(theater):
         buttons,
         button_name,
         '</control>',
+        toast(frame.video[2] // 2),
     ]
     return """<?xml version="1.0" encoding="UTF-8"?>
 <!-- written by tools/make_skin.py -->
@@ -629,6 +632,90 @@ def pill(left, top, width, height, color, extra="", control_id=None):
     return ('<control type="image"%s><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
             '<texture border="20" colordiffuse="%s">kodeck-pill.png</texture>%s</control>'
             % (ident, left, top, width, height, color, extra))
+
+
+def toast(middle):
+    """A note for a few seconds at the top of a window, around `middle` (see kodi.notify): over all of it."""
+    note = "Window(Home).Property(kodeck.toast%s)".__mod__
+    fine, short = "String.IsEmpty(%s)" % note(".error"), "String.IsEmpty(%s)" % note(".long")
+    parts = []
+    for (width, height), when in zip(L.TOASTS, (short, "!" + short)):
+        parts += [
+            '<control type="group"><left>%d</left><top>%d</top>%s<animation effect="fade" time="200">VisibleChange'
+            '</animation>' % (middle - width // 2, L.TOAST_TOP, visible("!String.IsEmpty(%s) + %s" % (note(""), when))),
+            pill(0, 0, width, height, "F22E2F36"),
+            *['<control type="image"><left>30</left><top>%d</top><width>16</width><height>16</height>'
+              '<texture colordiffuse="%s">kodeck-dot.png</texture>%s</control>' % ((height - 16) // 2, color, visible(kind))
+              for color, kind in ((ACCENT, fine), (LIVE, "!" + fine))],
+            label(66, 0, width - 96, height, "$INFO[%s]" % note(""), "font12", TEXT,
+                  "<aligny>center</aligny><wrapmultiline>true</wrapmultiline>"),
+            '</control>',
+        ]
+    return "\n".join(parts)
+
+
+def pill_button(control_id, left, top, width, height, text, extra=""):
+    return ('<control type="button" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+            '<font>font13</font><align>center</align><aligny>center</aligny><textcolor>%s</textcolor>'
+            '<focusedcolor>%s</focusedcolor><texturefocus border="20" colordiffuse="%s">kodeck-pill.png</texturefocus>'
+            '<texturenofocus border="20" colordiffuse="FF33363D">kodeck-pill.png</texturenofocus><label>%s</label>%s'
+            '</control>' % (control_id, left, top, width, height, TEXT, TEXT, ACCENT, text, extra))
+
+
+def message_window():
+    """Kodeck's box for a message or a question (kodeck/pickers.py): one button, or two where there is a no."""
+    width, height = L.MESSAGE
+    two = "!String.IsEmpty(Window.Property(kodeck.no))"
+    button = (width - 120 - 24) // 2
+    return dialog(L.MESSAGE_YES, [
+        image(0, 0, 1920, 1080, "kodeck-white.png", "C0000000"),
+        '<control type="group"><left>%d</left><top>%d</top>' % ((1920 - width) // 2, (1080 - height) // 2),
+        pill(0, 0, width, height, "FF1C1D21"),
+        label(60, 40, width - 120, 50, "$INFO[Window.Property(kodeck.heading)]", "font30_title"),
+        '<control type="textbox"><left>60</left><top>108</top><width>%d</width><height>124</height><font>font13</font>'
+        '<textcolor>%s</textcolor><label>$INFO[Window.Property(kodeck.text)]</label>'
+        '<autoscroll delay="5000" time="2500" repeat="6000">true</autoscroll></control>' % (width - 120, LINK_TEXT),
+        pill_button(L.MESSAGE_YES, 60, height - 108, button, 68, "$INFO[Window.Property(kodeck.yes)]",
+                    "<onright>%d</onright>" % L.MESSAGE_NO),
+        pill_button(L.MESSAGE_NO, 60 + button + 24, height - 108, button, 68, "$INFO[Window.Property(kodeck.no)]",
+                    "<onleft>%d</onleft>%s" % (L.MESSAGE_YES, visible(two))),
+        '</control>',
+    ])
+
+
+def chooser_window():
+    """Kodeck's list to choose from (kodeck/pickers.py), in the middle of the screen: the dialog gives its background
+    the height of its options and places it, and shows it only then."""
+    width, row = L.CHOOSER_WIDTH, L.CHOOSER_ROW
+    inner = width - 2 * L.CHOOSER_PADDING
+    container = "Container(%d)" % L.CHOOSER_LIST
+    layouts = []
+    for focused in (False, True):
+        tag = "focusedlayout" if focused else "itemlayout"
+        parts = [pill(0, 0, inner, row, ACCENT, visible("Control.HasFocus(%d)" % L.CHOOSER_LIST))] if focused else []
+        parts += [
+            label(28, 0, inner - 240, row, "$INFO[ListItem.Label]", "font13", TEXT,
+                  "<aligny>center</aligny>" + ("<scroll>true</scroll>" if focused else "")),
+            label(inner - 188, 0, 160, row, "$INFO[ListItem.Label2]", "font12", TEXT if focused else MUTED,
+                  "<align>right</align><aligny>center</aligny>"),
+        ]
+        layouts.append('<%s width="%d" height="%d">\n%s\n</%s>' % (tag, inner, row, "\n".join(parts), tag))
+    return dialog(L.CHOOSER_LIST, [
+        image(0, 0, 1920, 1080, "kodeck-white.png", "80000000"),
+        '<control type="group" id="%d"><left>0</left><top>0</top>%s' % (
+            L.CHOOSER_GROUP, visible("!String.IsEmpty(Window.Property(kodeck.placed))")),
+        pill(0, 0, width, 200, "FF1C1D21", control_id=L.CHOOSER_BACKGROUND),
+        label(L.CHOOSER_PADDING + 28, 0, inner - 240, L.CHOOSER_TOP, "$INFO[Window.Property(kodeck.heading)]",
+              "font30_title", TEXT, "<aligny>center</aligny>"),
+        # where one is in a list longer than what it shows
+        label(L.CHOOSER_PADDING + inner - 188, 0, 160, L.CHOOSER_TOP, "$INFO[%s.CurrentItem] / $INFO[%s.NumItems]"
+              % (container, container), "font12", MUTED, "<align>right</align><aligny>center</aligny>"
+              + visible("Integer.IsGreater(%s.NumItems,%d)" % (container, L.CHOOSER_SHOWN))),
+        '<control type="list" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+        '<orientation>vertical</orientation><scrolltime tween="cubic" easing="out">150</scrolltime>\n%s\n</control>'
+        % (L.CHOOSER_LIST, L.CHOOSER_PADDING, L.CHOOSER_TOP, inner, L.CHOOSER_SHOWN * row, "\n".join(layouts)),
+        '</control>',
+    ])
 
 
 def choice_window():
@@ -718,27 +805,22 @@ def keyboard_window():
 
 def link_window():
     """Linking the device (kodeck/link.py): the code and the address to confirm it at, and both as a QR code."""
-    def button(control_id, left, string_id, extra):
-        return ('<control type="button" id="%d"><left>%d</left><top>510</top><width>260</width><height>64</height>'
-                '<font>font13</font><align>center</align><aligny>center</aligny><textcolor>%s</textcolor>'
-                '<focusedcolor>%s</focusedcolor><texturefocus colordiffuse="%s">kodeck-white.png</texturefocus>'
-                '<texturenofocus colordiffuse="FF33363D">kodeck-white.png</texturenofocus><label>%s</label>%s</control>'
-                % (control_id, left, TEXT, TEXT, ACCENT, s(string_id), extra))
-
     return dialog(L.LINK_CANCEL, [
         image(0, 0, 1920, 1080, "kodeck-white.png", "C0000000"),
         '<control type="group"><left>310</left><top>230</top>',
-        image(0, 0, 1300, 620, "kodeck-white.png", "FF1C1D21"),
+        pill(0, 0, 1300, 620, "FF1C1D21"),
         label(60, 50, 700, 50, s(30200), "font30_title"),
         label(60, 140, 700, 40, s(30201), "font13", LINK_TEXT),
         label(60, 185, 740, 50, "", "font30_title", "FFC4B5FD", control_id=L.LINK_ADDRESS),
         label(60, 260, 700, 40, s(30202), "font13", LINK_TEXT),
         label(60, 305, 700, 90, "", "font45", TEXT, control_id=L.LINK_CODE),
         label(60, 430, 740, 40, "", "font12", LINK_TEXT, control_id=L.LINK_STATUS),
-        button(L.LINK_NEW_CODE, 340, 30208, "<onleft>%d</onleft>%s" % (L.LINK_CANCEL, visible("false"))),
-        button(L.LINK_CANCEL, 60, 30209, "<onright>%d</onright>" % L.LINK_NEW_CODE),
-        image(840, 60, 420, 420, "kodeck-white.png", TEXT),
-        '<control type="image" id="%d"><left>840</left><top>60</top><width>420</width><height>420</height>'
+        pill_button(L.LINK_NEW_CODE, 344, 506, 260, 68, s(30208),
+                    "<onleft>%d</onleft>%s" % (L.LINK_CANCEL, visible("false"))),
+        pill_button(L.LINK_CANCEL, 60, 506, 260, 68, s(30209), "<onright>%d</onright>" % L.LINK_NEW_CODE),
+        # twice, as Kodi draws a dialog's pictures a little see-through: the code needs its white
+        pill(840, 60, 420, 420, TEXT) * 2,
+        '<control type="image" id="%d"><left>856</left><top>76</top><width>388</width><height>388</height>'
         '<aspectratio>keep</aspectratio></control>' % L.LINK_QR,
         label(840, 500, 420, 40, s(30203), "font12", LINK_TEXT, "<align>center</align>"),
         '</control>',
@@ -755,5 +837,7 @@ if __name__ == "__main__":
         ("choice", choice_window()),
         ("keyboard", keyboard_window()),
         ("link", link_window()),
+        ("message", message_window()),
+        ("chooser", chooser_window()),
     ):
         (out / ("script-kodeck-%s.xml" % name)).write_bytes(xml.encode("utf-8"))  # LF as it is, on Windows too

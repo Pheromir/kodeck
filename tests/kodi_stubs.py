@@ -34,6 +34,7 @@ class State:
         self.notifications = []
         self.oks = []
         self.inputs = []
+        self.asked = []  # what Kodeck's keyboard started from
         self.selects = []
         self.rpc = []
         self.rpc_results = {}  # a JSON-RPC method's result, "OK" for others
@@ -108,7 +109,7 @@ class InfoTag:
 
 class ListItem:
     def __init__(self, label="", label2="", path="", offscreen=False):
-        self.label, self.path = label, path
+        self.label, self.label2, self.path = label, label2, path
         self.art, self.properties, self.subtitles, self.mime = {}, {}, [], None
         self.tag = InfoTag()
 
@@ -161,6 +162,28 @@ class Dialog:
 
     def notification(self, heading, message, icon="", time=0, sound=True):
         state.notifications.append(message)
+
+
+def answer_boxes(test):
+    """Kodeck's own boxes for a test: what they said goes to the state, and the answers come from it, as Kodi's do."""
+    from kodeck import pickers
+
+    def confirm(heading, text, yes, no):
+        state.questions.append(text)
+        return state.answers.pop(0) if state.answers else True
+
+    def pick(heading, options, current=-1):
+        state.selects.append((options, current))
+        return state.choices.pop(0) if state.choices else -1
+
+    def ask(heading, text=""):
+        state.asked.append(text)
+        return state.inputs.pop(0) if state.inputs else None
+
+    for name, answer in (("tell", lambda heading, text: state.oks.append(text)), ("confirm", confirm), ("pick", pick),
+                         ("ask", ask)):
+        test.addCleanup(setattr, pickers, name, getattr(pickers, name))
+        setattr(pickers, name, answer)
 
 
 class Window:

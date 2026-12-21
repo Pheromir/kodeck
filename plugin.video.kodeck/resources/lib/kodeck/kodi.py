@@ -4,6 +4,7 @@ import json
 import os
 import threading
 import time
+import uuid
 from urllib.parse import unquote
 
 import xbmc
@@ -12,6 +13,7 @@ import xbmcgui
 import xbmcvfs
 
 from . import api, fonts, items, po
+from . import layout as L
 from .pictures import Pictures
 
 ID = "plugin.video.kodeck"
@@ -138,9 +140,43 @@ def log(message, level=xbmc.LOGINFO):
     xbmc.log("[%s] %s" % (ID, message), level)
 
 
+TOAST = "kodeck.toast"  # home window properties: a note Kodeck's windows show for a while; .error, .long, .id
+TOAST_FOR = 5.0  # seconds
+TOASTING = " | ".join("Window.IsVisible(script-kodeck-%s.xml)" % name for name in ("main", "osd", "theater", "detail"))
+own_toasts = False  # whether Kodeck's window is about to open, and shows what is told meanwhile
+_toast = {"timer": None}
+
+
 def notify(message, error=False):
-    icon = xbmcgui.NOTIFICATION_ERROR if error else xbmcgui.NOTIFICATION_INFO
-    xbmcgui.Dialog().notification("Kodeck", message, icon, 5000, False)
+    """Tells something for a few seconds: in Kodeck's own way in its windows, in Kodi's where none of them is there (its
+    list view, or its settings dialog)."""
+    if not own_toasts and not xbmc.getCondVisibility(TOASTING):
+        icon = xbmcgui.NOTIFICATION_ERROR if error else xbmcgui.NOTIFICATION_INFO
+        xbmcgui.Dialog().notification("Kodeck", message, icon, int(TOAST_FOR * 1000), False)
+        return
+    window, number = home(), uuid.uuid4().hex
+    window.setProperty(TOAST + ".id", number)
+    window.setProperty(TOAST + ".error", "true" if error else "")
+    window.setProperty(TOAST + ".long", "true" if len(message) > L.TOAST_SHORT else "")
+    window.setProperty(TOAST, message)
+    if _toast["timer"] is not None:
+        _toast["timer"].cancel()
+
+    def over():
+        # the player's service and the window each have their own: one tells nothing of the other's away
+        if home().getProperty(TOAST + ".id") == number:
+            home().clearProperty(TOAST)
+    _toast["timer"] = threading.Timer(TOAST_FOR, over)
+    _toast["timer"].daemon = True
+    _toast["timer"].start()
+
+
+def clear_toast():
+    """Takes the note away as Kodeck's window closes: Kodi waits for the add-on's threads."""
+    if _toast["timer"] is not None:
+        _toast["timer"].cancel()
+        _toast["timer"] = None
+        home().clearProperty(TOAST)
 
 
 def temp_dir():

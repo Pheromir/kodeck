@@ -144,6 +144,23 @@ class RunningTiles(unittest.TestCase):
         self.assertEqual(len(looks), 2)
         self.assertTrue(any("the disk is full" in line for _, line in kodi_stubs.state.log))
 
+    def test_what_cant_be_played_is_told_before_kodi_tries(self):
+        # Kodi's own box says no more than that something failed
+        kodi_stubs.answer_boxes(self)
+        started = []
+        self.addCleanup(setattr, gui.playback, "start", gui.playback.start)
+        gui.playback.start = lambda entry, start: started.append((entry["id"], start))
+        self.stub.routes[("GET", "/api/history/7/media")] = (404, "The file is gone")
+        self.window.play(saved(7), 5.0)
+        self.assertEqual((started, self.window.played_from), ([], None))
+        self.assertIn("The file is gone", kodi_stubs.state.oks[0])
+        self.stub.routes[("GET", "/api/history/7/media")] = (206, b"v")
+        self.window.play(saved(7), 5.0)
+        self.stub.routes[("GET", "/api/history/1/live.m3u8")] = (200, "#EXTM3U")
+        self.window.play(items.from_recording(recording(1)), None)
+        self.assertEqual(started, [(7, 5.0), (1, None)])
+        self.assertEqual([r[2].get("Range") for r in self.stub.requests if r[1].endswith("/media")], ["bytes=0-0"] * 2)
+
     def test_the_place_in_a_long_list_stays(self):
         def history(handler):
             query = dict(part.split("=") for part in handler.path.split("?")[1].split("&"))

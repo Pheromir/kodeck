@@ -95,16 +95,26 @@ def link(client):
     token, error = dialog.token, dialog.error
     del dialog
     if error:
-        xbmcgui.Dialog().ok(kodi.t(30200), error)
+        pickers.tell(kodi.t(30200), error)
     if token:
         kodi.keep_token(token, client.base)
         kodi.notify(kodi.t(30205))
     return token
 
 
+def again(error):
+    """Links the device anew after Tapedeck turned it away; the client that is linked then, None when the viewer
+    doesn't want to."""
+    if kodi.token():  # none: the server is another than the one that gave it, and wants its own
+        kodi.forget_token()
+        if not pickers.confirm(kodi.t(30200), kodi.explain(error), kodi.t(30216), kodi.t(30209)):
+            return None
+    return kodi.client() if link(kodi.client()) else None
+
+
 def ask_address():
-    """The server's address, asked for the first time; None when the viewer gives none."""
-    address = api.normalize_base(pickers.ask(kodi.t(30101), "https://") or "")
+    """The server's address, asked for; None when the viewer gives none."""
+    address = api.normalize_base(pickers.ask(kodi.t(30101), kodi.setting("server_url").strip() or "https://") or "")
     if not urlsplit(address).netloc:
         return None
     kodi.set_setting("server_url", address)
@@ -119,10 +129,10 @@ def relink():
     client.token = None
     try:
         if not client.get("/auth/me").get("protected"):
-            xbmcgui.Dialog().ok(kodi.t(30200), kodi.t(30210))
+            pickers.tell(kodi.t(30200), kodi.t(30210))
             return
     except (api.ApiError, api.Unreachable) as e:
-        xbmcgui.Dialog().ok(kodi.t(30200), kodi.explain(e))
+        pickers.tell(kodi.t(30200), kodi.explain(e))
         return
     link(client)
 

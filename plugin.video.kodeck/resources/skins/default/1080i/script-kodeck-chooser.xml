@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- written by tools/make_skin.py -->
+<window>
+<defaultcontrol always="true">1410</defaultcontrol>
+<animation type="WindowOpen" reversible="false"><effect type="fade" start="0" end="100" time="150"/></animation>
+<animation type="WindowClose" reversible="false"><effect type="fade" start="100" end="0" time="120"/></animation>
+<controls>
+<control type="image"><left>0</left><top>0</top><width>1920</width><height>1080</height><texture colordiffuse="80000000">kodeck-white.png</texture></control>
+<control type="group" id="1401"><left>0</left><top>0</top><visible>!String.IsEmpty(Window.Property(kodeck.placed))</visible>
+<control type="image" id="1402"><left>0</left><top>0</top><width>900</width><height>200</height><texture border="20" colordiffuse="FF1C1D21">kodeck-pill.png</texture></control>
+<control type="label"><left>48</left><top>0</top><width>620</width><height>104</height><font>font30_title</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window.Property(kodeck.heading)]</label><aligny>center</aligny></control>
+<control type="label"><left>692</left><top>0</top><width>160</width><height>104</height><font>font12</font><textcolor>FF9A9CA3</textcolor><label>$INFO[Container(1410).CurrentItem] / $INFO[Container(1410).NumItems]</label><align>right</align><aligny>center</aligny><visible>Integer.IsGreater(Container(1410).NumItems,9)</visible></control>
+<control type="list" id="1410"><left>20</left><top>104</top><width>860</width><height>612</height><orientation>vertical</orientation><scrolltime tween="cubic" easing="out">150</scrolltime>
+<itemlayout width="860" height="68">
+<control type="label"><left>28</left><top>0</top><width>620</width><height>68</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label><aligny>center</aligny></control>
+<control type="label"><left>672</left><top>0</top><width>160</width><height>68</height><font>font12</font><textcolor>FF9A9CA3</textcolor><label>$INFO[ListItem.Label2]</label><align>right</align><aligny>center</aligny></control>
+</itemlayout>
+<focusedlayout width="860" height="68">
+<control type="image"><left>0</left><top>0</top><width>860</width><height>68</height><texture border="20" colordiffuse="FF7C3AED">kodeck-pill.png</texture><visible>Control.HasFocus(1410)</visible></control>
+<control type="label"><left>28</left><top>0</top><width>620</width><height>68</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label><aligny>center</aligny><scroll>true</scroll></control>
+<control type="label"><left>672</left><top>0</top><width>160</width><height>68</height><font>font12</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label2]</label><align>right</align><aligny>center</aligny></control>
+</focusedlayout>
+</control>
+</control>
+</controls>
+</window>

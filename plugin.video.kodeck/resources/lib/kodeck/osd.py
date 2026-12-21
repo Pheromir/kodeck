@@ -22,7 +22,7 @@ import traceback
 import xbmc
 import xbmcgui
 
-from . import api, files, items, kodi, stills, timeline
+from . import api, files, items, kodi, pickers, stills, timeline
 from . import layout as L
 from .chatview import Chat
 from .live import LIVE_AT, Live
@@ -561,7 +561,7 @@ class Controls:
     def open_settings(self):
         """Kodi's own settings of what plays: video (scaling, deinterlacing, view mode, picture), audio, subtitles.
         They open over these windows as over Kodi's fullscreen video; Back brings the player back."""
-        chosen = xbmcgui.Dialog().select(kodi.t(30526), [kodi.t(string_id) for _, string_id in SETTINGS])
+        chosen = pickers.pick(kodi.t(30526), [(kodi.t(string_id), "") for _, string_id in SETTINGS])
         if chosen >= 0:
             xbmc.executebuiltin("ActivateWindow(%s)" % SETTINGS[chosen][0])
 
@@ -570,7 +570,7 @@ class Controls:
         if not found:
             kodi.notify(kodi.t(30522))
             return
-        labels = []
+        options = []
         for secs, kind, text in found:
             if kind == "chapter":
                 text = kodi.t(30519) % items.plain(text)
@@ -578,10 +578,10 @@ class Controls:
                 text = kodi.t(30520) % ("%.1f" % text)
             else:
                 text = kodi.t(30521) % items.plain(text) if text else kodi.t(30508)
-            labels.append("%s   %s" % (items.length_text(secs), text))
+            options.append((text, items.length_text(secs)))
         position = self.player.getTime()
         preselect = max([i for i, m in enumerate(found) if m[0] <= position] or [0])
-        chosen = xbmcgui.Dialog().select(kodi.t(30512), labels, preselect=preselect)
+        chosen = pickers.pick(kodi.t(30512), options, preselect)
         if chosen >= 0:
             self.seek(found[chosen][0])
 

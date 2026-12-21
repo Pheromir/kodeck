@@ -1,4 +1,5 @@
-"""Kodeck's own dropdown and keyboard, in place of Kodi's select and input dialogs."""
+"""Kodeck's own boxes in place of Kodi's dialogs: a message or question, a list to choose from, a dropdown and a
+keyboard."""
 
 import time
 
@@ -14,6 +15,52 @@ CANCEL, DONE = "cancel", "done"
 # what the buttons of L.KEYBOARD_BUTTONS do
 BAR = dict(zip((control_id for control_id, _ in L.KEYBOARD_BUTTONS), (entry.SPACE, entry.DELETE, entry.CLEAR, CANCEL, DONE)))
 REDRAW_FRAME = 0.05
+
+
+class Message(xbmcgui.WindowXMLDialog):
+    heading = text = yes = no = ""
+    agreed = False
+
+    def onInit(self):
+        for key in ("heading", "text", "yes", "no"):
+            self.setProperty("kodeck." + key, getattr(self, key))
+        self.setFocusId(L.MESSAGE_YES)
+
+    def onClick(self, control_id):
+        self.agreed = control_id == L.MESSAGE_YES
+        self.close()
+
+    def onAction(self, action):
+        if action.getId() in CLOSE_ACTIONS:
+            self.close()
+
+
+class Chooser(xbmcgui.WindowXMLDialog):
+    heading = ""
+    options = ()  # (text, what stands at its right)
+    current = -1
+    chosen = -1
+
+    def onInit(self):
+        self.setProperty("kodeck.heading", self.heading)
+        options = self.getControl(L.CHOOSER_LIST)
+        options.reset()
+        options.addItems([xbmcgui.ListItem(text, detail, offscreen=True) for text, detail in self.options])
+        height = L.CHOOSER_TOP + min(len(self.options), L.CHOOSER_SHOWN) * L.CHOOSER_ROW + L.CHOOSER_PADDING
+        self.getControl(L.CHOOSER_BACKGROUND).setHeight(height)
+        self.getControl(L.CHOOSER_GROUP).setPosition((1920 - L.CHOOSER_WIDTH) // 2, (1080 - height) // 2)
+        options.selectItem(max(self.current, 0))
+        self.setFocusId(L.CHOOSER_LIST)
+        self.setProperty("kodeck.placed", "true")
+
+    def onClick(self, control_id):
+        if control_id == L.CHOOSER_LIST:
+            self.chosen = self.getControl(L.CHOOSER_LIST).getSelectedPosition()
+            self.close()
+
+    def onAction(self, action):
+        if action.getId() in CLOSE_ACTIONS:
+            self.close()
 
 
 class Dropdown(xbmcgui.WindowXMLDialog):
@@ -90,6 +137,31 @@ class Keyboard(xbmcgui.WindowXMLDialog):
             self.press(entry.DELETE)
         elif action_id in REMOTE_DIGITS:
             self.press(str(action_id - REMOTE_DIGITS[0]))
+
+
+def confirm(heading, text, yes, no=""):
+    """Asks something, `yes` and `no` being the buttons; whether the viewer chose `yes`. Back is a no."""
+    box = Message("script-kodeck-message.xml", kodi.PATH, "default", "1080i")
+    box.heading, box.text, box.yes, box.no = heading, text, yes, no
+    box.doModal()
+    agreed = box.agreed
+    del box
+    return agreed
+
+
+def tell(heading, text):
+    """Tells something, until the viewer has read it."""
+    confirm(heading, text, kodi.t(30213))
+
+
+def pick(heading, options, current=-1):
+    """The index of one of `options` (`(text, what stands at its right)`), or -1."""
+    box = Chooser("script-kodeck-chooser.xml", kodi.PATH, "default", "1080i")
+    box.heading, box.options, box.current = heading, list(options), current
+    box.doModal()
+    chosen = box.chosen
+    del box
+    return chosen
 
 
 def choose(labels, current, anchor):

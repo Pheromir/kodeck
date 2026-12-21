@@ -3,14 +3,17 @@
 import re
 import time
 
-from .api import with_kodi_headers
-
 LIVE_THUMB_SECS = 60  # Tapedeck renews a running recording's thumbnail every 30 s; Kodi caches by address
 
 
 # What Kodi's labels take as formatting; a title, a name or a chat message with one would restyle the text around it
 KODI_TAGS = re.compile(r"\[/?(?:B|I|LIGHT|UPPERCASE|LOWERCASE|CAPITALIZE|CR|COLOR(?: [^\]]*)?|TABS(?: [^\]]*)?)\]", re.I)
 
+
+# What Kodi fills in itself in a label's text ("$INFO[Network.IPAddress]"): without its "$" it is a text like others
+PLACEHOLDERS = re.compile(r"\$(?=[A-Z]+\[)")
+# A tag of Kodi's with a blank in it, cut there: a chat message is put together from its words
+OPEN_TAG = re.compile(r"\[(?=/?(?:COLOR|TABS)$)", re.I)
 
 # Without the skin's font to ask: what fonts for text usually lack. Emoji and pictographs, their flags and modifiers
 PICTURES = re.compile("[\u2600-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff]")
@@ -21,20 +24,26 @@ showable = None  # whether the skin's fonts have a character (by code point); se
 
 def plain(text):
     """A text someone else wrote (a streamer's title, a channel's name, a chat message) for one of Kodi's labels:
-    on one line, without Kodi's formatting tags (other brackets stay, as in "[EN] Speedruns"), and without the
-    characters the skin's font lacks, which Kodi draws as empty boxes: emoji, mostly."""
+    on one line, without the characters the skin's font lacks, which Kodi draws as empty boxes (emoji, mostly), and
+    without Kodi's formatting tags and what it would fill in (other brackets stay, as in "[EN] Speedruns")."""
     text = (text or "").replace("\r", " ").replace("\n", " ")
-    previous = None
-    while previous != text:  # "[[B]B]" would leave a tag behind
-        previous, text = text, KODI_TAGS.sub("", text)
     shown = INVISIBLE.sub("", text)
     if showable is not None:
         shown = "".join(c for c in shown if c < "\u0080" or showable(ord(c)))
     else:
         shown = PICTURES.sub("", shown)
+    # last, as what went may have stood in the middle of one; again, as "[[B]B]" would leave a tag behind
+    previous = None
+    while previous != shown:
+        previous, shown = shown, PLACEHOLDERS.sub("", KODI_TAGS.sub("", shown))
     if shown != text:
         shown = re.sub(" {2,}", " ", shown)  # where something between two blanks went
     return shown
+
+
+def words(text):
+    """The words of `plain`, for a text put together again from them: none begins a tag that another would end."""
+    return [OPEN_TAG.sub("", word) for word in plain(text).split()]
 
 
 def plain_lines(text):
@@ -150,12 +159,10 @@ def thumbnail_path(entry, now):
 
 
 def picture(client, url):
-    """A channel's picture: Tapedeck's own (`/api/…`, which needs the token) or the platform's."""
+    """The address of a channel's picture: Tapedeck's own (`/api/…`, which pictures.py fetches) or the platform's."""
     if not url:
         return None
-    if url.startswith("/"):
-        return with_kodi_headers(client.base + url, client.headers(), client.verify, client.user_agent)
-    return url
+    return client.base + url if url.startswith("/") else url
 
 
 def channels(scheduled, unscheduled):

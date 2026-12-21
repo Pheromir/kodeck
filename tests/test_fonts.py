@@ -152,7 +152,7 @@ class SkinTextTest(unittest.TestCase):
         kodi.TEXT = kodi.SkinText()
         self.kodi.dialog_timeout = 0.1
         entry = {"id": 7, "login": "vexa", "title": "A title", "status": "done", "started_at": 1000, "ended_at": 5000}
-        detail.show(kodi.client(), entry)
+        detail.show(kodi.client(), entry, kodi.pictures())
         page = self.kodi.dialog
         self.assertEqual(page.getControl(detail.TITLE).height, 108)  # two lines of 54 in the room of 150
         self.assertEqual(page.getControl(detail.PLOT).height, 102)  # three of 34.05 in 124
@@ -161,11 +161,11 @@ class SkinTextTest(unittest.TestCase):
         self.assertEqual(page.getProperty("kodeck.title"), "A title")
         # too long for two lines of the big font: the smaller one, whole
         medium = "a rather long subject of a room " * 4
-        detail.show(kodi.client(), dict(entry, title=medium))
+        detail.show(kodi.client(), dict(entry, title=medium), kodi.pictures())
         self.assertEqual(self.kodi.dialog.getProperty("kodeck.longtitle"), "1")
         self.assertEqual(self.kodi.dialog.getProperty("kodeck.title"), medium.strip())
         # too long for that too: cut after its third line
-        detail.show(kodi.client(), dict(entry, title="a rather long subject of a room, " * 12))
+        detail.show(kodi.client(), dict(entry, title="a rather long subject of a room, " * 12), kodi.pictures())
         cut = self.kodi.dialog.getProperty("kodeck.title")
         self.assertTrue(cut.endswith("…") and not cut.endswith(",…"), cut)
         self.assertLess(len(cut), 260)

@@ -168,3 +168,44 @@ class ChatFeedTest(unittest.TestCase):
         self.feed.fetch = lambda start, end, earlier: original(start, end, earlier)[:1000]
         self.feed.update(100)
         self.assertLess(self.feed.end, 110)
+
+    def play_live(self, behind, late=0):
+        """Plays 300 s of a running recording `behind` its end; the chat reaches Tapedeck `late` seconds after it was
+        written. The seconds of the messages shown at some time."""
+        now = {"secs": 0}
+        everything = [message(t) for t in range(0, 2000)]
+
+        def fetch(start, end, earlier):
+            self.calls.append((start, end, earlier))
+            there = [m for m in everything if m["at"] + late <= now["secs"]]
+            return [m for m in there if m["at"] < start][-earlier:] * bool(earlier) + \
+                [m for m in there if start <= m["at"] <= end]
+
+        feed, seen = timeline.ChatFeed(fetch), set()
+        for tick in range(4 * 300):
+            secs = 1000 + tick / 4.0
+            now["secs"] = secs + behind
+            until = 2 * int(now["secs"] // 2)  # its playlist grows a segment at a time
+            if feed.needs(secs, until):
+                feed.update(secs, until)
+            shown = [m["at"] for m in feed.shown(secs, 40)]
+            self.assertEqual(shown, sorted(set(shown)))
+            seen.update(shown)
+        return [t for t in range(1000, 1290) if t not in seen]
+
+    def test_a_running_recordings_chat_has_no_holes(self):
+        # what is written while it plays is fetched as it comes, not taken for fetched before it was there
+        for behind in (8, 30, 100):
+            self.calls.clear()
+            self.assertEqual(self.play_live(behind), [], "%d s behind" % behind)
+            self.assertLess(len(self.calls), 100)  # with every few seconds it grew, not with every tick
+
+    def test_messages_that_reach_tapedeck_late_are_shown_too(self):
+        self.assertEqual(self.play_live(8, late=5), [])
+
+    def test_nothing_is_asked_while_a_running_recording_doesnt_grow(self):
+        self.feed.update(500, 510)
+        self.assertEqual(self.calls, [(500, 510, 40)])
+        self.assertFalse(self.feed.needs(509, 510))
+        self.assertTrue(self.feed.needs(509, 520))
+        self.assertTrue(self.feed.needs(509))  # it ended: the rest as for a saved one

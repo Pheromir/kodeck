@@ -10,6 +10,7 @@ from . import api, device, gui, items, kodi, link, playback
 BASE = "plugin://%s/" % kodi.ID
 FANART = playback.FANART
 LIVE_COLOR = "FFE5484D"
+PICTURES_WITHIN = 4  # seconds a list waits for pictures it hasn't got yet
 MENU = [
     (30010, "recordings", {}, "DefaultInProgressShows.png"),
     (30011, "continue", {}, "DefaultRecentlyAddedEpisodes.png"),
@@ -56,7 +57,7 @@ def show_root(client, handle, params):
     xbmcplugin.endOfDirectory(handle)
 
 
-def entry_item(client, entry, now):
+def entry_item(entry, now, picture=None):
     shown = items.describe(entry, kodi.t, now)
     label = shown["label"]
     if shown["live"]:
@@ -73,18 +74,30 @@ def entry_item(client, entry, now):
     tag.setPlaycount(1 if shown["watched"] else 0)
     if shown["resume"]:
         tag.setResumePoint(*shown["resume"])
-    path, version = items.thumbnail_path(entry, now)
-    thumb = client.kodi_url(path, v=version)
-    item.setArt({"thumb": thumb, "icon": thumb, "fanart": FANART})
+    item.setArt({"thumb": picture, "icon": picture, "fanart": FANART} if picture else {"fanart": FANART})
     item.setProperty("IsPlayable", "true")
     return item
+
+
+def list_pictures(client, addresses):
+    store = kodi.pictures()
+    try:
+        return store.fetch_all(client, addresses, PICTURES_WITHIN)
+    finally:
+        store.stop()
 
 
 def list_entries(client, handle, entries, next_page=None):
     now = int(time.time())
     xbmcplugin.setContent(handle, "videos")
+    addresses = {}
     for entry in entries:
-        xbmcplugin.addDirectoryItem(handle, plugin_url("play", id=entry["id"]), entry_item(client, entry, now), False)
+        path, version = items.thumbnail_path(entry, now)
+        addresses[entry["id"]] = client.url(path, v=version)
+    pictures = list_pictures(client, addresses.values())
+    for entry in entries:
+        item = entry_item(entry, now, pictures.get(addresses[entry["id"]]))
+        xbmcplugin.addDirectoryItem(handle, plugin_url("play", id=entry["id"]), item, False)
     if next_page:
         folder(handle, kodi.t(30016), next_page, "DefaultFolder.png")
     xbmcplugin.addSortMethod(handle, xbmcplugin.SORT_METHOD_UNSORTED)
@@ -108,9 +121,12 @@ def show_history(client, handle, params):
 
 
 def show_channels(client, handle, params):
-    for channel in items.channels(client.get("/channels"), client.get("/unscheduled")):
+    channels = items.channels(client.get("/channels"), client.get("/unscheduled"))
+    addresses = [items.picture(client, channel["picture"]) for channel in channels]
+    pictures = list_pictures(client, addresses)
+    for channel, address in zip(channels, addresses):
         item = xbmcgui.ListItem(channel["name"], offscreen=True)
-        picture = items.picture(client, channel["picture"]) or "DefaultActor.png"
+        picture = pictures.get(address) or "DefaultActor.png"
         item.setArt({"thumb": picture, "icon": picture, "fanart": FANART})
         item.getVideoInfoTag().setPlot(kodi.recordings_text(channel["recordings"]))
         xbmcplugin.addDirectoryItem(handle, plugin_url("history", login=channel["login"]), item, True)
@@ -186,8 +202,9 @@ def run(argv):
         VIEWS[route](client, handle, params)
     except api.Unauthorized as e:
         fail(handle, route)
-        kodi.set_setting("token", "")
-        xbmcgui.Dialog().ok(kodi.t(30200), kodi.explain(e))
+        if kodi.token():  # none: the server is another than the one that gave it, and wants its own
+            kodi.forget_token()
+            xbmcgui.Dialog().ok(kodi.t(30200), kodi.explain(e))
         if link.link(kodi.client()):
             xbmc.executebuiltin("Container.Refresh")
     except (api.ApiError, api.Unreachable) as e:

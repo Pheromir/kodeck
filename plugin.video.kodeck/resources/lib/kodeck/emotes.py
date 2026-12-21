@@ -4,13 +4,15 @@ FrankerFaceZ (Twitch; 7TV for Kick too), by name. Their pictures are fetched onc
 animated ones, since Kodi plays animated GIFs but neither animated WebP nor APNG, and still pictures where animation
 is off. Nothing here imports Kodi: fetching is handed in."""
 
-import hashlib
 import json
 import os
 import re
 import struct
 import threading
 import time
+
+from .files import EXTENSIONS, extension, file_name, tidy, used, write
+from .items import KODI_TAGS
 
 ALL, PLATFORM, OFF = "all", "platform", "off"  # the setting chat_emotes: which emotes are pictures
 SETS_FOR = 6 * 3600  # seconds a channel's third-party emotes are kept before they are asked for again
@@ -124,7 +126,8 @@ def pieces(message, named, animated):
     found, at = [], 0
 
     def words(text):
-        for word in WORDS.split(text):
+        # Kodi's tags go while they are whole: word by word, one with a blank in it isn't known for one any more
+        for word in WORDS.split(KODI_TAGS.sub("", text)):
             if not word:
                 continue
             url = emoji.get(word) if isinstance(emoji, dict) else None
@@ -168,13 +171,6 @@ def picture_size(data):
                 return width, height
             at += 2 + length
     return None
-
-
-EXTENSIONS = {b"\x89PNG": ".png", b"GIF8": ".gif", b"RIFF": ".webp", b"\xff\xd8\xff": ".jpg"}
-
-
-def file_name(url):
-    return hashlib.sha1(url.encode()).hexdigest()[:20]
 
 
 class Emotes:
@@ -247,11 +243,9 @@ class Emotes:
     def write_list(self, key, kept):
         path = self.list_path(key)
         try:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path + ".part", "w", encoding="utf-8") as f:
-                json.dump({"at": kept[0], "emotes": {name: [e.url, e.width, e.height] for name, e in kept[1].items()}},
-                          f)
-            os.replace(path + ".part", path)
+            write(path, json.dumps({
+                "at": kept[0], "emotes": {name: [e.url, e.width, e.height] for name, e in kept[1].items()},
+            }).encode("utf-8"))
         except OSError:
             pass  # kept in memory all the same
 
@@ -262,17 +256,7 @@ class Emotes:
                 return
             Emotes.tidied = True
         for folder in (self.folder, os.path.join(self.folder, "lists")):
-            try:
-                names = os.listdir(folder)
-            except OSError:
-                continue
-            for name in names:
-                path = os.path.join(folder, name)
-                try:
-                    if os.path.isfile(path) and time.time() - os.path.getmtime(path) > KEEP_FOR:
-                        os.remove(path)
-                except OSError:
-                    pass
+            tidy(folder, KEEP_FOR)
 
     def pieces(self, message):
         if self.which == OFF:
@@ -318,30 +302,24 @@ class Emotes:
             found = self.PICTURES.get(url)
         if found and os.path.exists(found[0]):
             return found
-        for extension in EXTENSIONS.values():
-            path = os.path.join(self.folder, file_name(url) + extension)
+        for suffix in EXTENSIONS.values():
+            path = os.path.join(self.folder, file_name(url) + suffix)
             try:
                 with open(path, "rb") as f:
                     size = picture_size(f.read(1 << 16))
             except OSError:
                 continue
             if size and size[0] and size[1]:
-                try:
-                    os.utime(path)
-                except OSError:
-                    pass
+                used(path)
                 return path, size[0], size[1]
         return None
 
     def fetch_picture(self, url):
         data = self.fetch_bytes(url)
         size = picture_size(data)
-        extension = next((e for magic, e in EXTENSIONS.items() if data.startswith(magic)), None)
-        if not size or not extension or not size[0] or not size[1]:
+        suffix = extension(data)
+        if not size or not suffix or not size[0] or not size[1]:
             raise ValueError("not a picture")
-        os.makedirs(self.folder, exist_ok=True)
-        path = os.path.join(self.folder, file_name(url) + extension)
-        with open(path + ".part", "wb") as f:
-            f.write(data)
-        os.replace(path + ".part", path)
+        path = os.path.join(self.folder, file_name(url) + suffix)
+        write(path, data)
         return path, size[0], size[1]

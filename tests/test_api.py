@@ -1,7 +1,12 @@
+import gzip
 import json
+import socket
+import threading
 import unittest
+from urllib.request import Request
 
 from kodeck import api
+from kodeck.api import ApiError, Client, SameHostRedirect, Unreachable
 
 from .stub_server import StubServer
 
@@ -85,6 +90,39 @@ class ClientAgainstServer(unittest.TestCase):
         self.assertNotIn("Authorization", other.requests[-1][2])  # redirected to another host: without the token
         self.assertEqual(self.client.get("/continue"), [])
         self.assertEqual(self.stub.requests[-1][2]["Authorization"], "Bearer tok en")  # the same host: with it
+
+    def test_the_token_isnt_sent_from_https_to_http(self):
+        for start, end, kept in (
+            ("https://deck/api/x", "http://deck/api/x", False), ("http://deck/api/x", "https://deck/api/x", True),
+            ("https://deck/api/x", "https://deck:8443/api/x", False), ("https://deck/api/x", "https://deck:443/y", True),
+            ("https://deck/api/x", "https://DECK/y", True), ("https://deck/api/x", "https://deck.evil/y", False),
+        ):
+            request = Request(start, headers={"Authorization": "Bearer tok"})
+            new = SameHostRedirect().redirect_request(request, None, 302, "Found", {}, end)
+            self.assertEqual(new.has_header("Authorization"), kept, (start, end))
+
+    def test_a_broken_answer_is_unreachable(self):
+        broken = bytearray(gzip.compress(b"x" * 5000))
+        broken[12] ^= 0xFF
+        broken[14] ^= 0xFF
+        self.stub.routes[("GET", "/api/gz")] = (200, bytes(broken))
+        self.stub.headers[("GET", "/api/gz")] = {"Content-Encoding": "gzip"}
+        with self.assertRaises(Unreachable):
+            self.client.get("/gz")
+
+    def test_an_error_whose_text_breaks_off_is_still_that_error(self):
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+
+        def serve():
+            connection, _ = server.accept()
+            connection.recv(4096)
+            connection.sendall(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 500\r\nConnection: close\r\n\r\nshort")
+            connection.close()
+        threading.Thread(target=serve, daemon=True).start()
+        with self.assertRaises(ApiError) as caught:
+            Client("http://127.0.0.1:%d" % server.getsockname()[1]).get("/x")
+        self.assertEqual(caught.exception.status, 502)
 
     def test_no_server_is_unreachable(self):
         self.stub.close()

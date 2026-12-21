@@ -60,12 +60,27 @@ class Pictures(unittest.TestCase):
 
     def test_tapedecks_own_picture_needs_the_token(self):
         client = Client("http://nas:8080", token="abc", user_agent=None)
-        self.assertEqual(
-            items.picture(client, "/api/channels/vexa/avatar?v=5"),
-            "http://nas:8080/api/channels/vexa/avatar?v=5|Authorization=Bearer%20abc",
-        )
+        # its address only: who fetches it sends the token (see pictures.py), Kodi doesn't get to see it
+        self.assertEqual(items.picture(client, "/api/channels/vexa/avatar?v=5"), "http://nas:8080/api/channels/vexa/avatar?v=5")
         self.assertEqual(items.picture(client, "https://cdn.example/p.png"), "https://cdn.example/p.png")
         self.assertIsNone(items.picture(client, None))
+
+
+class Lengths(unittest.TestCase):
+    def test_hours_only_where_there_are(self):
+        self.assertEqual([items.length_text(secs) for secs in (599, -3, 3661.9)], ["9:59", "0:00", "1:01:01"])
+
+
+class Plain(unittest.TestCase):
+    def test_nothing_kodi_would_fill_in(self):
+        # a label's text is parsed for these: a chat message could have Kodi show the device's address, say
+        for text, shown in (("$INFO[Network.IPAddress] hi", "INFO[Network.IPAddress] hi"), ("$$INFO[a]", "INFO[a]"),
+                            ("$\u200bVAR[x]", "VAR[x]"), ("$[B]INFO[x]", "INFO[x]"), ("$LOCALIZE[222]", "LOCALIZE[222]"),
+                            ("$5 and US$ [EN]", "$5 and US$ [EN]")):
+            self.assertEqual(items.plain(text), shown)
+
+    def test_a_tag_split_by_what_isnt_shown(self):
+        self.assertEqual(items.plain("[\u200bB]loud"), "loud")
 
 
 class Channels(unittest.TestCase):

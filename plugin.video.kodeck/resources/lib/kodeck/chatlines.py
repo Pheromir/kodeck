@@ -5,7 +5,7 @@ fonts.py). Nothing here imports Kodi."""
 
 import math
 
-from .items import plain
+from .items import plain, words
 from .timeline import PAID, chat_color
 
 GAP = 2  # pixels kept free beside an emote's picture
@@ -122,5 +122,5 @@ def tokens(pieces, picture):
         if found is not None:
             yield text, found
             continue
-        for word in plain(text).split():
+        for word in words(text):
             yield word, None

@@ -1,11 +1,12 @@
 import json
+import os
 import unittest
 
 from . import kodi_stubs
 
 kodi_stubs.install()
 
-from kodeck import progress, router  # noqa: E402
+from kodeck import kodi, progress, router  # noqa: E402
 
 from .stub_server import StubServer  # noqa: E402
 
@@ -49,6 +50,8 @@ class Browsing(RouterTest):
             {"login": "vexa", "display_name": "VexaPlays", "recordings": 3, "profile_image_url": "/api/channels/vexa/avatar?v=1"},
             {"login": "vexa", "display_name": "VexaPlays", "recordings": 3, "profile_image_url": "/api/channels/vexa/avatar?v=1"},
         ]),
+        ("GET", "/api/history/4/thumbnail"): (200, b"\xff\xd8\xff picture"),
+        ("GET", "/api/channels/vexa/avatar"): (200, b"\x89PNG picture"),
         ("GET", "/api/unscheduled"): (200, [{"login": "cb:moss", "display_name": "Moss", "recordings": 1, "profile_image_url": None}]),
     }
 
@@ -71,7 +74,7 @@ class Browsing(RouterTest):
     def test_a_full_page_links_the_next(self):
         self.kodi.settings["page_size"] = "2"
         self.run_route("history", "?login=vexa")
-        _, path, headers, _ = self.stub.requests[-1]
+        _, path, headers, _ = self.sent("GET", "/api/history")[-1]
         self.assertIn("status=done%2Crecording", path)
         self.assertIn("login=vexa", path)
         self.assertEqual(headers["Authorization"], "Bearer tok")
@@ -80,8 +83,11 @@ class Browsing(RouterTest):
         self.assertEqual(urls[2], "plugin://plugin.video.kodeck/history?before=4&login=vexa")
         resumed = self.kodi.directory[1][1]
         self.assertEqual(resumed.tag.values["resumepoint"], (600.0, 3600.0))
-        self.assertTrue(resumed.art["thumb"].startswith(self.stub.base + "/api/history/4/thumbnail?v="))
-        self.assertTrue(resumed.art["thumb"].endswith("|Authorization=Bearer%20tok&User-Agent=Kodeck%2F0.1.0"))
+        # a local file: Kodi keeps a picture's address, which would have the token
+        self.assertTrue(os.path.exists(resumed.art["thumb"]))
+        thumbnails = self.sent("GET", "/api/history/4/thumbnail")
+        self.assertEqual([r[2]["Authorization"] for r in thumbnails], ["Bearer tok"])
+        self.assertNotIn("thumb", self.kodi.directory[0][1].art)  # Tapedeck has none for 9
 
     def test_running_recordings_are_marked_live(self):
         self.run_route("recordings")
@@ -93,7 +99,8 @@ class Browsing(RouterTest):
         self.run_route("channels")
         self.assertEqual([d[0] for d in self.kodi.directory], [
             "plugin://plugin.video.kodeck/history?login=cb%3Amoss", "plugin://plugin.video.kodeck/history?login=vexa"])
-        self.assertTrue(self.kodi.directory[1][1].art["thumb"].startswith(self.stub.base + "/api/channels/vexa/avatar?v=1|"))
+        self.assertTrue(os.path.exists(self.kodi.directory[1][1].art["thumb"]))
+        self.assertEqual(self.kodi.directory[0][1].art["thumb"], "DefaultActor.png")
 
     def test_search_opens_its_results_as_a_folder(self):
         self.kodi.inputs.append(" boss ")
@@ -103,6 +110,7 @@ class Browsing(RouterTest):
 
 class Playing(RouterTest):
     routes = {
+        ("GET", "/api/history/4/thumbnail"): (200, b"\xff\xd8\xff picture"),
         ("GET", "/api/history/4"): (200, entry(4, transcript=True)),
         ("GET", "/api/history/4/subtitles.vtt"): (200, b"WEBVTT\n\n00:00.000 --> 00:01.000\nhi\n"),
         ("GET", "/api/history/11"): (200, entry(11, status="recording", ended_at=None)),
@@ -117,6 +125,17 @@ class Playing(RouterTest):
         with open(item.subtitles[0], "rb") as f:
             self.assertTrue(f.read().startswith(b"WEBVTT"))
         self.assertEqual(json.loads(self.kodi.window["kodeck.playing"]), {"id": 4, "live": False})
+        self.assertTrue(os.path.exists(item.art["thumb"]))
+
+    def test_old_subtitles_go(self):
+        folder = kodi.temp_dir()
+        old = os.path.join(folder, "3.vtt")
+        os.makedirs(folder)
+        with open(old, "w"):
+            pass
+        os.utime(old, (1, 1))
+        self.run_route("play", "?id=4")
+        self.assertEqual([n for n in os.listdir(folder) if n.endswith(".vtt")], ["4.vtt"])
 
     def test_a_running_one_goes_through_inputstream_adaptive(self):
         self.kodi.conditions["System.AddonIsEnabled(inputstream.adaptive)"] = True
@@ -210,6 +229,32 @@ class Linking(RouterTest):
         self.assertIsNone(self.kodi.dialog)
         self.assertEqual(len(self.kodi.directory), 6)
 
+    def test_the_token_stays_with_the_server_that_gave_it(self):
+        self.assertEqual(kodi.client().token, "tok")  # kept by an older Kodeck: it is this address'
+        other = StubServer({("GET", "/api/auth/me"): (200, {"protected": True, "role": None})})
+        self.addCleanup(other.close)
+        self.kodi.settings["server_url"] = other.base
+        self.assertIsNone(kodi.client().token)
+        self.assertFalse(router.device.needs_link({"protected": False}))
+        # back at the first server's address, its token is good again
+        self.kodi.settings["server_url"] = self.stub.base + "/"
+        self.assertEqual(kodi.client().token, "tok")
+
+    def test_linking_notes_which_server_gave_the_token(self):
+        self.kodi.settings["token"] = ""
+        self.run_route("")
+        self.assertEqual(self.kodi.settings["token_server"], self.stub.base)
+
+    def test_another_servers_no_doesnt_forget_the_token(self):
+        kodi.client()
+        other = StubServer({("GET", "/api/auth/me"): (200, {"protected": True, "role": None}),
+                            ("GET", "/api/history"): (401, "Log in first")})
+        self.addCleanup(other.close)
+        self.kodi.settings["server_url"] = other.base
+        self.run_route("history")
+        self.assertEqual(self.kodi.settings["token"], "tok")
+        self.assertFalse(any("Authorization" in r[2] for r in other.requests))
+
     def test_unlink_forgets_the_token(self):
         self.run_route("unlink")
         self.assertEqual(self.kodi.settings["token"], "")
@@ -238,6 +283,18 @@ class Progress(RouterTest):
         self.sent_all(tracker)
         self.assertEqual([json.loads(r[3]) for r in self.sent("PUT", "/api/history/4/progress")], [{"position": 123.5}])
         self.assertNotIn("kodeck.playing", self.kodi.window)
+
+    def test_a_stop_before_the_first_look_keeps_the_place(self):
+        # where playback is isn't known yet: 0 would overwrite where the viewer was
+        tracker = self.tracker()
+        tracker.onPlayBackStopped()
+        self.sent_all(tracker)
+        tracker = self.tracker()
+        tracker.time = 0.0  # Kodi's answer until it has gone to where playback resumes
+        tracker.sample()
+        tracker.onPlayBackStopped()
+        self.sent_all(tracker)
+        self.assertEqual(self.sent("PUT", "/api/history/4/progress"), [])
 
     def test_reports_every_half_minute_while_playing(self):
         tracker = self.tracker()

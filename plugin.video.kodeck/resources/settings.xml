@@ -65,6 +65,15 @@
           <visible>false</visible>
           <control type="edit" format="string"/>
         </setting>
+        <setting id="token_server" type="string">
+          <level>4</level>
+          <default/>
+          <constraints>
+            <allowempty>true</allowempty>
+          </constraints>
+          <visible>false</visible>
+          <control type="edit" format="string"/>
+        </setting>
       </group>
     </category>
     <category id="playback" label="30110">

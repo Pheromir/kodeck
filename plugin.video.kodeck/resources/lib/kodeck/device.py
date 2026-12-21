@@ -51,7 +51,3 @@ class Flow:
                 self.interval += SLOW_DOWN_STEP
             return state, None
         return LINKED, answer["access_token"]
-
-
-def clock_text(seconds):
-    return "%d:%02d" % divmod(max(0, int(seconds)), 60)

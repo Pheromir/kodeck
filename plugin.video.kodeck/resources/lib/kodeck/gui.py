@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import xbmc
 import xbmcgui
 
-from . import api, detail, items, kodi, link, pickers, playback, settings_page
+from . import api, detail, files, items, kodi, link, pickers, playback, settings_page
 from .sheets import Sheets
 from . import layout as L
 
@@ -32,7 +32,12 @@ LISTS = TILES + (L.CHANNELS, L.SETTINGS)  # what keeps its place when a page is 
 
 
 class Window(xbmcgui.WindowXML):
+    """Several threads work on what the window lists: Kodi's (keys, clicks), States' and a refresh's. `loading` is the
+    lock for all of it: whoever changes the page, `entries`, `rows`, `badged` or a list's items holds it, and reads
+    them only once it has it. The previews' thread only reads what has focus."""
+
     client = None
+    pictures = None  # Tapedeck's pictures as local files (see pictures.py)
     ready = False
     played_from = None  # the list that had focus when playback started
     badged = None  # (list, position) of the focused running recording, whose picture and badge the window draws
@@ -54,6 +59,7 @@ class Window(xbmcgui.WindowXML):
         self.rows = []
         self.page, self.query, self.more = None, {}, None
         self.getControl(L.SIDEBAR_LIST).addItems([self.page_item(page, string_id) for page, string_id in PAGES])
+        self.pictures = kodi.pictures()
         self.preview = Preview(self)
         self.preview.start()
         self.states = States(self)
@@ -82,17 +88,19 @@ class Window(xbmcgui.WindowXML):
             if not text:
                 return
             page, query = "search", {"q": text}
-        self.page, self.query, self.more = page, query, None
         self.setProperty("kodeck.preview", "")
         self.setProperty("kodeck.page", page)
         self.setProperty("kodeck.nav", NAV.get(page, page))
         self.setProperty("kodeck.empty", "")
-        try:
-            with self.loading:
+        with self.loading:
+            self.page, self.query, self.more = page, query, None
+            try:
                 self.load()
-        except (api.ApiError, api.Unreachable) as e:
-            kodi.log("Loading %s failed: %s" % (page, e), xbmc.LOGERROR)
-            self.setProperty("kodeck.empty", kodi.explain(e))
+            except (api.ApiError, api.Unreachable) as e:
+                kodi.log("Loading %s failed: %s" % (page, e), xbmc.LOGERROR)
+                if page not in ("home", "channels", "settings"):
+                    self.fill(L.GRID, [])  # the tiles of the page before this one
+                self.setProperty("kodeck.empty", kodi.explain(e))
         self.focus_content()
 
     def refresh(self, delay=0):
@@ -102,7 +110,7 @@ class Window(xbmcgui.WindowXML):
         try:
             with self.loading:
                 positions = {cid: self.getControl(cid).getSelectedPosition() for cid in LISTS}
-                self.load()
+                self.load(len(self.entries.get(L.GRID) or []))
                 for cid, position in positions.items():
                     if position > 0:
                         self.getControl(cid).selectItem(position)
@@ -112,7 +120,10 @@ class Window(xbmcgui.WindowXML):
         if focus in LISTS and self.getControl(focus).size():
             self.setFocusId(focus)
 
-    def load(self):
+    def load(self, listed=0):
+        """Loads the page; a grid of the history again with the `listed` tiles it had, more than its first page."""
+        self.pictures.drop()
+        self.listed = listed
         loaders = {
             "home": self.load_home, "live": self.load_live, "continue": self.load_continue,
             "library": self.load_history, "starred": self.load_history, "channel": self.load_history,
@@ -124,8 +135,9 @@ class Window(xbmcgui.WindowXML):
         try:
             load()
         except api.Unauthorized as e:
-            kodi.set_setting("token", "")
-            xbmcgui.Dialog().ok(kodi.t(30200), kodi.explain(e))
+            if kodi.token():  # none: the server is another than the one that gave it, and wants its own
+                kodi.forget_token()
+                xbmcgui.Dialog().ok(kodi.t(30200), kodi.explain(e))
             if not link.link(kodi.client()):
                 raise
             self.client = kodi.client()
@@ -170,16 +182,22 @@ class Window(xbmcgui.WindowXML):
 
     def load_history(self):
         title, filters, empty = self.history_filter()
-        limit = kodi.setting_int("page_size") or 50
-        entries = self.client.get("/history", status="done,recording", limit=limit, **filters)
-        self.more = items.next_before(entries, limit)
+        entries, more = self.history_page(filters)
+        while more and len(entries) < self.listed:
+            found, more = self.history_page(filters, more)
+            entries += found
+        self.more = more
         self.show_grid(title, entries, empty)
+
+    def history_page(self, filters, before=None):
+        """A page of the history: its entries, and the `before` of the next one."""
+        limit = kodi.setting_int("page_size") or 50
+        entries = self.client.get("/history", status="done,recording", limit=limit, before=before, **filters)
+        return entries, items.next_before(entries, limit)
 
     def load_more(self):
         _, filters, _ = self.history_filter()
-        limit = kodi.setting_int("page_size") or 50
-        entries = self.client.get("/history", status="done,recording", limit=limit, before=self.more, **filters)
-        self.more = items.next_before(entries, limit)
+        entries, self.more = self.history_page(filters, self.more)
         now = int(time.time())
         self.entries[L.GRID] += entries
         self.getControl(L.GRID).addItems([self.tile(entry, now) for entry in entries])
@@ -192,7 +210,9 @@ class Window(xbmcgui.WindowXML):
         listed = []
         for channel in channels:
             item = xbmcgui.ListItem(channel["name"], kodi.recordings_text(channel["recordings"]), offscreen=True)
-            item.setArt({"thumb": items.picture(self.client, channel["picture"]) or ""})
+            address = items.picture(self.client, channel["picture"])
+            if address:
+                self.pictures.show(self.client, address, lambda path, item=item: item.setArt({"thumb": path}))
             listed.append(item)
         control.addItems(listed)
         self.entries[L.CHANNELS] = channels
@@ -274,12 +294,15 @@ class Window(xbmcgui.WindowXML):
             address = api.normalize_base(pickers.ask(kodi.t(entry["label"]), value or "https://") or "")
             if not urlsplit(address).netloc:
                 return
+            kodi.token()  # notes which server gave it, before the address changes
             kodi.set_setting(entry["id"], address)
         elif entry["id"] == "link":
             link.relink()
         else:
             link.unlink()
-        self.client = kodi.client()
+        before, self.client = self.client, kodi.client()
+        if before is not None and before.base != self.client.base:
+            self.live_pictures = {}  # another server's recordings have the same numbers
         if kodi.language() != language:
             self.show_language()
         else:
@@ -297,8 +320,7 @@ class Window(xbmcgui.WindowXML):
     def tile(self, entry, now):
         shown = items.describe(entry, kodi.t, now)
         item = xbmcgui.ListItem(shown["title"], items.tile_details(entry), offscreen=True)
-        path, version = items.thumbnail_path(entry, now)
-        item.setArt({"thumb": self.live_pictures.get(entry["id"]) or self.client.kodi_url(path, v=version)})
+        self.show_picture(item, entry, now)
         if shown["live"]:
             self.badge(item, entry, now)
         else:
@@ -308,6 +330,19 @@ class Window(xbmcgui.WindowXML):
         if shown["resume"]:
             tag.setResumePoint(*shown["resume"])
         return item
+
+    def show_picture(self, item, entry, now):
+        """A tile's picture: a running recording's latest where States has it, else once it is here."""
+        history_id = entry["id"]
+        if self.live_pictures.get(history_id):
+            item.setArt({"thumb": self.live_pictures[history_id]})
+            return
+
+        def put(path):
+            if not self.live_pictures.get(history_id):
+                item.setArt({"thumb": path})
+        path, version = items.thumbnail_path(entry, now)
+        self.pictures.show(self.client, self.client.url(path, v=version), put, live=items.is_live(entry))
 
     @staticmethod
     def badge(item, entry, now):
@@ -391,15 +426,15 @@ class Window(xbmcgui.WindowXML):
         """Takes recordings that started into the list of running ones (Home's first row, the Now page) and leaves
         those that ended out, item by item: the list isn't built anew, so what has focus keeps it. True when the
         page has to be laid out anew (Home's first row comes or goes)."""
-        control_id = {"home": L.ROW_LISTS[0], "live": L.GRID}.get(self.page)
-        if control_id is None:
-            return False
-        entries = self.entries.setdefault(control_id, [])
-        if self.page == "home" and bool(entries) != bool(recordings):
-            return True
-        running = {r["history_id"] for r in recordings}
-        control = self.getControl(control_id)
         with self.loading:
+            control_id = {"home": L.ROW_LISTS[0], "live": L.GRID}.get(self.page)
+            if control_id is None:
+                return False
+            entries = self.entries.setdefault(control_id, [])
+            if self.page == "home" and bool(entries) != bool(recordings):
+                return True
+            running = {r["history_id"] for r in recordings}
+            control = self.getControl(control_id)
             for index in reversed(range(len(entries))):
                 if entries[index]["id"] not in running:
                     control.removeItem(index)
@@ -504,7 +539,7 @@ class Window(xbmcgui.WindowXML):
         except (api.ApiError, api.Unreachable) as e:
             kodi.notify(kodi.explain(e), error=True)
             return
-        start, changed, full = detail.show(self.client, full)
+        start, changed, full = detail.show(self.client, full, self.pictures)
         if start is not None:
             self.play(full, start)
         elif changed:
@@ -637,8 +672,10 @@ class States(threading.Thread):
                         pictures = self.pictures()
                 self.window.update_states(recordings, pictures)
                 self.forget_replaced()
-            except (RuntimeError, ValueError):
-                pass
+            except RuntimeError:
+                pass  # Kodi's calls fail while the window opens or closes
+            except Exception:  # whatever went wrong in one look: the next still keeps the tiles current
+                kodi.log("Running recordings: %s" % traceback.format_exc(), xbmc.LOGERROR)
         shutil.rmtree(self.folder, ignore_errors=True)
 
     def forget_replaced(self):
@@ -668,8 +705,7 @@ class States(threading.Thread):
                 continue
             self.fetched += 1
             path = os.path.join(self.folder, "%d-%d.jpg" % (history_id, self.fetched))
-            with open(path, "wb") as f:
-                f.write(data)
+            files.write(path, data)
             old = self.window.live_pictures.get(history_id)
             self.window.live_pictures[history_id] = fetched[history_id] = path
             if old:
@@ -684,4 +720,5 @@ def open_window(client):
     if window.ready:
         window.preview.stopped.set()
         window.states.stopped.set()
+        window.pictures.stop()
     del window

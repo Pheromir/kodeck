@@ -10,6 +10,7 @@ from . import kodi, playback
 
 START_AFTER = 3.0  # seconds of playback before going to the place chosen to start from: a seek while it loads fails
 AT_EDGE = 30  # seconds from where the recording is now that count as live
+LIVE_AT = 8  # seconds before the end of what is recorded that a running recording plays at when it is live
 HOLD_BEFORE = 6  # seconds before the end of what was recorded where playback pauses while the recording doesn't grow
 STALLED_AFTER = 20  # seconds without a new segment after which a recording counts as not growing
 SNAPSHOT_END = 20  # seconds before a snapshot's end where playback goes on in the live playlist
@@ -81,8 +82,7 @@ class Live:
     def hold(self, position):
         """At the end of what was recorded while the recording doesn't grow (its stream is away, and Tapedeck waits
         a while for it to come back), Kodi would wait for more and hang: playback pauses before, says why over the
-        picture, and goes on
-        once there is more. inputstream.adaptive keeps asking for the playlist while paused, so the service sees it
+        picture, and goes on once there is more. inputstream.adaptive keeps asking for the playlist while paused, so the service sees it
         grow. A playlist that has its end ends playback as usual."""
         end = self.length()
         if not end:
@@ -108,4 +108,4 @@ class Live:
         if self.snapshot:
             self.restart(None, False)
         else:
-            self.window.player.seekTime(max(0.0, self.edge() - 8))
+            self.window.player.seekTime(max(0.0, self.edge() - LIVE_AT))

@@ -1,5 +1,6 @@
 """Just enough of Kodi's Python modules to run the add-on outside Kodi, keeping what it did."""
 
+import json
 import os
 import re
 import sys
@@ -35,6 +36,7 @@ class State:
         self.inputs = []
         self.selects = []
         self.rpc = []
+        self.rpc_results = {}  # a JSON-RPC method's result, "OK" for others
         self.questions = []
         self.paths = {}  # Kodi's special:// folders, for those a test sets up
         self.answers = []
@@ -337,6 +339,11 @@ class RenderCapture:
         return bytearray((pixels * (self.size // len(pixels) + 1))[:self.size])
 
 
+def _rpc(request):
+    state.rpc.append(json.loads(request))
+    return json.dumps({"result": state.rpc_results.get(state.rpc[-1]["method"], "OK")})
+
+
 def _translate(path):
     for prefix, folder in state.paths.items():
         if path.startswith(prefix):
@@ -353,7 +360,7 @@ def install():
         ISO_639_1=0, getLanguage=lambda form=None, region=False: getattr(state, "kodi_language", "en"),
         getCondVisibility=lambda condition: state.conditions.get(condition, False),
         executebuiltin=lambda command, wait=False: state.builtins.append(command),
-        executeJSONRPC=lambda request: (state.rpc.append(__import__("json").loads(request)), '{"result": "OK"}')[1],
+        executeJSONRPC=_rpc,
     )
     _module(
         "xbmcgui", ListItem=ListItem, Dialog=Dialog, Window=Window, WindowXMLDialog=WindowXMLDialog, WindowXML=WindowXML,

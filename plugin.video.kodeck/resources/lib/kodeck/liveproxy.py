@@ -15,17 +15,20 @@ The playlists are for this Kodi only: their address has a secret no other progra
 must name 127.0.0.1 as its host, so a web page can't reach them through a name that resolves there.
 Nothing here imports Kodi."""
 
+import re
 import secrets
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urljoin
 
 LL_HLS = ("#EXT-X-SERVER-CONTROL", "#EXT-X-PART-INF", "#EXT-X-PART:", "#EXT-X-PRELOAD-HINT", "#EXT-X-RENDITION-REPORT",
           "#EXT-X-SKIP")
+URI = re.compile(r'URI="([^"]*)"')
 
 
 def rewrite(text, base, snapshot):
-    """`(playlist, last_part)`: Tapedeck's playlist in one of the two forms, its segments' addresses below `base`
+    """`(playlist, last_part)`: Tapedeck's playlist in one of the two forms, its addresses made whole from `base`
     (ending in `/`), and where its last part begins in the video, in seconds."""
     out, position, last_part, ended = [], 0.0, 0.0, False
     for line in text.splitlines():
@@ -42,8 +45,10 @@ def rewrite(text, base, snapshot):
                 position += float(line[8:].split(",")[0])
             except ValueError:
                 pass
-        if line and not line.startswith("#") and "://" not in line:
-            line = base + line
+        if line.startswith("#"):
+            line = URI.sub(lambda found: 'URI="%s"' % urljoin(base, found.group(1)), line)  # an fMP4's first bytes
+        elif line:
+            line = urljoin(base, line)
         out.append(line)
     if snapshot and not ended:
         out.append("#EXT-X-ENDLIST")
@@ -86,7 +91,9 @@ class Proxy:
                     history_id = int(name.split(".")[0])
                 except ValueError:
                     return None
-                if not secrets.compare_digest(secret, proxy.secret) or form not in ("live", "snapshot"):
+                # as bytes: a text with other characters than ASCII can't be compared
+                right = secrets.compare_digest(secret.encode("utf-8", "replace"), proxy.secret.encode())
+                if not right or form not in ("live", "snapshot"):
                     return None
                 return form, history_id
 

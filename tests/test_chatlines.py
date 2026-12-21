@@ -6,7 +6,7 @@ from . import kodi_stubs
 
 kodi_stubs.install()
 
-from kodeck import chatlines, chatview, fonts  # noqa: E402
+from kodeck import chatlines, chatview, fonts, items  # noqa: E402
 from kodeck import layout as L  # noqa: E402
 from kodeck.chatlines import Line  # noqa: E402
 from kodeck.emotes import Emote  # noqa: E402
@@ -64,6 +64,18 @@ class Lines(unittest.TestCase):
     def test_kodis_tags_in_a_message_are_words(self):
         found = self.lines([("[B]loud[/B]", None)], text="[B]loud[/B]")
         self.assertEqual(found[0].label, HEAD + "loud")
+
+    def test_a_tag_written_with_blanks_is_words_too(self):
+        # a message comes in pieces, split at its blanks: "[COLOR" and "red]" would be a tag again side by side
+        for text in ("[COLOR red]all red", "[color  red]x", "[TABS 9]x"):
+            pieces = chatview.emotes.pieces({"text": text}, {}, False)
+            label = self.lines(pieces, text=text)[0].label.replace(HEAD, "")
+            self.assertIsNone(items.KODI_TAGS.search(label), label)
+
+    def test_a_whole_tag_with_a_blank_goes(self):
+        text = "so [COLOR red]loud[/COLOR] here"
+        pieces = chatview.emotes.pieces({"text": text}, {}, False)
+        self.assertEqual(self.lines(pieces, text=text)[0].label, HEAD + "so loud here")
 
     def test_badges_before_the_name(self):
         found = self.lines([("hi", None)], badges="moderator/1,subscriber/12,unknown/1,partner/1,verified/1")
@@ -164,6 +176,7 @@ class Window:
     def __init__(self, messages):
         self.entry = {"id": 7, "login": "teosgame", "user_id": "981"}
         self.frame = L.OVERLAY
+        self.live = False
         self.controls, self.values = {}, {}
         self.client = type("Client", (), {"get": lambda client, path, **params: messages})()
         self.worker = type("Now", (), {"submit": lambda worker, key, job: job() or True})()

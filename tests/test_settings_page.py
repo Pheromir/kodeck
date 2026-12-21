@@ -43,7 +43,7 @@ class Rows(unittest.TestCase):
         xml = (Path(__file__).resolve().parent.parent / "plugin.video.kodeck" / "resources" / "settings.xml").read_text(
             encoding="utf-8")
         listed = {e["id"] for e in settings_page.entries()}
-        self.assertEqual(set(re.findall(r'<setting id="([^"]+)"', xml)) - listed, {"token"})
+        self.assertEqual(set(re.findall(r'<setting id="([^"]+)"', xml)) - listed, {"token", "token_server"})
 
     def test_animated_emotes_need_emotes_and_kodecks_player(self):
         def off(**values):
@@ -133,6 +133,14 @@ class Page(unittest.TestCase):
         self.kodi.inputs.append("")
         self.window.change_setting(self.row("server_url"))
         self.assertEqual(self.kodi.settings["server_url"], "http://nas.example:8080")
+
+    def test_another_server_doesnt_get_the_token(self):
+        self.kodi.settings["token"] = "tok"
+        self.window.live_pictures[7] = "/old.jpg"  # the old server's recording 7
+        self.kodi.inputs.append("nas.example:8080")
+        self.window.change_setting(self.row("server_url"))
+        self.assertIsNone(self.window.client.token)
+        self.assertEqual(self.window.live_pictures, {})
 
     def test_a_new_language_shows_at_once(self):
         shown = []

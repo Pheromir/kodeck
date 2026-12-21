@@ -83,11 +83,5 @@ class NeedsLink(unittest.TestCase):
         self.assertFalse(device.needs_link({"protected": True, "role": "viewer"}))
 
 
-class ClockText(unittest.TestCase):
-    def test_minutes_and_seconds(self):
-        self.assertEqual(device.clock_text(599), "9:59")
-        self.assertEqual(device.clock_text(-3), "0:00")
-
-
 if __name__ == "__main__":
     unittest.main()

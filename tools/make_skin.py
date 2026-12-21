@@ -1,4 +1,4 @@
-"""Writes Kodeck's window, detail page and player controls (resources/skins/default/1080i) from the sizes in kodeck/layout.py.
+"""Writes the XML of Kodeck's windows and dialogs (resources/skins/default/1080i) from the sizes in kodeck/layout.py.
 
 Run after changing either; the XML files are committed as written here.
 """
@@ -21,6 +21,7 @@ ACCENT = "FF7C3AED"
 LIVE = "FFE5484D"
 WARN = "FFFCD34D"  # Tapedeck's warn colours (dark): its state badges
 WARN_SOFT = "FF2A2009"
+LINK_TEXT = "FFB4B6BC"
 PAGE = "Window.Property(kodeck.page)"
 
 
@@ -713,6 +714,37 @@ def keyboard_window():
         '</control>',
     ])
 
+
+
+def link_window():
+    """Linking the device (kodeck/link.py): the code and the address to confirm it at, and both as a QR code."""
+    def button(control_id, left, string_id, extra):
+        return ('<control type="button" id="%d"><left>%d</left><top>510</top><width>260</width><height>64</height>'
+                '<font>font13</font><align>center</align><aligny>center</aligny><textcolor>%s</textcolor>'
+                '<focusedcolor>%s</focusedcolor><texturefocus colordiffuse="%s">kodeck-white.png</texturefocus>'
+                '<texturenofocus colordiffuse="FF33363D">kodeck-white.png</texturenofocus><label>%s</label>%s</control>'
+                % (control_id, left, TEXT, TEXT, ACCENT, s(string_id), extra))
+
+    return dialog(L.LINK_CANCEL, [
+        image(0, 0, 1920, 1080, "kodeck-white.png", "C0000000"),
+        '<control type="group"><left>310</left><top>230</top>',
+        image(0, 0, 1300, 620, "kodeck-white.png", "FF1C1D21"),
+        label(60, 50, 700, 50, s(30200), "font30_title"),
+        label(60, 140, 700, 40, s(30201), "font13", LINK_TEXT),
+        label(60, 185, 740, 50, "", "font30_title", "FFC4B5FD", control_id=L.LINK_ADDRESS),
+        label(60, 260, 700, 40, s(30202), "font13", LINK_TEXT),
+        label(60, 305, 700, 90, "", "font45", TEXT, control_id=L.LINK_CODE),
+        label(60, 430, 740, 40, "", "font12", LINK_TEXT, control_id=L.LINK_STATUS),
+        button(L.LINK_NEW_CODE, 340, 30208, "<onleft>%d</onleft>%s" % (L.LINK_CANCEL, visible("false"))),
+        button(L.LINK_CANCEL, 60, 30209, "<onright>%d</onright>" % L.LINK_NEW_CODE),
+        image(840, 60, 420, 420, "kodeck-white.png", TEXT),
+        '<control type="image" id="%d"><left>840</left><top>60</top><width>420</width><height>420</height>'
+        '<aspectratio>keep</aspectratio></control>' % L.LINK_QR,
+        label(840, 500, 420, 40, s(30203), "font12", LINK_TEXT, "<align>center</align>"),
+        '</control>',
+    ])
+
+
 if __name__ == "__main__":
     out = PLUGIN / "resources" / "skins" / "default" / "1080i"
     (out / "script-kodeck-main.xml").write_text(main_window(), encoding="utf-8", newline="\n")
@@ -721,3 +753,4 @@ if __name__ == "__main__":
     (out / "script-kodeck-theater.xml").write_text(osd_window(True), encoding="utf-8", newline="\n")
     (out / "script-kodeck-choice.xml").write_text(choice_window(), encoding="utf-8", newline="\n")
     (out / "script-kodeck-keyboard.xml").write_text(keyboard_window(), encoding="utf-8", newline="\n")
+    (out / "script-kodeck-link.xml").write_text(link_window(), encoding="utf-8", newline="\n")

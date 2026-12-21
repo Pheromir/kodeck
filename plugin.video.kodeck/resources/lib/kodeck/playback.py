@@ -8,19 +8,19 @@ from urllib.parse import urlencode
 import xbmc
 import xbmcgui
 
-from . import api, items, kodi
+from . import api, files, items, kodi
 
 FANART = os.path.join(kodi.PATH, "fanart.jpg")
+THUMB_TIMEOUT = 3  # seconds a recording's start waits for its picture at most
 ADAPTIVE = "inputstream.adaptive"
 ADAPTIVE_DECLINED = "kodeck.adaptive.declined"  # home window property: asked since Kodi started, and it was a no
 
 
 def save_subtitles(client, history_id):
     folder = kodi.temp_dir()
-    os.makedirs(folder, exist_ok=True)
+    files.tidy(folder, files.DAY)  # those of recordings played before
     path = os.path.join(folder, "%d.vtt" % history_id)
-    with open(path, "wb") as f:
-        f.write(client.request("GET", "/history/%d/subtitles.vtt" % history_id, raw=True))
+    files.write(path, client.request("GET", "/history/%d/subtitles.vtt" % history_id, raw=True))
     return path
 
 
@@ -36,10 +36,7 @@ def adaptive():
         return False
     if xbmc.getCondVisibility("System.HasAddon(%s)" % ADAPTIVE):
         if xbmcgui.Dialog().yesno("Kodeck", kodi.t(30531)):
-            answer = json.loads(xbmc.executeJSONRPC(json.dumps({
-                "jsonrpc": "2.0", "id": 1, "method": "Addons.SetAddonEnabled",
-                "params": {"addonid": ADAPTIVE, "enabled": True},
-            })))
+            answer = kodi.rpc("Addons.SetAddonEnabled", addonid=ADAPTIVE, enabled=True)
             kodi.log("Turning %s on for running recordings: %s" % (ADAPTIVE, answer.get("result", answer.get("error"))))
             if answer.get("result") == "OK":
                 return True
@@ -86,7 +83,9 @@ def playable_item(client, entry, snapshot=False):
     tag.setPlot(shown["plot"])
     tag.setStudios([shown["channel"]])
     thumb_path, version = items.thumbnail_path(entry, now)
-    item.setArt({"thumb": client.kodi_url(thumb_path, v=version), "fanart": FANART})
+    # for Kodi's remotes and widgets, which show what plays; mostly it is here from the tile already
+    thumb = kodi.pictures().fetch(client, client.url(thumb_path, v=version), live, THUMB_TIMEOUT)
+    item.setArt({"thumb": thumb, "fanart": FANART} if thumb else {"fanart": FANART})
     if shown["transcript"]:
         try:
             item.setSubtitles([save_subtitles(client, history_id)])

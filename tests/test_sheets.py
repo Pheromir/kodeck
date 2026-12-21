@@ -54,6 +54,17 @@ class SheetsTest(unittest.TestCase):
         while not all(self.sheets.ready(ENTRY, n) for n in sheets) and time.monotonic() < deadline:
             time.sleep(0.02)
 
+    def test_one_that_ends_leaves_the_next_ones_sheets(self):
+        after = gui.Sheets(self.folder)  # the next player opens before the last one has ended
+        after.start()
+        self.addCleanup(after.stop)
+        self.sheets.stop()
+        after.want(self.client, ENTRY, [1])
+        deadline = time.monotonic() + 3
+        while not after.ready(ENTRY, 1) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertTrue(after.ready(ENTRY, 1))
+
     def test_fetches_the_sheets_in_order_to_local_files(self):
         self.sheets.want(self.client, ENTRY, [2, 1])
         self.wait_for(1, 2)
@@ -79,7 +90,7 @@ class SheetsTest(unittest.TestCase):
         self.sheets.want(self.client, ENTRY, [1])
         self.wait_for(1)
         self.sheets.stop()
-        self.assertFalse(os.path.exists(self.folder))
+        self.assertFalse(os.path.exists(self.sheets.folder))
 
     def test_cuts_a_frame_out_of_its_sheet(self):
         from PIL import Image

@@ -4,11 +4,11 @@ where it is missing the grey PNG is written here."""
 
 import io
 import os
-import struct
 import time
-import zlib
 
 import xbmc
+
+from . import files, png
 
 try:
     from PIL import Image
@@ -23,10 +23,6 @@ def gray(bgra, rgba=False):
     """The grey of each BGRA (or RGBA) pixel, as people see brightness (ITU-R BT.601)."""
     blue, red = (bgra[2::4], bgra[0::4]) if rgba else (bgra[0::4], bgra[2::4])
     return bytes((29 * b + 150 * g + 77 * r) >> 8 for b, g, r in zip(blue, bgra[1::4], red))
-
-
-def chunk(kind, data):
-    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
 
 
 def gray_png(bgra, width, height, rgba=False):
@@ -48,9 +44,7 @@ def written_png(pixels, width, height):
     """A grey PNG of grey pixels, without Pillow; None when it is no picture."""
     if max(pixels) <= DARKEST:
         return None
-    rows = b"".join(b"\0" + pixels[y * width:(y + 1) * width] for y in range(height))
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b""))
+    return png.encode(pixels, width, height, 1)
 
 
 def capture(folder, name):
@@ -66,8 +60,6 @@ def capture(folder, name):
     picture = gray_png(bytes(data or b""), WIDTH, height, rgba)
     if picture is None:
         return None
-    os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "%s-%d.png" % (name, int(time.time() * 1000)))
-    with open(path, "wb") as f:
-        f.write(picture)
+    files.write(path, picture)
     return path

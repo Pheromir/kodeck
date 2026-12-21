@@ -5,10 +5,12 @@ import os
 import queue
 import shutil
 import threading
+import time
+import uuid
 
 import xbmc
 
-from . import api, items, kodi
+from . import api, files, items, kodi
 
 try:
     from PIL import Image  # Kodi brings Pillow (LibreELEC's Python, Kodi's own on Windows)
@@ -18,20 +20,39 @@ except ImportError:
 KEEP_FRAMES = 300  # frames cut out kept on disk, a few hundred kilobytes
 
 
+def forget_old(folder):
+    """Removes the folders in `folder` that a Kodi which ended meanwhile left behind."""
+    files.tidy(folder, 0)
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    for name in names:
+        path = os.path.join(folder, name)
+        try:
+            if time.time() - os.path.getmtime(path) > files.DAY:
+                shutil.rmtree(path, ignore_errors=True)
+        except OSError:
+            pass
+
+
 class Sheets(threading.Thread):
     """A recording's preview sheets on local disk, fetched in the order its frames need them. Kodi shows a local
     picture at once; one from the server shows only once it has arrived, which made the frames come unevenly."""
 
     def __init__(self, folder):
+        """`folder` is for all of a kind: each has its own in it, as the next player may open before the last one
+        has ended and taken its sheets away."""
         super().__init__(daemon=True)
-        self.folder = folder
+        self.folder = os.path.join(folder, uuid.uuid4().hex)
         self.wanted = queue.Queue()
         self.generation = 0
+        self.stopped = False
         self.lock = threading.Lock()
         self.frames = []  # frames cut out, oldest first
         self.unreadable = set()  # sheets Pillow couldn't read: said once, not for each of their frames
-        shutil.rmtree(folder, ignore_errors=True)
-        os.makedirs(folder, exist_ok=True)
+        forget_old(folder)
+        os.makedirs(self.folder, exist_ok=True)
 
     def path(self, entry, sheet):
         return os.path.join(self.folder, "%d-%d-%d.jpg" % (entry["id"], entry.get("previews_at") or 0, sheet))
@@ -90,14 +111,14 @@ class Sheets(threading.Thread):
             except (api.ApiError, api.Unreachable) as e:
                 kodi.log("Preview sheet %d of %d: %s" % (sheet, entry["id"], e), xbmc.LOGWARNING)
                 continue
+            if self.stopped:
+                return  # the folder is gone: writing would make it anew
             try:
-                with open(target + ".part", "wb") as f:
-                    f.write(data)
-                os.replace(target + ".part", target)
-            except OSError as e:
-                # the folder went with `stop` while this sheet was on its way, or the disk is full
+                files.write(target, data)
+            except OSError as e:  # the disk is full, say
                 kodi.log("Preview sheet %d of %d: %s" % (sheet, entry["id"], e), xbmc.LOGDEBUG)
 
     def stop(self):
+        self.stopped = True
         self.wanted.put((None, None, None, None))
         shutil.rmtree(self.folder, ignore_errors=True)

@@ -22,10 +22,10 @@ import traceback
 import xbmc
 import xbmcgui
 
-from . import api, items, kodi, stills, timeline
+from . import api, files, items, kodi, stills, timeline
 from . import layout as L
 from .chatview import Chat
-from .live import Live
+from .live import LIVE_AT, Live
 from .sheets import Sheets
 from .worker import Worker
 
@@ -59,6 +59,8 @@ class Controls:
     client = None
     entry = None  # the recording's `/history/{id}`
     ready = False
+    sheets = worker = chat = None
+    timeline_path = still = None
     theater = False
     frame = L.OVERLAY
     switch = False  # closed to change to the other look
@@ -67,12 +69,15 @@ class Controls:
     snapshot = False  # a running recording played as it was when it started, to reach its earlier parts
     has_chat = True  # whether the recording has a chat; without one, neither the chat nor theater mode
 
+    def __init__(self, *args, **kwargs):
+        super().__init__()  # Kodi took the arguments as it made the window
+        self.stopped = threading.Event()  # playback may stop before Kodi has opened the window
+
     def onInit(self):
         if self.ready:
             return
         self.ready = True
         self.player = xbmc.Player()
-        self.stopped = threading.Event()
         self.values = {}
         self.heat, self.bookmarks = None, []
         self.length = 0.0
@@ -83,6 +88,7 @@ class Controls:
         self.chat_on = self.has_chat and (self.theater or kodi.setting_bool("osd_chat"))
         self.chat = Chat(self)
         self.timeline_path, self.drawn = None, 0
+        self.drawn_length = 0.0  # the length the timeline's picture was drawn for
         self.draw_lock = threading.Lock()  # the ticker and the worker both draw the timeline
         self.errors = {}  # what the ticker ran into, and when it was last logged
         self.idle = 0.0
@@ -98,6 +104,7 @@ class Controls:
         # through Kodi's HLS reader can't seek at all. It stays so when the recording ends while it plays.
         proxied = any(name % self.entry["id"] in playing for name in ("/live/%d.m3u8", "/snapshot/%d.m3u8"))
         self.running = Live(self, PROXY, self.snapshot, self.start_at) if proxied and PROXY is not None else None
+        self.pictures = kodi.pictures()
         self.sheets = Sheets(os.path.join(kodi.temp_dir(), "osd-previews"))
         self.sheets.start()
         self.worker = Worker(self.job_failed)
@@ -122,11 +129,19 @@ class Controls:
         entry, now = self.entry, int(time.time())
         shown = items.describe(entry, kodi.t, now)
         self.set("kodeck.channel", shown["channel"])
-        self.set("kodeck.avatar", items.picture(self.client, entry.get("profile_image_url")) or "")
+        self.show_avatar(items.picture(self.client, entry.get("profile_image_url")))
         self.default_title = shown["title"]
         self.set("kodeck.title", shown["title"])
         self.set("kodeck.meta", items.meta_line(entry, now))
         self.set("kodeck.live", "true" if self.live else "")
+
+    def show_avatar(self, address):
+        picture = self.pictures.here(self.client, address) if address else ""
+        if picture is None:
+            self.worker.submit("avatar", lambda: self.set("kodeck.avatar",
+                                                          self.pictures.fetch(self.client, address) or ""))
+        else:
+            self.set("kodeck.avatar", picture)
 
     def fill_buttons(self):
         self.buttons = {}
@@ -155,9 +170,10 @@ class Controls:
             self.setFocusId(L.OSD_SEEKBAR)
 
     def draw_timeline(self):
-        if self.length <= 0:
+        if self.length <= 0 or self.stopped.is_set():
             return
         with self.draw_lock:
+            self.drawn_length = self.length
             picture = timeline.timeline_png(self.frame.width, L.OSD_HEAT, L.OSD_TRACK, L.OSD_MARKS, self.length,
                                             self.entry, self.heat, self.bookmarks)
             folder = kodi.temp_dir()
@@ -165,9 +181,7 @@ class Controls:
             self.drawn += 1
             path = os.path.join(folder, "timeline-%d-%d.png" % (self.entry["id"], self.drawn))
             try:
-                os.makedirs(folder, exist_ok=True)
-                with open(path, "wb") as f:
-                    f.write(picture)
+                files.write(path, picture)
             except OSError as e:
                 kodi.log("The timeline's picture: %s" % e, xbmc.LOGWARNING)
                 return
@@ -237,14 +251,14 @@ class Controls:
             return
         position = self.player.getTime()
         if self.running is not None or self.live:
-            # the service's playlist knows a running recording's length (see live.py), else Tapedeck's
-            known = self.running.length() if self.running is not None else None
-            total = max(position + 1.0, known or float(items.video_seconds(self.entry, int(time.time()))))
+            total = max(position + 1.0, self.recorded())
         else:
             total = self.player.getTotalTime()
-        if total > 0 and abs(total - self.length) >= (30 if self.length else 0.5):
+        if total > 0:
             self.length = total
-            self.draw_timeline()
+            # its picture is drawn anew only once a running recording's length shows in it
+            if not self.drawn_length or abs(total - self.drawn_length) >= max(2.0, min(30.0, self.drawn_length / 50)):
+                self.draw_timeline()
         held = self.running is not None and self.running.held
         if self.live and time.monotonic() - self.loaded_at >= (HELD_REFRESH if held else LIVE_REFRESH):
             self.loaded_at = time.monotonic()
@@ -268,6 +282,12 @@ class Controls:
             self.chat.show(position)
         if self.seeking is not None:
             self.show_preview()
+
+    def recorded(self):
+        """How far a running recording goes so far, in seconds of the video: the service's playlist knows (see
+        live.py), else Tapedeck."""
+        known = self.running.length() if self.running is not None else None
+        return known or float(items.video_seconds(self.entry, int(time.time())))
 
     def held_changed(self, held):
         """Playback waits for the stream (see live.Live.hold), or goes on: over the picture, the frame it stopped at
@@ -372,7 +392,12 @@ class Controls:
 
     def seek(self, secs):
         if self.length > 0:
-            secs = min(secs, self.length - 2)
+            # not to the very end: playback would end there, or wait for what a running recording hasn't got yet
+            last = self.length - (LIVE_AT if self.running is not None and not self.running.snapshot else 2)
+            if secs > last:
+                if self.player.getTime() >= last:
+                    return  # there already: going to `last` would go back
+                secs = last
         secs = max(0.0, secs)
         if self.running is not None and self.running.seek(secs):
             return
@@ -576,10 +601,9 @@ class Controls:
 
     def finish(self):
         self.stopped.set()
-        if self.ready:
-            self.sheets.stop()
-            self.worker.stop()
-            self.chat.stop()
+        for part in (self.sheets, self.worker, self.chat):
+            if part is not None:
+                part.stop()
         if self.timeline_path:
             try:
                 os.remove(self.timeline_path)

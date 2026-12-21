@@ -5,11 +5,11 @@ from urllib.parse import urlsplit
 import xbmc
 import xbmcgui
 
-from . import api, device, kodi, pickers, qr
+from . import api, device, items, kodi, pickers, qr
 from .api import ApiError, Unreachable
+from .layout import LINK_ADDRESS as ADDRESS, LINK_CANCEL as CANCEL, LINK_CODE as CODE, LINK_NEW_CODE as NEW_CODE
+from .layout import LINK_QR as QR_CODE, LINK_STATUS as STATUS
 
-CODE, ADDRESS, STATUS, QR_CODE = 10, 11, 12, 20
-NEW_CODE, CANCEL = 30, 31
 CLOSE_ACTIONS = (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK)
 
 
@@ -44,7 +44,7 @@ class LinkDialog(xbmcgui.WindowXMLDialog):
         monitor = xbmc.Monitor()
         next_poll = time.monotonic() + self.flow.interval
         while attempt == self.attempt and not self.done.is_set():
-            self.show_status(kodi.t(30204) % device.clock_text(self.flow.remaining()))
+            self.show_status(kodi.t(30204) % items.length_text(self.flow.remaining()))
             if monitor.waitForAbort(1):
                 self.finish()
                 return
@@ -97,7 +97,7 @@ def link(client):
     if error:
         xbmcgui.Dialog().ok(kodi.t(30200), error)
     if token:
-        kodi.set_setting("token", token)
+        kodi.keep_token(token, client.base)
         kodi.notify(kodi.t(30205))
     return token
 
@@ -129,5 +129,5 @@ def relink():
 
 def unlink():
     """Forgets this device's token; Tapedeck's list of devices still has it until removed there."""
-    kodi.set_setting("token", "")
+    kodi.forget_token()
     kodi.notify(kodi.t(30212))

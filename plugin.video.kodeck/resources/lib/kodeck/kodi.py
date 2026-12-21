@@ -4,6 +4,7 @@ import json
 import os
 import threading
 import time
+from urllib.parse import unquote
 
 import xbmc
 import xbmcaddon
@@ -11,6 +12,7 @@ import xbmcgui
 import xbmcvfs
 
 from . import api, fonts, items, po
+from .pictures import Pictures
 
 ID = "plugin.video.kodeck"
 ADDON = xbmcaddon.Addon(ID)
@@ -88,8 +90,48 @@ def set_setting(key, value):
     _settings().setSetting(key, value)
 
 
+def token():
+    """The device's token, for the server that gave it only: none while the settings name another one. It stays kept,
+    as the address may be mistyped; linking with the other server replaces it."""
+    kept, given_by = setting("token"), setting("token_server")
+    server = api.normalize_base(setting("server_url"))
+    if kept and not given_by:
+        # from a Kodeck before 0.3.24, which didn't note the server: it is the one there is
+        set_setting("token_server", server)
+        return kept
+    return kept if api.same_server(given_by, server) else ""
+
+
+def keep_token(new, server):
+    set_setting("token_server", server)
+    set_setting("token", new)
+
+
+def forget_token():
+    set_setting("token", "")
+    set_setting("token_server", "")
+
+
 def client():
-    return api.Client(setting("server_url"), setting("token"), setting_bool("verify_tls"), USER_AGENT)
+    return api.Client(setting("server_url"), token(), setting_bool("verify_tls"), USER_AGENT)
+
+
+def rpc(method, **params):
+    """Kodi's answer to one of its JSON-RPC methods: a dict with `result` or `error`."""
+    return json.loads(xbmc.executeJSONRPC(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})))
+
+
+def forget_addresses():
+    """Takes the pictures out of Kodi's cache whose addresses have the device's token in them, as Kodeck before 0.3.24
+    gave them to Kodi (see pictures.py). Only Kodeck's own, which name it."""
+    found = rpc("Textures.GetTextures", properties=["url"],
+                filter={"field": "url", "operator": "contains", "value": "Authorization=Bearer"}).get("result")
+    listed = found.get("textures") or [] if isinstance(found, dict) else []
+    mine = [t["textureid"] for t in listed if "User-Agent=Kodeck" in unquote(t.get("url") or "")]
+    for texture in mine:
+        rpc("Textures.RemoveTexture", textureid=texture)
+    if mine:
+        log("Took %d pictures out of Kodi's cache whose addresses had the token in them" % len(mine))
 
 
 def log(message, level=xbmc.LOGINFO):
@@ -103,6 +145,11 @@ def notify(message, error=False):
 
 def temp_dir():
     return xbmcvfs.translatePath("special://temp/kodeck/")
+
+
+def pictures():
+    """Tapedeck's pictures as local files, for a window or a list of its own (see pictures.py)."""
+    return Pictures(os.path.join(temp_dir(), "pictures"), lambda text: log("A picture: %s" % text, xbmc.LOGWARNING))
 
 
 def device_name():
@@ -134,9 +181,7 @@ class SkinText:
         skin = xbmcvfs.translatePath("special://skin/")
         font_xml = next(path for path in (os.path.join(skin, folder, "Font.xml") for folder in sorted(os.listdir(skin)))
                         if os.path.isfile(path))
-        chosen = json.loads(xbmc.executeJSONRPC(json.dumps({
-            "jsonrpc": "2.0", "id": 1, "method": "Settings.GetSettingValue", "params": {"setting": "lookandfeel.font"},
-        }))).get("result")
+        chosen = rpc("Settings.GetSettingValue", setting="lookandfeel.font").get("result")
         wanted = chosen.get("value") if isinstance(chosen, dict) else None
         with open(font_xml, encoding="utf-8") as f:
             table = fonts.fontset(f.read(), wanted)

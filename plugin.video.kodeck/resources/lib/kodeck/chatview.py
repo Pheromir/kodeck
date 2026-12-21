@@ -133,7 +133,8 @@ class Board:
 
 
 class Chat:
-    """The player's `window` gives its `client`, `entry`, `frame`, `worker`, `getControl` and `set`."""
+    """The player's `window` gives its `client`, `entry`, `frame`, `worker`, `getControl` and `set`, whether the
+    recording still runs (`live`) and how far it goes so far (`recorded`)."""
 
     def __init__(self, window):
         self.window = window
@@ -207,11 +208,15 @@ class Chat:
         made, number = laid[0]
         return [((identity, number, i), line) for i, line in enumerate(made)]
 
+    def until(self):
+        """How far a running recording goes so far; None for one that is finished."""
+        return self.window.recorded() if self.window.live else None
+
     def show(self, position):
         """Shows the chat up to `position`; called with every tick, so it asks the worker for more and returns."""
-        window = self.window
-        if not self.missing and time.monotonic() >= self.retry_at and self.feed.needs(position):
-            window.worker.submit("chat", lambda: self.load(position))
+        window, until = self.window, self.until()
+        if not self.missing and time.monotonic() >= self.retry_at and self.feed.needs(position, until):
+            window.worker.submit("chat", lambda: self.load(position, until))
         if self.pictures is not None and self.emotes.wanted:
             # pictures wanted just as the last fetching ended
             self.pictures.submit("pictures", self.emotes.load_pictures)
@@ -237,12 +242,11 @@ class Chat:
         note = 30518 if self.missing else 30530 if self.down else 30517
         window.set("kodeck.chatnote", "" if rows else kodi.t(note))
 
-    def load(self, position):
+    def load(self, position, until=None):
         """Fetches the chat around `position`, on the worker. Tapedeck not answering is no reason to give the chat
         up: it is asked again after a while."""
         try:
-            if self.feed.update(position):
-                self.want(self.feed.shown(position + timeline.ChatFeed.AHEAD, timeline.ChatFeed.LIMIT))
+            self.want(self.feed.update(position, until))
             self.down = False
         except (api.ApiError, api.Unreachable) as e:
             kodi.log("No chat for %d: %s" % (self.window.entry["id"], e), xbmc.LOGWARNING)

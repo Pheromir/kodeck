@@ -2,12 +2,13 @@
 plays, and serves running recordings' playlists (see liveproxy.py)."""
 
 import json
+import os
 import threading
 import time
 
 import xbmc
 
-from . import kodi, liveproxy, osd
+from . import files, kodi, liveproxy, osd, pictures
 from .api import ApiError, Unreachable
 
 REPORT_EVERY = 30
@@ -22,7 +23,7 @@ class Tracker(xbmc.Player):
 
     def reset(self):
         self.history_id = None
-        self.position = 0.0
+        self.position = None  # not known until the first look: a stop before it must not save 0
         self.reported = None
         self.reported_at = 0.0
 
@@ -56,16 +57,19 @@ class Tracker(xbmc.Player):
         if self.history_id is None or not self.isPlayingVideo():
             return
         try:
-            self.position = self.getTime()
+            position = self.getTime()
         except RuntimeError:
             return
+        if position <= 0:
+            return  # Kodi says 0 until it has gone to where playback resumes
+        self.position = position
         if time.monotonic() - self.reported_at >= REPORT_EVERY:
             self.report()
 
     def report(self, wait=True):
         """Tells Tapedeck where playback is. From Kodi's callbacks without waiting for the answer: a slow network
         would hold up the next one, such as another recording starting and its player opening."""
-        if self.history_id is None or not kodi.setting_bool("report_progress"):
+        if self.history_id is None or self.position is None or not kodi.setting_bool("report_progress"):
             return
         self.reported_at = time.monotonic()
         history_id, position = self.history_id, round(self.position, 1)
@@ -106,6 +110,22 @@ class Tracker(xbmc.Player):
         self.reset()
 
 
+def tidy():
+    """What is in the add-on's folder for a while only: nobody asks for it after a day (subtitles, the player's
+    pictures left by a Kodi that ended meanwhile), Tapedeck's pictures after thirty."""
+    files.tidy(kodi.temp_dir(), files.DAY)
+    pictures.tidy(os.path.join(kodi.temp_dir(), "pictures"))
+
+
+def housekeeping():
+    """Once as Kodi starts, on a thread of its own."""
+    try:
+        tidy()
+        kodi.forget_addresses()
+    except Exception as e:  # none of it is needed to play
+        kodi.log("Tidying up: %s: %s" % (type(e).__name__, e), xbmc.LOGWARNING)
+
+
 def start_proxy():
     """The playlists for running recordings, at an address the plugin finds in a home window property."""
 
@@ -123,7 +143,9 @@ def start_proxy():
 
 def run():
     monitor = xbmc.Monitor()
+    kodi.token()  # notes which server gave a token kept by an older Kodeck, before its address may change
     proxy = start_proxy()
+    threading.Thread(target=housekeeping, daemon=True).start()
     tracker = Tracker()
     while not monitor.waitForAbort(1):
         tracker.sample()

@@ -2,6 +2,7 @@ import gzip
 import http.client
 import json
 import ssl
+import zlib
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
@@ -35,7 +36,10 @@ def normalize_base(address):
         return ""
     if "://" not in address:
         address = "http://" + address
-    parts = urlsplit(address)
+    try:
+        parts = urlsplit(address)
+    except ValueError:  # "http://[": no address
+        return ""
     path = parts.path.rstrip("/")
     # people paste the address they have open, which may be a page of the UI
     for page in ("/link", "/api", "/library", "/login"):
@@ -44,17 +48,32 @@ def normalize_base(address):
     return "%s://%s%s" % (parts.scheme.lower(), parts.netloc, path)
 
 
+def same_server(address, other):
+    """Whether the token given for `address` may go to `other`: the same host and port, and never from https to http,
+    where anyone on the way could read it. From http to https it may, on the usual ports or the same one."""
+    try:
+        a, b = urlsplit(address), urlsplit(other)
+        ports = tuple(p.port or {"http": 80, "https": 443}.get(p.scheme.lower()) for p in (a, b))
+    except ValueError:  # a port that is none
+        return False
+    if not a.hostname or a.hostname != b.hostname:
+        return False
+    if a.scheme.lower() == b.scheme.lower():
+        return ports[0] == ports[1]
+    return (a.scheme.lower(), b.scheme.lower()) == ("http", "https") and (ports[0] == ports[1] or ports == (80, 443))
+
+
 def _query(params):
     return urlencode([(k, v) for k, v in params.items() if v is not None and v != ""])
 
 
 class SameHostRedirect(HTTPRedirectHandler):
-    """Follows redirects, but keeps the token for the host it was meant for: urllib sends a request's headers on to
-    wherever the server redirects it."""
+    """Follows redirects, but keeps the token for the server it was meant for (see same_server): urllib sends a
+    request's headers on to wherever the server redirects it."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if new is not None and urlsplit(newurl).netloc.lower() != urlsplit(req.full_url).netloc.lower():
+        if new is not None and not same_server(req.full_url, newurl):
             new.remove_header("Authorization")
         return new
 
@@ -78,7 +97,8 @@ class Client:
         return {"Authorization": "Bearer " + self.token} if self.token else {}
 
     def kodi_url(self, path, **params):
-        """The address with Kodi's `|Name=value` header suffix, which Kodi's own HTTP client reads."""
+        """The address with Kodi's `|Name=value` header suffix, which Kodi's own HTTP client reads. For what Kodi
+        plays only: it keeps the addresses of pictures (see pictures.py)."""
         return with_kodi_headers(self.url(path, **params), self.headers(), self.verify, self.user_agent)
 
     def header_string(self):
@@ -94,15 +114,7 @@ class Client:
         if body is not None:
             data = json.dumps(body).encode("utf-8")
             headers["Content-Type"] = "application/json"
-        request = Request(self.url(path, **params), data=data, headers=headers, method=method)
-        try:
-            with self._opener.open(request, timeout=TIMEOUT) as answer:
-                content, status = _decoded(answer), answer.status
-        except HTTPError as e:
-            with e:
-                raise _error(e.code, _decoded(e)) from None
-        except (URLError, OSError, http.client.HTTPException) as e:
-            raise Unreachable(str(getattr(e, "reason", e))) from None
+        content, status = self._send(Request(self.url(path, **params), data=data, headers=headers, method=method))
         if raw:
             return content
         try:
@@ -110,6 +122,28 @@ class Client:
         except ValueError:
             # a login page of a proxy in front, a captive portal, another server at that address
             raise ApiError(status, "an answer that isn't Tapedeck's (no JSON): is the address right?") from None
+
+    def _send(self, request, timeout=TIMEOUT):
+        """`(content, status)` of the answer; ApiError for a refusal, Unreachable for none or a broken one."""
+        try:
+            with self._opener.open(request, timeout=timeout) as answer:
+                return _decoded(answer), answer.status
+        except HTTPError as e:
+            with e:
+                try:
+                    content = _decoded(e)
+                except (Unreachable, OSError, http.client.HTTPException):
+                    content = b""  # its text broke off: what it says is in its status
+            raise _error(e.code, content) from None
+        except (URLError, OSError, http.client.HTTPException) as e:
+            raise Unreachable(str(getattr(e, "reason", e))) from None
+
+    def picture(self, address, timeout=TIMEOUT):
+        """The data of one of Tapedeck's pictures, by its whole address."""
+        headers = dict(self.headers(), Accept="image/*")
+        if self.user_agent:
+            headers["User-Agent"] = self.user_agent
+        return self._send(Request(address, headers=headers), timeout)[0]
 
     def get(self, path, **params):
         return self.request("GET", path, **params)
@@ -129,7 +163,7 @@ def _decoded(answer):
     if (answer.headers.get("Content-Encoding") or "").lower() == "gzip":
         try:
             content = gzip.decompress(content)
-        except (OSError, EOFError):
+        except (OSError, EOFError, zlib.error):
             raise Unreachable("the answer's compression is broken") from None
     return content
 

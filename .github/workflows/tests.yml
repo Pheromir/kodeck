@@ -1,0 +1,26 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        # Kodi's own on Windows, LibreELEC's, a newer one
+        python: ["3.8", "3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install Pillow
+      - run: python -m unittest discover -s tests -t .
+      - name: The windows' XML is what make_skin.py writes
+        run: python tools/make_skin.py && git diff --exit-code

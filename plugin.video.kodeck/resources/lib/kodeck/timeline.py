@@ -5,11 +5,9 @@ Chapters, titles, highlights, bookmarks, paid messages, chat and the heatmap cou
 (`from`, `to`) and viewer counts in seconds of the recording, which also has the stretches the video lacks."""
 
 import bisect
-import struct
 import threading
-import zlib
 
-from .items import plain
+from . import png
 
 ACCENT = (124, 58, 237)
 LIVE = (229, 72, 77)
@@ -122,14 +120,7 @@ class Canvas:
             self.pixels[start:start + len(run)] = run
 
     def png(self):
-        rows = b"".join(b"\x00" + bytes(self.pixels[y * self.width * 4:(y + 1) * self.width * 4])
-                        for y in range(self.height))
-
-        def chunk(kind, data):
-            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
-
-        header = struct.pack(">IIBBBBB", self.width, self.height, 8, 6, 0, 0, 0)
-        return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b"")
+        return png.encode(self.pixels, self.width, self.height, 4)
 
 
 def timeline_png(width, heat_height, track_height, marks_height, length, entry, heat, bookmarks):
@@ -250,55 +241,66 @@ def wrap(text, first, width):
     return lines
 
 
-def clock(secs):
-    hours, rest = divmod(max(0, int(secs)), 3600)
-    return "%d:%02d:%02d" % (hours, rest // 60, rest % 60) if hours else "%d:%02d" % divmod(rest, 60)
-
-
 class ChatFeed:
     """The chat around where the video plays, fetched a stretch ahead; a jump fetches anew, with some of what came
     before it. `fetch(start, end, earlier)` returns the messages between two seconds of the video (Tapedeck's
-    `/history/{id}/chat`, at most 1000)."""
+    `/history/{id}/chat`, at most 1000).
+
+    `until` is how far a recording that still runs goes so far, None for one that is finished: what comes after it
+    isn't written yet, so it is no stretch that was fetched, and is asked for as the recording grows."""
 
     AHEAD = 90
     EARLIER = 40
     LIMIT = 1000
+    GROWN = 4  # seconds a running recording grows before its new chat is asked for
+    LATE = 10  # seconds before its end that are asked for again then: a message may reach Tapedeck a little late
 
     def __init__(self, fetch):
         self.fetch = fetch
         self.messages = []
         self.start = self.end = None
+        self.running = False  # whether the last fetch ended where the recording did
         self.lock = threading.Lock()  # the player fetches on its worker and shows from its ticker
 
-    def needs(self, secs):
+    def needs(self, secs, until=None):
         """Whether `update` would fetch for `secs`."""
         with self.lock:
-            return self.start is None or not self.start <= secs <= self.end - 20
+            if self.start is None or secs < self.start:
+                return True
+            if secs <= self.end - 20:
+                return False
+            return until is None or until - self.end >= self.GROWN
 
-    def update(self, secs):
-        """Fetches what `secs` needs; True when the messages changed."""
+    def update(self, secs, until=None):
+        """Fetches what `secs` needs; the messages that are new, none when it needs nothing."""
+        if not self.needs(secs, until):
+            return []
         with self.lock:
-            start, end, messages = self.start, self.end, self.messages
-        if start is not None and start <= secs <= end - 20:
-            return False
-        if start is not None and start <= secs <= end:
-            found = self.fetch(end, secs + self.AHEAD, 0)
-            seen = {(m["at"], m.get("user"), m.get("text")) for m in messages if m["at"] >= end - 1}
-            messages = (messages + [m for m in found if (m["at"], m.get("user"), m.get("text")) not in seen])
+            start, end, messages, running = self.start, self.end, self.messages, self.running
+        ahead = secs + self.AHEAD if until is None else max(secs, min(secs + self.AHEAD, until))
+        # in a running recording the video may be a little past what was fetched: go on from there all the same
+        if start is not None and start <= secs <= end + (0 if until is None else self.AHEAD):
+            since = max(start, end - self.LATE) if running else end
+            found = self.fetch(since, ahead, 0)
+            seen = {(m["at"], m.get("user"), m.get("text")) for m in messages if m["at"] >= since - 1}
+            new = [m for m in found if (m["at"], m.get("user"), m.get("text")) not in seen]
+            messages = messages + new
+            if running:
+                messages.sort(key=lambda m: m["at"])  # a late one belongs between those that are here
             messages = messages[-3 * self.LIMIT:]
             # what was cut off the front is no longer here to show
             start = max(start, messages[0]["at"]) if len(messages) == 3 * self.LIMIT else start
         else:
-            found = self.fetch(max(0, secs), secs + self.AHEAD, self.EARLIER)
-            messages = list(found)
+            found = self.fetch(max(0, secs), ahead, self.EARLIER)
+            new = messages = list(found)
             start = min([secs] + [m["at"] for m in found])
-        end = secs + self.AHEAD
+        end = ahead
         if len(found) >= self.LIMIT:
             # more than a fetch gives: go on from the last one there is
             end = max(secs + 1, found[-1]["at"])
         with self.lock:
-            self.start, self.end, self.messages = start, end, messages
-        return True
+            self.start, self.end, self.messages, self.running = start, end, messages, until is not None
+        return new
 
     def shown(self, secs, count):
         """The last `count` messages up to `secs`."""

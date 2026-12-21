@@ -1,3 +1,4 @@
+import socket
 import unittest
 from urllib.request import urlopen
 
@@ -37,6 +38,13 @@ class RewriteTest(unittest.TestCase):
         self.assertIn("#EXT-X-DISCONTINUITY\n", text)
         self.assertTrue(text.endswith("#EXT-X-ENDLIST\n"))
         self.assertNotIn("PLAYLIST-TYPE", text)
+
+    def test_addresses_inside_a_line(self):
+        # an fMP4 recording's first bytes, and an address that is whole already
+        text = '#EXT-X-MAP:URI="init.mp4",BYTERANGE="9@0"\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:2,\nhttps://cdn/1.ts\n'
+        self.assertEqual(liveproxy.rewrite(text, "https://deck/api/history/7/", False)[0].splitlines(), [
+            '#EXT-X-MAP:URI="https://deck/api/history/7/init.mp4",BYTERANGE="9@0"', "#EXT-X-KEY:METHOD=NONE", "#EXTINF:2,",
+            "https://cdn/1.ts"])
 
     def test_an_ended_one_keeps_its_end_once(self):
         text, last_part = liveproxy.rewrite(PLAYLIST.replace("#EXT-X-DISCONTINUITY\n", "") + "#EXT-X-ENDLIST\n", BASE, True)
@@ -104,6 +112,11 @@ class ProxyTest(unittest.TestCase):
             urlopen(Request("http://127.0.0.1:%d/wrong/live/7.m3u8" % self.proxy.port, method="HEAD"))
         self.assertEqual(caught.exception.code, 404)
         self.assertEqual(self.fetched, [])
+
+    def test_a_path_with_other_characters_is_not_found(self):
+        with socket.create_connection(("127.0.0.1", self.proxy.port), timeout=5) as connection:
+            connection.sendall(b"GET /\xe9\xe9/live/7.m3u8 HTTP/1.0\r\nHost: 127.0.0.1:%d\r\n\r\n" % self.proxy.port)
+            self.assertIn(b" 404 ", connection.recv(200))
 
     def test_only_for_this_host(self):
         # a page elsewhere reaching 127.0.0.1 through a name of its own (DNS rebinding) names that host

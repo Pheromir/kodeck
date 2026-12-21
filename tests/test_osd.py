@@ -234,6 +234,18 @@ class OsdTest(unittest.TestCase):
         self.dialog.entry["titles"] = [{"start": 0, "end": 3600, "title": "[COLOR red]LOUD[/COLOR] [EN] run"}]
         self.assertTrue(wait_for(lambda: self.prop("kodeck.title") == "LOUD [EN] run"))
 
+    def test_closed_before_it_opened(self):
+        dialog = self.look(self.look.XML, "", "default", "1080i")
+        dialog.finish()  # playback stopped just then: nothing to end
+
+    def test_a_channels_picture_comes_without_the_token(self):
+        self.stub.routes[("GET", "/api/channels/vexa/avatar")] = (200, b"\x89PNG picture")
+        self.dialog.entry["profile_image_url"] = "/api/channels/vexa/avatar?v=1"
+        self.dialog.show_entry()
+        self.assertTrue(wait_for(lambda: self.prop("kodeck.avatar").endswith(".png")))
+        self.assertNotIn("tok", os.path.basename(self.prop("kodeck.avatar")))
+        self.assertFalse(self.prop("kodeck.avatar").startswith("http"))
+
     def test_closes_once_playback_stops(self):
         closed = self.dialog.closed
         self.kodi.player["playing"] = False
@@ -376,6 +388,25 @@ class LiveTest(unittest.TestCase):
         self.assertTrue(dialog.getProperty("kodeck.heldstate").startswith("Reconnecting · 4:"))
         # no frame from Kodi: the message over the paused video
         self.assertEqual(dialog.getProperty("kodeck.heldstill"), "")
+
+    def test_jumping_on_near_the_live_point_never_goes_back(self):
+        dialog = self.open()
+        self.assertTrue(wait_for(lambda: dialog.length == 3590.0))
+        osd.PROXY.length[7] = 3612.0  # it grew by less than what has the timeline drawn anew
+        self.kodi.player.update(time=3600.0)
+        self.assertTrue(wait_for(lambda: dialog.length == 3612.0))
+        dialog.onAction(Action(osd.RIGHT))
+        self.assertEqual(self.kodi.player["seeks"], [3604.0])
+        dialog.jump(osd.JUMP)  # as far as it goes: nothing to jump to
+        self.assertEqual(self.kodi.player["seeks"], [3604.0])
+        dialog.jump(-osd.JUMP)
+        self.assertEqual(self.kodi.player["seeks"][-1], 3594.0)
+
+    def test_the_chat_knows_how_far_it_is_recorded(self):
+        dialog = self.open()
+        self.assertEqual(dialog.chat.until(), 3590.0)
+        dialog.live = False  # it ended while it plays
+        self.assertIsNone(dialog.chat.until())
 
     def test_no_pause_while_it_grows(self):
         self.kodi.player.update(time=3586.0)

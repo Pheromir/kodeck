@@ -21,6 +21,7 @@ CLOSE_ACTIONS = (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK)
 class Detail(xbmcgui.WindowXMLDialog):
     client = None
     entry = None
+    pictures = None  # the window's (see pictures.py)
     start = None  # where to play from once closed: seconds, 0 for the beginning; None: don't play
     changed = False  # whether the viewer marked it watched or not, which the window's lists then show
 
@@ -35,8 +36,8 @@ class Detail(xbmcgui.WindowXMLDialog):
                 self.getControl(control_id).setHeight(int(lines[control_id] * line))
         shown = items.describe(entry, kodi.t, now)
         path, version = items.thumbnail_path(entry, now)
-        self.setProperty("kodeck.picture", self.client.kodi_url(path, v=version))
-        self.setProperty("kodeck.avatar", items.picture(self.client, entry.get("profile_image_url")) or "")
+        self.show_picture("kodeck.picture", self.client.url(path, v=version))
+        self.show_picture("kodeck.avatar", items.picture(self.client, entry.get("profile_image_url")))
         self.setProperty("kodeck.channel", shown["channel"])
         self.setProperty("kodeck.title", self.fitted(shown["title"], lines[TITLE] or 2, lines[LONG_TITLE] or 3))
         self.setProperty("kodeck.meta", items.meta_line(entry, now))
@@ -52,6 +53,10 @@ class Detail(xbmcgui.WindowXMLDialog):
             item.setProperty("start", str(chapter["start"]))
             chapters.addItem(item)
         self.setFocusId(RESUME)
+
+    def show_picture(self, name, address):
+        if address:
+            self.pictures.show(self.client, address, lambda path: self.setProperty(name, path), lasting=True)
 
     def show_buttons(self, shown, now):
         """Play or resume, from the beginning where it was started, marking it watched unless it is, and unwatched
@@ -138,11 +143,11 @@ class Detail(xbmcgui.WindowXMLDialog):
         return resume[0] if resume else 0
 
 
-def show(client, entry):
+def show(client, entry, pictures):
     """Shows the page for `entry` (a `/history/{id}` answer); returns where to start playing (or None) and whether
     it was marked watched or not, and the entry as it is then."""
     dialog = Detail("script-kodeck-detail.xml", kodi.PATH, "default", "1080i")
-    dialog.client, dialog.entry = client, entry
+    dialog.client, dialog.entry, dialog.pictures = client, entry, pictures
     dialog.doModal()
     start, changed, entry = dialog.start, dialog.changed, dialog.entry
     del dialog

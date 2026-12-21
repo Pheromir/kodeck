@@ -26,8 +26,17 @@ class Client:
             raise self.fail
         self.puts.append((path, body))
 
-    def kodi_url(self, path, **params):
-        return "http://nas" + path
+    base = "http://nas"
+
+    def url(self, path, **params):
+        return "http://nas/api" + path
+
+
+class Pictures:
+    """Each picture is here already."""
+
+    def show(self, client, address, put, lasting=False):
+        put("/pictures/" + address.rsplit("/", 1)[-1])
 
 
 class Marking(unittest.TestCase):
@@ -50,7 +59,7 @@ class Page(unittest.TestCase):
     def open_page(self, shown, client=None):
         self.kodi = kodi_stubs.reset()
         page = detail.Detail("script-kodeck-detail.xml", "", "default", "1080i")
-        page.client, page.entry = client or Client(), shown
+        page.client, page.entry, page.pictures = client or Client(), shown, Pictures()
         page.onInit()
         return page
 
@@ -63,6 +72,9 @@ class Page(unittest.TestCase):
 
     def marks(self, page):
         return page.getProperty("kodeck.button62"), page.getProperty("kodeck.button63")
+
+    def test_its_picture_is_a_local_file(self):
+        self.assertEqual(self.open(entry()).getProperty("kodeck.picture"), "/pictures/thumbnail")
 
     def test_a_started_one_has_both(self):
         page = self.open(entry(position=1200.0))

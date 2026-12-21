@@ -1,6 +1,7 @@
 import os
 import tempfile
 import threading
+import time
 import unittest
 
 from . import kodi_stubs
@@ -24,6 +25,24 @@ def recording(history_id, **state):
     return base
 
 
+def saved(history_id):
+    return {"id": history_id, "login": "vexa", "title": "Stream %d" % history_id, "status": "done", "started_at": 1000,
+            "ended_at": 2000, "missing": 0, "position": None, "watched_at": None}
+
+
+class Pictures:
+    """Notes what is wanted; `arrive` brings it."""
+
+    def __init__(self):
+        self.wanted = []
+
+    def show(self, client, address, put, lasting=False, live=False):
+        self.wanted.append((address, put))
+
+    def drop(self):
+        self.wanted = []
+
+
 class RunningTiles(unittest.TestCase):
     def setUp(self):
         kodi_stubs.reset()
@@ -34,6 +53,8 @@ class RunningTiles(unittest.TestCase):
         self.window.loading = threading.RLock()
         self.window.live_pictures = {}
         self.window.entries = {}
+        self.window.query, self.window.more = {}, None
+        self.window.pictures = Pictures()
         self.window.page, self.window.rows = "home", [NOW_ROW]
         self.window.fill(NOW_ROW, [items.from_recording(recording(1)), items.from_recording(recording(2))])
         self.row = self.window.getControl(NOW_ROW)
@@ -80,6 +101,75 @@ class RunningTiles(unittest.TestCase):
         self.window.follow_focus(1000)
         left = self.row.getListItem(0)
         self.assertEqual((left.art["thumb"], left.getProperty("live")), ("/tmp/1-b.jpg", "true"))
+
+    def test_a_tiles_picture_has_no_token_in_its_address(self):
+        address, put = self.window.pictures.wanted[0]
+        self.assertTrue(address.startswith(self.stub.base + "/api/history/1/thumbnail?v="))
+        self.assertNotIn("thumb", self.row.getListItem(0).art)
+        put("/pictures/1.jpg")
+        self.assertEqual(self.row.getListItem(0).art["thumb"], "/pictures/1.jpg")
+        self.window.live_pictures[2] = "/live/2.jpg"  # its latest came first: it stays
+        self.window.pictures.wanted[1][1]("/pictures/2.jpg")
+        self.assertNotIn("thumb", self.row.getListItem(1).art)
+
+    def test_a_page_opened_just_then_isnt_mixed_up(self):
+        def slow(handler):
+            time.sleep(0.4)
+            return 200, [recording(1), recording(2)]
+        self.stub.routes[("GET", "/api/recordings")] = slow
+        self.window.page = "library"
+        self.window.fill(L.GRID, [saved(n) for n in range(50, 60)])
+        opening = threading.Thread(target=self.window.open_page, args=("live",))
+        opening.start()
+        time.sleep(0.15)
+        self.window.sync_running([recording(1), recording(2)])  # the look of every 30 s, answered while the page loads
+        opening.join()
+        self.assertEqual([e["id"] for e in self.window.entries[L.GRID]], [1, 2])
+        self.assertEqual(self.window.getControl(L.GRID).size(), 2)
+
+    def test_the_looks_go_on_after_an_error(self):
+        self.addCleanup(setattr, gui, "STATES_SECS", gui.STATES_SECS)
+        gui.STATES_SECS = 0
+        states, looks = gui.States(self.window), []
+
+        def ask():
+            looks.append(1)
+            raise OSError("the disk is full")
+        states.ask = ask
+        states.start()
+        self.addCleanup(states.stopped.set)
+        end = time.monotonic() + 6
+        while len(looks) < 2 and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertEqual(len(looks), 2)
+        self.assertTrue(any("the disk is full" in line for _, line in kodi_stubs.state.log))
+
+    def test_the_place_in_a_long_list_stays(self):
+        def history(handler):
+            query = dict(part.split("=") for part in handler.path.split("?")[1].split("&"))
+            top = int(query.get("before", 1000))
+            return 200, [saved(n) for n in range(top - 1, max(top - 1 - int(query["limit"]), 869), -1)]
+        self.stub.routes[("GET", "/api/history")] = history
+        self.window.page, self.window.rows = "library", []
+        self.window.load()
+        grid = self.window.getControl(L.GRID)
+        self.assertEqual(grid.size(), 50)
+        self.window.load_more()
+        self.window.load_more()
+        self.assertEqual((grid.size(), self.window.more), (130, None))
+        self.focus(L.GRID, 120)
+        playing = self.window.focused_entry()["id"]
+        self.window.played_from = L.GRID
+        self.window.refresh()
+        self.assertEqual((grid.size(), self.window.focused_entry()["id"]), (130, playing))
+        self.window.open_page("starred")  # opened anew: its first page
+        self.assertEqual(grid.size(), 50)
+
+    def test_a_page_that_cant_be_loaded_shows_no_other_pages_tiles(self):
+        self.window.fill(L.GRID, [saved(50)])
+        self.window.open_page("starred")  # the server has no such answer
+        self.assertEqual(self.window.getControl(L.GRID).size(), 0)
+        self.assertTrue(self.window.getProperty("kodeck.empty"))
 
     def test_the_latest_pictures_are_fetched_to_local_files(self):
         states = gui.States(self.window)

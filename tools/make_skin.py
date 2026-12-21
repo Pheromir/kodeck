@@ -458,7 +458,8 @@ def osd_window(theater):
     cx, cy, cw, ch = frame.chat
 
     # the chat's lines: labels, and pictures for their emotes, which the player places (kodeck/chatview.py)
-    lines = [label(0, 0, cw - 44, L.CHAT_LINE, "", "font10", TEXT, "<aligny>center</aligny>", L.OSD_CHAT_LINES + i)
+    lines = [label(0, i * L.CHAT_LINE, cw - 44, L.CHAT_LINE, "", "font10", TEXT, "<aligny>center</aligny>",
+                   L.OSD_CHAT_LINES + i)
              for i in range(frame.chat_lines + 1)]
     pictures = ['<control type="image" id="%d"><left>0</left><top>0</top><width>%d</width><height>%d</height>'
                 '<aspectratio>keep</aspectratio><texture></texture></control>'

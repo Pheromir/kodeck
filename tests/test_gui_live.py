@@ -182,6 +182,21 @@ class RunningTiles(unittest.TestCase):
         self.window.open_page("starred")  # opened anew: its first page
         self.assertEqual(grid.size(), 50)
 
+    def test_a_page_that_comes_after_the_window_closed_is_left_alone(self):
+        self.window.closing = threading.Event()
+
+        def closing(handler):
+            self.window.closing.set()
+            return 200, [saved(9)]
+        self.stub.routes[("GET", "/api/history")] = closing
+        self.window.page = "library"
+        self.window.fill(L.GRID, [saved(50)])
+        self.window.refresh()
+        self.assertEqual([e["id"] for e in self.window.entries[L.GRID]], [50])
+        self.stub.requests.clear()
+        self.window.refresh(5)  # and one that waited isn't begun
+        self.assertEqual(self.stub.requests, [])
+
     def test_a_page_that_cant_be_loaded_shows_no_other_pages_tiles(self):
         self.window.fill(L.GRID, [saved(50)])
         self.window.open_page("starred")  # the server has no such answer

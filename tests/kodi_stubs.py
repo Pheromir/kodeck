@@ -256,6 +256,16 @@ class Control:
         self.visible = visible
 
 
+def placed(control, control_id):
+    """A control where the windows' XML puts it: the player's chat relies on where its lines are."""
+    from kodeck import layout as L
+    if L.OSD_CHAT_LINES <= control_id < L.OSD_CHAT_EMOTES:
+        control.position = (0, (control_id - L.OSD_CHAT_LINES) * L.CHAT_LINE)
+    elif L.OSD_CHAT_EMOTES <= control_id < L.OSD_CHAT_EMOTES + L.CHAT_EMOTE_SLOTS:
+        control.width = L.CHAT_EMOTE
+    return control
+
+
 class WindowXMLDialog:
     """Runs `onInit` and waits until the dialog closes itself, or until `state.dialog_timeout`."""
 
@@ -267,7 +277,7 @@ class WindowXMLDialog:
         state.dialog = self
 
     def getControl(self, control_id):
-        return self.controls.setdefault(control_id, Control())
+        return self.controls.setdefault(control_id, placed(Control(), control_id))
 
     def setFocusId(self, control_id):
         self.focus = control_id

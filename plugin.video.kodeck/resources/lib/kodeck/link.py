@@ -125,8 +125,7 @@ def relink():
     """Links this device anew, from the settings: asks for the address first where there is none."""
     if not kodi.setting("server_url").strip() and not ask_address():
         return
-    client = kodi.client()
-    client.token = None
+    client = kodi.unlinked_client()
     try:
         if not client.get("/auth/me").get("protected"):
             pickers.tell(kodi.t(30200), kodi.t(30210))

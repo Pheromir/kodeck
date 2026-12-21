@@ -54,6 +54,17 @@ class SheetsTest(unittest.TestCase):
         while not all(self.sheets.ready(ENTRY, n) for n in sheets) and time.monotonic() < deadline:
             time.sleep(0.02)
 
+    def test_a_sheet_is_read_once_for_its_frames(self):
+        from kodeck import sheets
+        self.sheets.want(self.client, ENTRY, [4])
+        self.wait_for(4)
+        read, original = [], sheets.Image.open
+        self.addCleanup(setattr, sheets.Image, "open", original)
+        sheets.Image.open = lambda path: read.append(path) or original(path)
+        paths = [self.sheets.frame_path(ENTRY, frame) for frame in (300, 301, 345)]
+        self.assertTrue(all(paths))
+        self.assertEqual(len(read), 1)
+
     def test_one_that_ends_leaves_the_next_ones_sheets(self):
         after = gui.Sheets(self.folder)  # the next player opens before the last one has ended
         after.start()

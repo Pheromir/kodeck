@@ -67,6 +67,7 @@ class Controls:
     reopen = False  # closed as Kodi showed its own fullscreen video: to come back over it
     start_at = None  # where a running recording goes once it plays: its live playlist starts where it is now
     snapshot = False  # a running recording played as it was when it started, to reach its earlier parts
+    heat = None  # the recording's heatmap, where it was fetched already
     has_chat = True  # whether the recording has a chat; without one, neither the chat nor theater mode
 
     def __init__(self, *args, **kwargs):
@@ -79,7 +80,7 @@ class Controls:
         self.ready = True
         self.player = xbmc.Player()
         self.values = {}
-        self.heat, self.bookmarks = None, []
+        self.bookmarks = []
         self.length = 0.0
         self.osd, self.hide_at, self.paused = False, 0.0, False
         self.seeking, self.presses, self.last_press = None, 0, 0.0
@@ -95,6 +96,7 @@ class Controls:
         self.window_id = xbmcgui.getCurrentWindowId()  # this window, active as it opens
         self.away = 0.0
         self.still = None  # the grey frame shown while playback waits for the stream (see held_changed)
+        self.fresh = self.heat is not None  # whether entry and heatmap came just now: not asked for again at once
         self.live = items.is_live(self.entry)  # still recording: says the badge, and it is read again every minute
         try:
             playing = self.player.getPlayingFile()
@@ -221,12 +223,14 @@ class Controls:
         """The heatmap and bookmarks, and for a running recording what came since: chapters, gaps, viewers. On the
         worker."""
         history_id = self.entry["id"]
+        fresh, self.fresh = self.fresh, False
         try:
-            if self.live:
+            if self.live and not fresh:
                 self.entry = self.client.get("/history/%d" % history_id)
                 self.live = items.is_live(self.entry)
                 self.set("kodeck.live", "true" if self.live else "")
-            self.heat = self.client.get("/history/%d/heatmap" % history_id)
+            if not fresh:
+                self.heat = self.client.get("/history/%d/heatmap" % history_id)
             if not self.has_chat and has_chat(self.heat):
                 # a running recording's chat began
                 self.has_chat = True
@@ -643,7 +647,7 @@ class Session(threading.Thread):
     def run(self):
         client = kodi.client()
         try:
-            entry = client.get("/history/%d" % self.history_id)
+            entry = kodi.handed_over(self.history_id) or client.get("/history/%d" % self.history_id)
         except (api.ApiError, api.Unreachable) as e:
             kodi.log("No controls for %d: %s" % (self.history_id, e), xbmc.LOGWARNING)
             return
@@ -652,21 +656,24 @@ class Session(threading.Thread):
         if not self.wait_for_video():
             return
         try:
-            chat = has_chat(client.get("/history/%d/heatmap" % self.history_id))
+            heat = client.get("/history/%d/heatmap" % self.history_id) or {}
         except (api.ApiError, api.Unreachable):
-            chat = False
+            heat = None  # the player asks again
+        chat = has_chat(heat)
         # theater mode is for the chat: without one, the video over the whole screen (the setting stays)
         theater = chat and kodi.setting_bool("theater")
         while not self.cancelled.is_set():
             look = Theater if theater else Osd
             self.dialog = look(look.XML, kodi.PATH, "default", "1080i")
             self.dialog.client, self.dialog.entry, self.dialog.has_chat = client, entry, chat
+            self.dialog.heat = heat
             self.dialog.start_at, self.dialog.snapshot, self.start_at = self.start_at, self.snapshot, None
             if self.cancelled.is_set():
                 return
             self.dialog.doModal()
             self.dialog.finish()
             switch, reopen, chat = self.dialog.switch, self.dialog.reopen, self.dialog.has_chat
+            entry, heat = self.dialog.entry, self.dialog.heat
             self.dialog = None
             if not (switch or reopen) or not xbmc.Player().isPlayingVideo():
                 return

@@ -175,10 +175,11 @@ def play(client, handle, params):
     except ValueError:
         fail(handle, "play")
         return
-    entry = client.get("/history/%d" % history_id)
+    entry = kodi.handed_over(history_id) or client.get("/history/%d" % history_id)
     snapshot = params.get("snapshot") == "1"
     item = playback.playable_item(client, entry, snapshot)
     playback.announce(entry, seconds(params.get("from")), snapshot)
+    kodi.hand_over(entry)  # for the player, which opens over it
     xbmcplugin.setResolvedUrl(handle, True, item)
 
 

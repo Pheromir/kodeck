@@ -25,6 +25,7 @@ class Pictures:
         self.wanted = queue.Queue()
         self.page = 0  # counts the pages: what an earlier one still wanted is left out
         self.threads = []
+        self.stopped = False
         self.lock = threading.Lock()
 
     def here(self, client, address, live=False):
@@ -54,8 +55,10 @@ class Pictures:
         if found is not None:
             put(found)
             return
-        self.wanted.put((None if lasting else self.page, client, address, put, live))
         with self.lock:
+            if self.stopped:
+                return  # a thread started now would never end, and Kodi, which waits for it, neither
+            self.wanted.put((None if lasting else self.page, client, address, put, live))
             if len(self.threads) < THREADS:
                 thread = threading.Thread(target=self.run, daemon=True)
                 self.threads.append(thread)
@@ -100,6 +103,7 @@ class Pictures:
     def stop(self):
         self.drop()
         with self.lock:
+            self.stopped = True
             for _ in self.threads:
                 self.wanted.put((None, None, None, None, None))
             self.threads = []

@@ -3,9 +3,10 @@ import json
 import socket
 import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request
 
-from kodeck import api
+from kodeck import api, connections
 from kodeck.api import ApiError, Client, SameHostRedirect, Unreachable
 
 from .stub_server import StubServer
@@ -21,6 +22,73 @@ class NormalizeBase(unittest.TestCase):
 
     def test_empty_stays_empty(self):
         self.assertEqual(api.normalize_base("  "), "")
+
+
+class KeptConnections(unittest.TestCase):
+    """A new connection takes several times as long as a request: they are kept."""
+
+    def setUp(self):
+        self.connections = []
+        self.answers = {"/api/a": (200, b"[1]"), "/api/b": (404, b"none"), "/api/moved": (302, b""), "/api/big": (200, bytes(1 << 20))}
+        test = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self):
+                if self.connection not in test.connections:
+                    test.connections.append(self.connection)
+                status, data = test.answers[self.path]
+                self.send_response(status)
+                if status == 302:
+                    self.send_header("Location", "/api/a")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            do_POST = do_GET
+
+            def log_message(self, *args):
+                pass
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.client = Client("http://127.0.0.1:%d" % self.server.server_address[1], "tok")
+
+    def test_one_serves_many_requests(self):
+        for _ in range(3):
+            self.assertEqual(self.client.get("/a"), [1])
+            with self.assertRaises(ApiError):
+                self.client.get("/b")
+        self.assertEqual(len(self.connections), 1)
+
+    def test_one_the_server_closed_is_replaced(self):
+        self.client.get("/a")
+        self.connections[0].shutdown(socket.SHUT_RDWR)
+        self.assertEqual(self.client.get("/a"), [1])
+        kept = self.client._connections.idle[-1][1]
+        kept.sock.close()  # gone without a word
+        self.assertEqual(self.client.get("/a"), [1])
+
+    def test_an_answer_left_unread_ends_its_connection(self):
+        with self.client.open(self.client.url("/big")) as answer:
+            answer.read(10)
+        self.assertEqual(self.client.get("/a"), [1])
+        self.assertEqual(len(self.connections), 2)
+
+    def test_led_elsewhere_it_follows(self):
+        self.assertEqual(self.client.get("/moved"), [1])
+
+    def test_threads_each_have_their_own(self):
+        found = []
+        threads = [threading.Thread(target=lambda: found.append(self.client.get("/a"))) for _ in range(12)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(5)
+        self.assertEqual(found, [[1]] * 12)
+        self.assertLessEqual(len(self.client._connections.idle), connections.IDLE)
 
 
 class ClientAgainstServer(unittest.TestCase):

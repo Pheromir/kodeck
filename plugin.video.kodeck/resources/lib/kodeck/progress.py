@@ -8,7 +8,7 @@ import time
 
 import xbmc
 
-from . import files, kodi, localserver, osd, pictures
+from . import files, heads, kodi, localserver, osd, pictures
 from .api import ApiError, Unreachable
 
 REPORT_EVERY = 30
@@ -117,6 +117,7 @@ def tidy():
     pictures left by a Kodi that ended meanwhile), Tapedeck's pictures after thirty."""
     files.tidy(kodi.temp_dir(), files.DAY)
     pictures.tidy(os.path.join(kodi.temp_dir(), "pictures"))
+    files.tidy(os.path.join(kodi.temp_dir(), "heads"), pictures.KEEP_FOR)
 
 
 def housekeeping():
@@ -130,22 +131,17 @@ def housekeeping():
 
 def start_proxy():
     """What Kodi plays, at an address the plugin finds in a home window property."""
-    last = []
-
-    def client():
-        """The same one until the settings change: a player asks for a segment every few seconds."""
-        new = (kodi.setting("server_url"), kodi.token(), kodi.setting("verify_tls"))
-        if last[:1] != [new]:
-            last[:] = [new, kodi.client()]
-        return last[1]
 
     def fetch(history_id):
-        return client().request("GET", "/history/%d/live.m3u8" % history_id, raw=True).decode("utf-8")
+        return kodi.client().request("GET", "/history/%d/live.m3u8" % history_id, raw=True).decode("utf-8")
 
     def base(history_id):
-        return client().url("/history/%d/" % history_id)
+        return kodi.client().url("/history/%d/" % history_id)
 
-    proxy = localserver.Proxy(fetch, base, lambda address, asked_range: client().open(address, asked_range))
+    def ask(address, asked_range):
+        return kodi.client().open(address, asked_range)
+
+    proxy = localserver.Proxy(fetch, base, ask, heads=heads.Heads(os.path.join(kodi.temp_dir(), "heads"), ask))
     osd.PROXY = proxy
     kodi.home().setProperty(kodi.PROXY, proxy.address)
     return proxy
@@ -163,7 +159,8 @@ def run():
         tracker.close_controls()
         tracker.report()
         if tracker.sending is not None:
-            tracker.sending.join(5)  # Kodi stopped playback as it shuts down: let that last position reach Tapedeck
+            tracker.sending.join(3)  # Kodi stopped playback as it shuts down: let that last position reach Tapedeck
     finally:
+        kodi.clear_toast()
         kodi.home().clearProperty(kodi.PROXY)  # what no longer answers must not be asked to play
         proxy.close()

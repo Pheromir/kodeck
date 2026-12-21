@@ -105,7 +105,7 @@ class BoardTest(unittest.TestCase):
     def setUp(self):
         self.calls = []
         self.controls = {}
-        self.board = chatview.Board(lambda i: self.controls.setdefault(i, FakeControl(self.calls)), (20, 70), 3, 35)
+        self.board = chatview.Board(lambda i: self.controls.setdefault(i, kodi_stubs.placed(FakeControl(self.calls), i)), (20, 70), 3, 35)
 
     def shown(self):
         """The labels on show, by where they are inside the panel."""
@@ -121,7 +121,7 @@ class BoardTest(unittest.TestCase):
         self.assertEqual((emote.position, emote.width, emote.image), ((10, 35 + 3), 28, "/k.png"))
         self.calls.clear()
         self.board.show([("a", Line("A")), ("b", b), ("c", Line("C"))])
-        self.assertEqual(self.calls, ["setPosition", "setLabel"])  # the new line only
+        self.assertEqual(self.calls, ["setLabel"])  # the new line only: it is where the window has it
         self.assertEqual(self.shown(), [(0, "A"), (35, "B"), (70, "C")])
         # a line more than there is room for: the group moves up, the first line's label is hidden
         self.calls.clear()
@@ -129,8 +129,8 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(self.shown(), [(0, "B"), (35, "C"), (70, "D")])
         self.assertFalse(self.controls[L.OSD_CHAT_LINES].visible)  # A's label, hidden
         self.assertTrue(emote.visible)  # B's emote stays
-        # hiding A, moving the group, and D's label (the spare one, never hidden)
-        self.assertEqual(self.calls, ["setVisible", "setPosition", "setPosition", "setLabel"])
+        # hiding A, moving the group, and D's label (the spare one, never hidden, at its place)
+        self.assertEqual(self.calls, ["setVisible", "setPosition", "setLabel"])
 
     def test_a_line_that_changes_changes_where_it_is(self):
         self.board.show([("a", Line("A")), ("b", Line("Kappa hi")), ("c", Line("C"))])
@@ -138,7 +138,7 @@ class BoardTest(unittest.TestCase):
         # Kappa's picture came: B is laid out anew, with an emote
         self.board.show([("a", Line("A")), ("b2", Line("      hi", [(0, 28, 28, "/k.png")])), ("c", Line("C"))])
         self.assertEqual(self.shown(), [(0, "A"), (35, "      hi"), (70, "C")])
-        self.assertEqual(self.calls, ["setLabel", "setImage", "setWidth", "setPosition"])  # nothing hidden
+        self.assertEqual(self.calls, ["setLabel", "setImage", "setPosition"])  # nothing hidden
 
     def test_a_jump_writes_over_the_lines_where_they_are(self):
         self.board.show([("a", Line("A")), ("b", Line("B"))])
@@ -150,7 +150,7 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(self.shown(), [])
 
     def test_more_emotes_than_pictures(self):
-        board = chatview.Board(lambda i: self.controls.setdefault(i, FakeControl(self.calls)), (20, 70), 3, 35,
+        board = chatview.Board(lambda i: self.controls.setdefault(i, kodi_stubs.placed(FakeControl(self.calls), i)), (20, 70), 3, 35,
                                emote_slots=1)
         board.show([("a", Line("A", [(0, 28, 28, "/1"), (40, 28, 28, "/2")]))])
         self.assertEqual(self.controls[L.OSD_CHAT_EMOTES].image, "/1")
@@ -182,7 +182,7 @@ class Window:
         self.worker = type("Now", (), {"submit": lambda worker, key, job: job() or True})()
 
     def getControl(self, control_id):
-        return self.controls.setdefault(control_id, kodi_stubs.Control())
+        return self.controls.setdefault(control_id, kodi_stubs.placed(kodi_stubs.Control(), control_id))
 
     def set(self, key, value):
         self.values[key] = value
@@ -213,7 +213,8 @@ class ChatTest(unittest.TestCase):
             def setVisible(self, visible):
                 seen.append(window.values.get("kodeck.chatnote"))
                 super().setVisible(visible)
-        window.getControl = lambda control_id: window.controls.setdefault(control_id, Noting())
+        window.getControl = lambda control_id: window.controls.setdefault(
+            control_id, kodi_stubs.placed(Noting(), control_id))
         chat = chatview.Chat(window)
         self.addCleanup(chat.stop)
 

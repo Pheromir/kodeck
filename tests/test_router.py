@@ -143,6 +143,16 @@ class Playing(RouterTest):
         for item in found:
             self.assertNotIn("tok", json.dumps([item.path, item.properties, item.art, item.subtitles]))
 
+    def test_the_pages_data_is_passed_on_to_the_player(self):
+        kodi.hand_over(entry(4, title="From its page"))
+        self.run_route("play", "?id=4")
+        self.assertEqual(self.sent("GET", "/api/history/4"), [])
+        self.assertEqual(kodi.handed_over(4)["title"], "From its page")
+        self.assertIsNone(kodi.handed_over(4))  # once
+        kodi.hand_over(entry(5))
+        self.run_route("play", "?id=4")  # another's: asked for
+        self.assertEqual(len(self.sent("GET", "/api/history/4")), 1)
+
     def test_old_subtitles_go(self):
         folder = kodi.temp_dir()
         old = os.path.join(folder, "3.vtt")

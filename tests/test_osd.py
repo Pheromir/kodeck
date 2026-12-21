@@ -485,6 +485,17 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(self.kodi.dialog.entry["id"], 7)
         self.assertEqual(tracker.history_id, 7)
 
+    def test_what_was_fetched_just_now_isnt_asked_for_again(self):
+        self.kodi.conditions["Window.IsActive(fullscreenvideo)"] = True
+        self.kodi.dialog_timeout = 1.0
+        osd.kodi.hand_over(ENTRY)  # as the plugin's play leaves it
+        self.start()
+        self.assertTrue(wait_for(lambda: any(r[1].endswith("/bookmarks") for r in self.stub.requests)))
+        time.sleep(0.2)
+        asked = [r[1].rsplit("/", 1)[-1] for r in self.stub.requests]
+        self.assertEqual((asked.count("7"), asked.count("heatmap")), (0, 1))
+        self.assertEqual(self.kodi.dialog.heat, HEAT)
+
     def test_asks_for_the_fullscreen_video_when_kodi_doesnt_show_it(self):
         osd.Session.ASK_FOR_VIDEO = 0.2
         self.addCleanup(setattr, osd.Session, "ASK_FOR_VIDEO", 2)

@@ -46,6 +46,9 @@ class Board:
         self.labels = list(range(L.OSD_CHAT_LINES, L.OSD_CHAT_LINES + rows + 1))
         self.pictures = list(range(L.OSD_CHAT_EMOTES, L.OSD_CHAT_EMOTES + emote_slots))
         self.hidden = set()
+        # where the window's XML puts them (see make_skin.osd_window): what is right already isn't set again
+        self.rows = {label: i for i, label in enumerate(self.labels)}
+        self.widths = dict.fromkeys(self.pictures, L.CHAT_EMOTE)
         self.shown = []  # [key, row, label, pictures, line], top to bottom
         self.top = 0  # the row at the group's top: rows count on while lines come, and start at 0 again
         self.short = False  # whether pictures ran out (logged once)
@@ -77,7 +80,9 @@ class Board:
         number = kept[-1][1] + 1 if kept else 0
         for key, line in rows[len(kept):]:
             row = [key, number, self.labels.pop(0), [], None]
-            self.control(row[2]).setPosition(0, number * self.height)
+            if self.rows[row[2]] != number:
+                self.control(row[2]).setPosition(0, number * self.height)
+                self.rows[row[2]] = number
             self.place(row, line)
             kept.append(row)
             number += 1
@@ -104,7 +109,9 @@ class Board:
             if i >= len(earlier) or i >= len(pictures) or earlier[i] != (x, width, height, path):
                 control = self.control(picture)
                 control.setImage(path, False)
-                control.setWidth(width)
+                if self.widths[picture] != width:
+                    control.setWidth(width)
+                    self.widths[picture] = width
                 # the skin's picture is CHAT_EMOTE high and keeps a picture's shape: a smaller one (a badge) is
                 # drawn in its middle, so the box, not the picture, is what centres on the line
                 control.setPosition(x, row[1] * self.height + (self.height - L.CHAT_EMOTE) // 2)

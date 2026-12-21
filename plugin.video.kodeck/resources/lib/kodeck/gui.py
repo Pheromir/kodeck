@@ -31,6 +31,10 @@ REDRAW_FRAME = 0.05  # long enough for Kodi to draw a frame
 LISTS = TILES + (L.CHANNELS, L.SETTINGS)  # what keeps its place when a page is loaded again
 
 
+class Left(Exception):
+    """The window closed while a page was on its way."""
+
+
 class Window(xbmcgui.WindowXML):
     """Several threads work on what the window lists: Kodi's (keys, clicks), States' and a refresh's. `loading` is the
     lock for all of it: whoever changes the page, `entries`, `rows`, `badged` or a list's items holds it, and reads
@@ -39,6 +43,7 @@ class Window(xbmcgui.WindowXML):
     client = None
     pictures = None  # Tapedeck's pictures as local files (see pictures.py)
     ready = False
+    closing = None  # set once the window closes: a thread of its own then leaves its controls alone
     played_from = None  # the list that had focus when playback started
     badged = None  # (list, position) of the focused running recording, whose picture and badge the window draws
     overlay_picture = None  # the picture the window draws over it
@@ -52,6 +57,7 @@ class Window(xbmcgui.WindowXML):
             threading.Thread(target=self.refresh, args=(1.5,), daemon=True).start()
             return
         self.ready = True
+        self.closing = threading.Event()
         # a page is loaded from Kodi's thread (a click) and, after playback, from a thread of its own: one at a time
         self.loading = threading.RLock()
         self.entries = {}
@@ -96,6 +102,8 @@ class Window(xbmcgui.WindowXML):
             self.page, self.query, self.more = page, query, None
             try:
                 self.load()
+            except Left:
+                return
             except (api.ApiError, api.Unreachable) as e:
                 kodi.log("Loading %s failed: %s" % (page, e), xbmc.LOGERROR)
                 if page not in ("home", "channels", "settings"):
@@ -103,8 +111,12 @@ class Window(xbmcgui.WindowXML):
                 self.setProperty("kodeck.empty", kodi.explain(e))
         self.focus_content()
 
+    def left(self):
+        return self.closing is not None and self.closing.is_set() or xbmc.Monitor().abortRequested()
+
     def refresh(self, delay=0):
-        time.sleep(delay)
+        if self.closing is not None and self.closing.wait(delay) or self.left():
+            return
         focus = self.played_from or self.getFocusId()
         self.played_from = None
         try:
@@ -114,6 +126,8 @@ class Window(xbmcgui.WindowXML):
                 for cid, position in positions.items():
                     if position > 0:
                         self.getControl(cid).selectItem(position)
+        except Left:
+            return
         except (api.ApiError, api.Unreachable) as e:
             kodi.log("Refreshing %s failed: %s" % (self.page, e), xbmc.LOGWARNING)
             return
@@ -307,6 +321,8 @@ class Window(xbmcgui.WindowXML):
             self.show_settings()
 
     def fill(self, control_id, entries):
+        if self.left():
+            raise Left  # while its entries came
         now = int(time.time())
         if self.badged and self.badged[0] == control_id:
             self.badged = None  # the tile it was drawn over is gone; the next look at the focus puts it back
@@ -537,20 +553,24 @@ class Window(xbmcgui.WindowXML):
         except (api.ApiError, api.Unreachable) as e:
             kodi.notify(kodi.explain(e), error=True)
             return
+        playback.prepare(full)
         start, changed, full = detail.show(self.client, full, self.pictures)
         if start is not None:
-            self.play(full, start)
+            self.play(full, start, True)
         elif changed:
             # out of Continue watching, its tile's progress gone or full: the page anew, the focus where it was
             threading.Thread(target=self.refresh, daemon=True).start()
 
-    def play(self, entry, start):
+    def play(self, entry, start, whole=False):
+        """Plays `entry` from `start`; `whole` where it is the recording's `/history/{id}`, with all the player shows."""
         try:
             self.fetch(lambda: playback.check(self.client, entry))
         except (api.ApiError, api.Unreachable) as e:
             kodi.log("Recording %d can't be played: %s" % (entry["id"], e), xbmc.LOGWARNING)
             pickers.tell(kodi.t(30218), kodi.explain(e))
             return
+        if whole:
+            kodi.hand_over(entry)
         self.setProperty("kodeck.preview", "")
         self.played_from = self.getFocusId()
         playback.start(entry, start)
@@ -656,7 +676,8 @@ class States(threading.Thread):
         os.makedirs(self.folder, exist_ok=True)
         asked = ticked = time.monotonic()
         # the focused tile follows the focus quickly; the countdowns move once a second
-        while not self.stopped.wait(0.2):
+        monitor = xbmc.Monitor()
+        while not self.stopped.wait(0.2) and not monitor.abortRequested():
             if xbmc.getCondVisibility("Player.HasVideo") or not self.window.watches_running():
                 continue
             now = time.monotonic()
@@ -722,6 +743,7 @@ def open_window(client):
     window.client = client
     window.doModal()
     if window.ready:
+        window.closing.set()
         window.preview.stopped.set()
         window.states.stopped.set()
         window.pictures.stop()

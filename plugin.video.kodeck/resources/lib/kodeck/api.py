@@ -5,7 +5,9 @@ import ssl
 import zlib
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener, getproxies
+
+from .connections import Connections
 
 TIMEOUT = 20
 
@@ -84,13 +86,17 @@ class Client:
         self.token = token or None
         self.verify = verify
         self.user_agent = user_agent
-        handlers = [SameHostRedirect()]
+        handlers, context = [SameHostRedirect()], None
         if self.base.startswith("https:"):
             # one for all its requests: reading the system's certificates anew for each takes a weak device a while
             context = ssl.create_default_context() if verify else ssl._create_unverified_context()
             context.set_alpn_protocols(["http/1.1"])
             handlers.append(HTTPSHandler(context=context))
         self._opener = build_opener(*handlers)
+        scheme = urlsplit(self.base).scheme
+        # through a proxy the system names, urllib asks: it knows how
+        direct = scheme in ("http", "https") and scheme not in getproxies()
+        self._connections = Connections(self.base, context) if direct else None
 
     def url(self, path, **params):
         query = _query(params)
@@ -137,6 +143,19 @@ class Client:
     def _open(self, request, timeout):
         """The answer to read from, which the caller closes; the same errors."""
         try:
+            if self._connections is not None and request.get_method() == "GET":
+                headers = {name.title(): value for name, value in request.header_items()}
+                answer = self._connections.get(request.selector, headers, timeout)
+                if answer.status < 300:
+                    return answer
+                if answer.status >= 400:
+                    with answer:
+                        try:
+                            content = _decoded(answer)
+                        except (Unreachable, OSError, http.client.HTTPException):
+                            content = b""  # its text broke off: what it says is in its status
+                    raise _error(answer.status, content)
+                answer.close()  # led elsewhere: urllib follows, and keeps the token where it belongs
             return self._opener.open(request, timeout=timeout)
         except HTTPError as e:
             with e:

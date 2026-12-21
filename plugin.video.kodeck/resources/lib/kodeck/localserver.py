@@ -3,6 +3,7 @@ uses its remote interface, so none of Tapedeck's addresses, which need the devic
 asks Tapedeck with the token and passes on what it gets:
 
 - `/media/{id}.mp4`: a saved recording, any part of it (Range), as Kodi seeks.
+- `/ahead/{id}.mp4`: has the beginning of one fetched before it plays (see heads.py).
 - `/live/{id}.m3u8`, `/snapshot/{id}.m3u8`, `/stream/{id}.m3u8`: a running recording's playlist, in three forms.
 - `/segment/{id}/…`: the segments the playlists name.
 
@@ -35,7 +36,8 @@ LL_HLS = ("#EXT-X-SERVER-CONTROL", "#EXT-X-PART-INF", "#EXT-X-PART:", "#EXT-X-PR
 URI = re.compile(r'URI="([^"]*)"')
 PLAYLISTS = ("live", "snapshot", "stream")
 TYPES = dict.fromkeys(PLAYLISTS, "application/vnd.apple.mpegurl")
-TYPES.update(media="video/mp4", segment="video/mp2t")
+TYPES.update(media="video/mp4", segment="video/mp2t", ahead="text/plain")
+FROM = re.compile(r"bytes=(\d+)-")  # a request for all from there on, as Kodi's are
 PASSED_ON = ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag")
 CHUNK = 1 << 17  # bytes passed on at a time
 
@@ -134,7 +136,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         form, history_id, rest = asked
         try:
-            if form in PLAYLISTS:
+            if form == "ahead":
+                if self.proxy.heads is not None:
+                    self.proxy.heads.prepare(self.proxy.base(history_id) + "media")
+                self.answer(200, b"", TYPES[form])
+            elif form == "media" and self.from_head(self.proxy.base(history_id) + "media"):
+                pass
+            elif form in PLAYLISTS:
                 self.answer(200, self.proxy.playlist(form, history_id).encode("utf-8"), TYPES[form])
             else:
                 self.pass_on(self.proxy.base(history_id) + (rest or "media"))
@@ -149,18 +157,57 @@ class Handler(BaseHTTPRequestHandler):
         """Passes on one of Tapedeck's files as it comes. One that breaks off, on either side, ends the connection:
         Kodi then sees that something is missing, and asks for the rest."""
         with self.proxy.open(address, self.headers.get("Range")) as answer:
-            self.send_response(answer.status)
-            for name in PASSED_ON:
-                if answer.headers.get(name):
-                    self.send_header(name, answer.headers[name])
-            self.end_headers()
+            self.start(answer.status, answer.headers)
+            self.copy(answer)
+
+    def from_head(self, address):
+        """Answers with a recording's beginning from the local disk and the rest from Tapedeck, where it is kept or on
+        its way, and still that of Tapedeck's file; whether it did."""
+        asked = self.headers.get("Range")
+        from_there_on = FROM.fullmatch(asked or "bytes=0-")
+        if self.proxy.heads is None or not from_there_on:
+            return False
+        start = int(from_there_on.group(1))
+        # playing one whose page wasn't opened fetches its beginning too: Kodi reads it as it comes, and it is kept
+        head = self.proxy.heads.get(address) if start else self.proxy.heads.prepare(address)
+        size = head.known() if head is not None else None
+        if not size or start >= size or head.over and start >= head.here:
+            return False
+        with self.proxy.open(address, "bytes=%d-" % min(size, head.total - 1)) as rest:
+            if not head.matches(rest):
+                self.proxy.heads.drop(address, head)
+                return False
+            headers = dict(rest.headers.items())
+            headers.update({"Content-Length": str(head.total - start), "Accept-Ranges": "bytes",
+                            "Content-Range": "bytes %d-%d/%d" % (start, head.total - 1, head.total)})
+            if not asked:
+                del headers["Content-Range"]
+            self.start(206 if asked else 200, headers)
             try:
-                data = answer.read1(CHUNK)
-                while data:
+                for data in head.read(start):
                     self.wfile.write(data)
-                    data = answer.read1(CHUNK)
-            except (OSError, http.client.HTTPException):
-                pass
+                    start += len(data)
+            except OSError:
+                return True  # Kodi hung up: it goes on from another place
+            if start == size < head.total:
+                self.copy(rest)
+        return True
+
+    def start(self, status, headers):
+        self.send_response(status)
+        for name in PASSED_ON:
+            if headers.get(name):
+                self.send_header(name, headers[name])
+        self.end_headers()
+
+    def copy(self, answer):
+        try:
+            data = answer.read1(CHUNK)
+            while data:
+                self.wfile.write(data)
+                data = answer.read1(CHUNK)
+        except (OSError, http.client.HTTPException):
+            pass
 
     def answer(self, status, data, kind):
         self.send_response(status)
@@ -177,11 +224,11 @@ class Handler(BaseHTTPRequestHandler):
 class Proxy:
     """Serves on 127.0.0.1 at a free port, below a secret path (`address`). `fetch(history_id)` returns Tapedeck's
     playlist text, `base(history_id)` the address its files are below, and `open(address, range)` one of them to read
-    from (see api.Client.open). Keeps where each running recording's last part begins and how long its playlist is, for
+    from (see api.Client.open). `heads` keeps recordings' beginnings (heads.Heads). Keeps where each running recording's last part begins and how long its playlist is, for
     the player."""
 
-    def __init__(self, fetch, base, open, clock=time.monotonic):
-        self.fetch, self.base, self.open, self.clock = fetch, base, open, clock
+    def __init__(self, fetch, base, open, clock=time.monotonic, heads=None):
+        self.fetch, self.base, self.open, self.clock, self.heads = fetch, base, open, clock, heads
         self.secret = secrets.token_urlsafe(16)
         self.last_part = {}
         self.length = {}  # how long each recording's playlist is, in seconds of the video
@@ -214,5 +261,7 @@ class Proxy:
         return grown_at is not None and history_id not in self.ended and self.clock() - grown_at >= after
 
     def close(self):
+        if self.heads is not None:
+            self.heads.close()
         self.server.shutdown()
         self.server.server_close()

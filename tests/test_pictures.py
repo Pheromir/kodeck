@@ -1,5 +1,6 @@
 import os
 import tempfile
+import threading
 import time
 import unittest
 
@@ -94,6 +95,14 @@ class PicturesTest(unittest.TestCase):
         self.assertTrue(wait_for(lambda: lasting))
         time.sleep(0.4)
         self.assertLess(len(self.stub.requests), 10)
+
+    def test_after_the_end_no_thread_begins(self):
+        # a page still being loaded as its window closed asked for one: its thread never ended, nor did Kodi
+        before = threading.active_count()
+        self.pictures.stop()
+        self.pictures.show(self.client, self.address, lambda path: None)
+        time.sleep(0.1)
+        self.assertEqual((threading.active_count(), self.stub.requests), (before, []))
 
     def test_a_picture_that_cant_be_put_doesnt_end_the_others(self):
         def broken(path):

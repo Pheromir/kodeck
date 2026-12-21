@@ -48,6 +48,7 @@ class Sheets(threading.Thread):
         self.wanted = queue.Queue()
         self.generation = 0
         self.stopped = False
+        self.decoded = None, None  # the sheet cut from last, and its picture
         self.lock = threading.Lock()
         self.frames = []  # frames cut out, oldest first
         self.unreadable = set()  # sheets Pillow couldn't read: said once, not for each of their frames
@@ -71,10 +72,14 @@ class Sheets(threading.Thread):
             if Image is None or source in self.unreadable or not os.path.exists(source):
                 return None
             try:
-                with Image.open(source) as picture:
-                    width, height = picture.size[0] // items.SHEET_SIDE, picture.size[1] // items.SHEET_SIDE
-                    box = (column * width, row * height, (column + 1) * width, (row + 1) * height)
-                    picture.crop(box).convert("RGB").save(target + ".part", "JPEG", quality=88)
+                if self.decoded[0] != source:
+                    # the frames asked for one after another are mostly on the same sheet: reading it takes the time
+                    with Image.open(source) as opened:
+                        self.decoded = source, opened.convert("RGB")
+                picture = self.decoded[1]
+                width, height = picture.size[0] // items.SHEET_SIDE, picture.size[1] // items.SHEET_SIDE
+                box = (column * width, row * height, (column + 1) * width, (row + 1) * height)
+                picture.crop(box).save(target + ".part", "JPEG", quality=88)
                 os.replace(target + ".part", target)
             except (OSError, ValueError) as e:
                 self.unreadable.add(source)
@@ -120,5 +125,6 @@ class Sheets(threading.Thread):
 
     def stop(self):
         self.stopped = True
+        self.decoded = None, None
         self.wanted.put((None, None, None, None))
         shutil.rmtree(self.folder, ignore_errors=True)

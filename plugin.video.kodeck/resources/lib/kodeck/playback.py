@@ -2,8 +2,10 @@
 
 import json
 import os
+import threading
 import time
 from urllib.parse import urlencode
+from urllib.request import urlopen
 
 import xbmc
 import xbmcgui
@@ -96,6 +98,20 @@ def playable_item(client, entry, snapshot=False):
         except (api.ApiError, api.Unreachable, OSError) as e:
             kodi.log("No subtitles for %d: %s" % (history_id, e), xbmc.LOGWARNING)
     return item
+
+
+def prepare(entry):
+    """Has the service fetch the beginning of a saved recording's file while its page is open (see heads.py)."""
+    address = kodi.home().getProperty(kodi.PROXY)
+    if not address or items.is_live(entry):
+        return
+
+    def ask():
+        try:
+            urlopen("%s/ahead/%d.mp4" % (address, entry["id"]), timeout=2).close()
+        except OSError as e:
+            kodi.log("Preparing %d: %s" % (entry["id"], e), xbmc.LOGDEBUG)
+    threading.Thread(target=ask, daemon=True).start()
 
 
 def check(client, entry):

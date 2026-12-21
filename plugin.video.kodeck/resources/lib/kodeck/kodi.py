@@ -114,8 +114,42 @@ def forget_token():
     set_setting("token_server", "")
 
 
+_client = {"settings": None, "client": None}
+
+
 def client():
-    return api.Client(setting("server_url"), token(), setting_bool("verify_tls"), USER_AGENT)
+    """The client for the settings there are; the same one until they change, as it keeps its connections."""
+    wanted = (setting("server_url"), token(), setting_bool("verify_tls"))
+    if _client["settings"] != wanted:
+        _client.update(settings=wanted, client=api.Client(*wanted, user_agent=USER_AGENT))
+    return _client["client"]
+
+
+def unlinked_client():
+    """One without the device's token, for linking it anew."""
+    return api.Client(setting("server_url"), None, setting_bool("verify_tls"), USER_AGENT)
+
+
+HANDED_OVER = "kodeck.entry"  # home window property: a recording's `/history/{id}`, for who needs it next
+HANDED_FOR = 30  # seconds it is good for
+
+
+def hand_over(entry):
+    """Leaves a recording's data for the plugin's play and then the player, which would each ask Tapedeck again."""
+    home().setProperty(HANDED_OVER, json.dumps({"at": time.time(), "entry": entry}))
+
+
+def handed_over(history_id):
+    """What was left for this recording just now; None for nothing. It is good once per step."""
+    text = home().getProperty(HANDED_OVER)
+    home().clearProperty(HANDED_OVER)
+    try:
+        left = json.loads(text)
+        if left["entry"]["id"] == history_id and 0 <= time.time() - left["at"] < HANDED_FOR:
+            return left["entry"]
+    except (ValueError, KeyError, TypeError):
+        pass
+    return None
 
 
 def rpc(method, **params):

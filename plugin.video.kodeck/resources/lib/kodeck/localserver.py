@@ -1,0 +1,218 @@
+"""What Kodi plays, served by the service on 127.0.0.1: Kodi keeps the address of what it plays and tells it to whoever
+uses its remote interface, so none of Tapedeck's addresses, which need the device's token, gets to Kodi. The service
+asks Tapedeck with the token and passes on what it gets:
+
+- `/media/{id}.mp4`: a saved recording, any part of it (Range), as Kodi seeks.
+- `/live/{id}.m3u8`, `/snapshot/{id}.m3u8`, `/stream/{id}.m3u8`: a running recording's playlist, in three forms.
+- `/segment/{id}/…`: the segments the playlists name.
+
+Tapedeck's `/history/{id}/live.m3u8` is an EVENT playlist with LL-HLS parts and a discontinuity between the parts of a
+recording. inputstream.adaptive starts such a playlist at its last part's beginning rather than where it is now, and
+a seek across a discontinuity brings Kodi down. So there are:
+
+- live: without the EVENT type, the LL-HLS lines and the discontinuities, a plain live playlist that starts where the
+  recording is now and grows; a seek within its last part works, one before it lands at that part's beginning, as the
+  parts' timestamps don't follow on.
+- snapshot: what there is now, with its discontinuities and an end: a video of fixed length that seeks anywhere, for
+  going back to an earlier part.
+- stream: as Tapedeck has it, for Kodi's own HLS reader where inputstream.adaptive is missing.
+
+It is there for this Kodi only: the address has a secret no other program on the machine knows, and a request must name
+127.0.0.1 as its host, so a web page can't reach it through a name that resolves there. Nothing here imports Kodi."""
+
+import http.client
+import re
+import secrets
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote, urljoin
+
+from .api import ApiError
+
+LL_HLS = ("#EXT-X-SERVER-CONTROL", "#EXT-X-PART-INF", "#EXT-X-PART:", "#EXT-X-PRELOAD-HINT", "#EXT-X-RENDITION-REPORT",
+          "#EXT-X-SKIP")
+URI = re.compile(r'URI="([^"]*)"')
+PLAYLISTS = ("live", "snapshot", "stream")
+TYPES = dict.fromkeys(PLAYLISTS, "application/vnd.apple.mpegurl")
+TYPES.update(media="video/mp4", segment="video/mp2t")
+PASSED_ON = ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag")
+CHUNK = 1 << 17  # bytes passed on at a time
+
+
+def rewrite(text, base, local, form):
+    """`(playlist, last_part)`: Tapedeck's playlist in one of the three forms, and where its last part begins in the
+    video, in seconds. The addresses below `base` (the recording's at Tapedeck) become the same below `local` (the
+    service's), both ending in `/`; others stay."""
+    def served(address):
+        whole = urljoin(base, address)
+        return local + whole[len(base):] if whole.startswith(base) else whole
+
+    out, position, last_part, ended = [], 0.0, 0.0, False
+    for line in text.splitlines():
+        if line.startswith(LL_HLS) or line.startswith("#EXT-X-PLAYLIST-TYPE") and form != "stream":
+            continue
+        if line.startswith("#EXT-X-DISCONTINUITY") and not line.startswith("#EXT-X-DISCONTINUITY-SEQUENCE"):
+            last_part = position
+            if form == "live":
+                continue
+        if line.startswith("#EXT-X-ENDLIST"):
+            ended = True
+        if line.startswith("#EXTINF:"):
+            try:
+                position += float(line[8:].split(",")[0])
+            except ValueError:
+                pass
+        if line.startswith("#"):
+            line = URI.sub(lambda found: 'URI="%s"' % served(found.group(1)), line)  # an fMP4's first bytes
+        elif line:
+            line = served(line)
+        out.append(line)
+    if form == "snapshot" and not ended:
+        out.append("#EXT-X-ENDLIST")
+    return "\n".join(out) + "\n", last_part
+
+
+def playlist_length(playlist):
+    """The seconds a playlist's segments last."""
+    total = 0.0
+    for line in playlist.splitlines():
+        if line.startswith("#EXTINF:"):
+            try:
+                total += float(line[8:].split(",")[0])
+            except ValueError:
+                pass
+    return total
+
+
+def stays_below(path):
+    """Whether a segment's path leads nowhere but further down from its recording."""
+    return all(part not in ("", ".", "..") for part in unquote(path).replace("\\", "/").split("/"))
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        pass  # Kodi hung up in the middle, as it does with every seek; standard error is Kodi's log
+
+
+class Handler(BaseHTTPRequestHandler):
+    """A request's thread; `proxy` is the Proxy it belongs to."""
+
+    proxy = None
+
+    def asked(self):
+        """`(form, history_id, rest)` of a request that may be answered, else None; `rest` is a segment's path."""
+        if (self.headers.get("Host") or "").lower() not in self.proxy.hosts:
+            return None
+        path, _, query = self.path.partition("?")
+        try:
+            secret, form, name = path.lstrip("/").split("/", 2)
+            name, _, rest = name.partition("/")
+            history_id = int(name.split(".")[0])
+        except ValueError:
+            return None
+        # as bytes: a text with other characters than ASCII can't be compared
+        if not secrets.compare_digest(secret.encode("utf-8", "replace"), self.proxy.secret.encode()) or form not in TYPES:
+            return None
+        if form == "segment":
+            return (form, history_id, rest + ("?" + query if query else "")) if stays_below(rest) else None
+        return None if rest else (form, history_id, "")
+
+    def do_HEAD(self):
+        # Kodi asks when it saves what it knows of a played item: no need to ask Tapedeck for that
+        asked = self.asked()
+        self.send_response(200 if asked else 404)
+        self.send_header("Content-Type", TYPES[asked[0]] if asked else "text/plain")
+        self.end_headers()
+
+    def do_GET(self):
+        asked = self.asked()
+        if asked is None:
+            self.answer(404, b"Not found", "text/plain")
+            return
+        form, history_id, rest = asked
+        try:
+            if form in PLAYLISTS:
+                self.answer(200, self.proxy.playlist(form, history_id).encode("utf-8"), TYPES[form])
+            else:
+                self.pass_on(self.proxy.base(history_id) + (rest or "media"))
+        except ApiError as e:  # Tapedeck's refusal
+            self.answer(e.status, e.message.encode("utf-8", "replace"), "text/plain")
+        except ConnectionError:
+            pass  # Kodi hung up
+        except Exception as e:  # Tapedeck is away, or whatever went wrong: Kodi asks again
+            self.answer(502, str(e).encode("utf-8", "replace"), "text/plain")
+
+    def pass_on(self, address):
+        """Passes on one of Tapedeck's files as it comes. One that breaks off, on either side, ends the connection:
+        Kodi then sees that something is missing, and asks for the rest."""
+        with self.proxy.open(address, self.headers.get("Range")) as answer:
+            self.send_response(answer.status)
+            for name in PASSED_ON:
+                if answer.headers.get(name):
+                    self.send_header(name, answer.headers[name])
+            self.end_headers()
+            try:
+                data = answer.read1(CHUNK)
+                while data:
+                    self.wfile.write(data)
+                    data = answer.read1(CHUNK)
+            except (OSError, http.client.HTTPException):
+                pass
+
+    def answer(self, status, data, kind):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+class Proxy:
+    """Serves on 127.0.0.1 at a free port, below a secret path (`address`). `fetch(history_id)` returns Tapedeck's
+    playlist text, `base(history_id)` the address its files are below, and `open(address, range)` one of them to read
+    from (see api.Client.open). Keeps where each running recording's last part begins and how long its playlist is, for
+    the player."""
+
+    def __init__(self, fetch, base, open, clock=time.monotonic):
+        self.fetch, self.base, self.open, self.clock = fetch, base, open, clock
+        self.secret = secrets.token_urlsafe(16)
+        self.last_part = {}
+        self.length = {}  # how long each recording's playlist is, in seconds of the video
+        self.grown_at = {}  # when it last grew (clock)
+        self.ended = set()  # recordings whose playlist has its end: nothing more will come
+        self.server = Server(("127.0.0.1", 0), type("ProxyHandler", (Handler,), {"proxy": self}))
+        self.port = self.server.server_address[1]
+        self.hosts = ("127.0.0.1:%d" % self.port, "localhost:%d" % self.port)
+        self.address = "http://127.0.0.1:%d/%s" % (self.port, self.secret)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def playlist(self, form, history_id):
+        text = self.fetch(history_id)
+        playlist, last_part = rewrite(text, self.base(history_id), "%s/segment/%d/" % (self.address, history_id), form)
+        self.last_part[history_id] = last_part
+        self.note_length(history_id, playlist_length(playlist))
+        if "#EXT-X-ENDLIST" in text:
+            self.ended.add(history_id)
+        return playlist
+
+    def note_length(self, history_id, length):
+        if length > self.length.get(history_id, -1.0):
+            self.length[history_id] = length
+            self.grown_at[history_id] = self.clock()
+
+    def stalled(self, history_id, after):
+        """Whether the recording's playlist hasn't grown for `after` seconds while it may still grow: its stream is
+        away, and Tapedeck waits a while for it to come back."""
+        grown_at = self.grown_at.get(history_id)
+        return grown_at is not None and history_id not in self.ended and self.clock() - grown_at >= after
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()

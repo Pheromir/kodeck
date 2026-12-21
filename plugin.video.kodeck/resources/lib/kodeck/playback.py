@@ -50,29 +50,33 @@ def adaptive():
     return False
 
 
-def proxy_url(history_id, snapshot=False):
-    """The service's playlist for a running recording (see liveproxy.py), None while the service doesn't run."""
+def served(form, history_id):
+    """The service's address for what plays (see localserver.py), so that Kodi doesn't get to see the token; None while
+    the service doesn't run."""
     address = kodi.home().getProperty(kodi.PROXY)
     if not address:
+        kodi.log("Kodeck's service doesn't run: Kodi asks Tapedeck itself, with the token", xbmc.LOGWARNING)
         return None
-    return "%s/%s/%d.m3u8" % (address, "snapshot" if snapshot else "live", history_id)
+    return "%s/%s/%d.%s" % (address, form, history_id, "mp4" if form == "media" else "m3u8")
 
 
 def playable_item(client, entry, snapshot=False):
-    """A ListItem that plays `entry` (a `/history/{id}` answer) with the device's token. A running recording plays
-    live through the service's playlist, or with `snapshot` as it is now, which seeks into its earlier parts too."""
+    """A ListItem that plays `entry` (a `/history/{id}` answer) through the service. A running recording plays live, or
+    with `snapshot` as it is now, which seeks into its earlier parts too."""
     history_id = entry["id"]
     live = items.is_live(entry)
     if live and adaptive():
-        path = proxy_url(history_id, snapshot) or client.url("/history/%d/live.m3u8" % history_id)
-        item = xbmcgui.ListItem(path=path, offscreen=True)
+        path = served("snapshot" if snapshot else "live", history_id)
+        item = xbmcgui.ListItem(path=path or client.url("/history/%d/live.m3u8" % history_id), offscreen=True)
         item.setProperty("inputstream", "inputstream.adaptive")
-        item.setProperty("inputstream.adaptive.manifest_headers", client.header_string())
-        item.setProperty("inputstream.adaptive.stream_headers", client.header_string())
+        if not path:
+            item.setProperty("inputstream.adaptive.manifest_headers", client.header_string())
+            item.setProperty("inputstream.adaptive.stream_headers", client.header_string())
     else:
-        # without inputstream.adaptive, Kodi's own HLS reader takes the headers after the pipe for every segment too
-        path = "/history/%d/%s" % (history_id, "live.m3u8" if live else "media")
-        item = xbmcgui.ListItem(path=client.kodi_url(path), offscreen=True)
+        # without inputstream.adaptive, Kodi's own HLS reader; headers after the pipe it takes for every segment too
+        path = served("stream" if live else "media", history_id) or client.kodi_url(
+            "/history/%d/%s" % (history_id, "live.m3u8" if live else "media"))
+        item = xbmcgui.ListItem(path=path, offscreen=True)
     item.setMimeType("application/vnd.apple.mpegurl" if live else "video/mp4")
     item.setContentLookup(False)
     now = int(time.time())
@@ -107,9 +111,8 @@ def announce(entry, offset=None, snapshot=False):
 
 def start(entry, offset=None, snapshot=False):
     """Plays `entry` from Kodeck's window or player, from `offset` seconds when given, through the plugin's address,
-    which resolves to what plays (router.play). Kodi writes the address it is asked to play into its log, and keeps
-    what it saves about a played item under it: the recording's own address carries the device's token, and asking
-    the service's playlist of a running recording when playback stops would keep Kodi waiting."""
+    which resolves to what plays (router.play). Kodi keeps what it saves about a played item under the address it is
+    asked to play, and the service's is another with every start of Kodi."""
     query = {"id": entry["id"]}
     if offset:
         query["from"] = "%.1f" % offset

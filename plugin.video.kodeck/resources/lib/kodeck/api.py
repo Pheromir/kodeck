@@ -85,8 +85,11 @@ class Client:
         self.verify = verify
         self.user_agent = user_agent
         handlers = [SameHostRedirect()]
-        if not verify:
-            handlers.append(HTTPSHandler(context=ssl._create_unverified_context()))
+        if self.base.startswith("https:"):
+            # one for all its requests: reading the system's certificates anew for each takes a weak device a while
+            context = ssl.create_default_context() if verify else ssl._create_unverified_context()
+            context.set_alpn_protocols(["http/1.1"])
+            handlers.append(HTTPSHandler(context=context))
         self._opener = build_opener(*handlers)
 
     def url(self, path, **params):
@@ -125,9 +128,16 @@ class Client:
 
     def _send(self, request, timeout=TIMEOUT):
         """`(content, status)` of the answer; ApiError for a refusal, Unreachable for none or a broken one."""
-        try:
-            with self._opener.open(request, timeout=timeout) as answer:
+        with self._open(request, timeout) as answer:
+            try:
                 return _decoded(answer), answer.status
+            except (OSError, http.client.HTTPException) as e:
+                raise Unreachable(str(e)) from None
+
+    def _open(self, request, timeout):
+        """The answer to read from, which the caller closes; the same errors."""
+        try:
+            return self._opener.open(request, timeout=timeout)
         except HTTPError as e:
             with e:
                 try:
@@ -138,12 +148,21 @@ class Client:
         except (URLError, OSError, http.client.HTTPException) as e:
             raise Unreachable(str(getattr(e, "reason", e))) from None
 
-    def picture(self, address, timeout=TIMEOUT):
-        """The data of one of Tapedeck's pictures, by its whole address."""
-        headers = dict(self.headers(), Accept="image/*")
+    def _file(self, address, **headers):
+        """The request for one of Tapedeck's files, by its whole address."""
+        headers.update(self.headers())
         if self.user_agent:
             headers["User-Agent"] = self.user_agent
-        return self._send(Request(address, headers=headers), timeout)[0]
+        return Request(address, headers=headers)
+
+    def picture(self, address, timeout=TIMEOUT):
+        """The data of one of Tapedeck's pictures."""
+        return self._send(self._file(address, Accept="image/*"), timeout)[0]
+
+    def open(self, address, asked_range=None):
+        """One of Tapedeck's files as an answer to read from, which the caller closes: the part a `Range` header asks
+        for, or all of it."""
+        return self._open(self._file(address, **({"Range": asked_range} if asked_range else {})), TIMEOUT)
 
     def get(self, path, **params):
         return self.request("GET", path, **params)

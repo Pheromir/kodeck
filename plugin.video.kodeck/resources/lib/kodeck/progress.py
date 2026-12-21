@@ -1,5 +1,5 @@
 """The service: tells Tapedeck where playback of one of its recordings stopped, opens Kodeck's player over what it
-plays, and serves running recordings' playlists (see liveproxy.py)."""
+plays, and serves what Kodi plays (see localserver.py)."""
 
 import json
 import os
@@ -8,10 +8,12 @@ import time
 
 import xbmc
 
-from . import files, kodi, liveproxy, osd, pictures
+from . import files, kodi, localserver, osd, pictures
 from .api import ApiError, Unreachable
 
 REPORT_EVERY = 30
+# what the address of a recording that plays has in it: the service's (see localserver.py), else Tapedeck's
+PLAYED = ("/media/%d.mp4", "/live/%d.m3u8", "/snapshot/%d.m3u8", "/stream/%d.m3u8", "/history/%d/")
 
 
 class Tracker(xbmc.Player):
@@ -41,7 +43,7 @@ class Tracker(xbmc.Player):
         except RuntimeError:
             return
         # the property may be left from a start that failed
-        if not any(name % started["id"] in playing for name in ("/history/%d/", "/live/%d.m3u8", "/snapshot/%d.m3u8")):
+        if not any(name % started["id"] in playing for name in PLAYED):
             return
         if kodi.setting_bool("own_player"):
             self.session = osd.Session(started["id"], start_at=started.get("from"),
@@ -127,15 +129,23 @@ def housekeeping():
 
 
 def start_proxy():
-    """The playlists for running recordings, at an address the plugin finds in a home window property."""
+    """What Kodi plays, at an address the plugin finds in a home window property."""
+    last = []
+
+    def client():
+        """The same one until the settings change: a player asks for a segment every few seconds."""
+        new = (kodi.setting("server_url"), kodi.token(), kodi.setting("verify_tls"))
+        if last[:1] != [new]:
+            last[:] = [new, kodi.client()]
+        return last[1]
 
     def fetch(history_id):
-        return kodi.client().request("GET", "/history/%d/live.m3u8" % history_id, raw=True).decode("utf-8")
+        return client().request("GET", "/history/%d/live.m3u8" % history_id, raw=True).decode("utf-8")
 
     def base(history_id):
-        return kodi.client().url("/history/%d/" % history_id)
+        return client().url("/history/%d/" % history_id)
 
-    proxy = liveproxy.Proxy(fetch, base)
+    proxy = localserver.Proxy(fetch, base, lambda address, asked_range: client().open(address, asked_range))
     osd.PROXY = proxy
     kodi.home().setProperty(kodi.PROXY, proxy.address)
     return proxy
@@ -146,12 +156,14 @@ def run():
     kodi.token()  # notes which server gave a token kept by an older Kodeck, before its address may change
     proxy = start_proxy()
     threading.Thread(target=housekeeping, daemon=True).start()
-    tracker = Tracker()
-    while not monitor.waitForAbort(1):
-        tracker.sample()
-    tracker.close_controls()
-    tracker.report()
-    if tracker.sending is not None:
-        tracker.sending.join(5)  # Kodi stopped playback as it shuts down: let that last position reach Tapedeck
-    kodi.home().clearProperty(kodi.PROXY)
-    proxy.close()
+    try:
+        tracker = Tracker()
+        while not monitor.waitForAbort(1):
+            tracker.sample()
+        tracker.close_controls()
+        tracker.report()
+        if tracker.sending is not None:
+            tracker.sending.join(5)  # Kodi stopped playback as it shuts down: let that last position reach Tapedeck
+    finally:
+        kodi.home().clearProperty(kodi.PROXY)  # what no longer answers must not be asked to play
+        proxy.close()

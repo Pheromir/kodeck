@@ -127,6 +127,21 @@ class Playing(RouterTest):
         self.assertEqual(json.loads(self.kodi.window["kodeck.playing"]), {"id": 4, "live": False})
         self.assertTrue(os.path.exists(item.art["thumb"]))
 
+    def test_kodi_doesnt_get_the_token_from_what_it_plays(self):
+        # its remote interface tells the address, the properties and the pictures of what plays
+        self.kodi.window[kodi.PROXY] = "http://127.0.0.1:5/s3cret"
+        self.kodi.conditions["System.AddonIsEnabled(inputstream.adaptive)"] = True
+        for query in ("?id=4", "?id=11", "?id=11&snapshot=1"):
+            self.run_route("play", query)
+        self.kodi.conditions["System.AddonIsEnabled(inputstream.adaptive)"] = False
+        self.kodi.answers.append(False)
+        self.run_route("play", "?id=11")  # with Kodi's own reader
+        found = [item for _, item in self.kodi.resolved]
+        self.assertEqual([item.path for item in found], ["http://127.0.0.1:5/s3cret/" + path for path in (
+            "media/4.mp4", "live/11.m3u8", "snapshot/11.m3u8", "stream/11.m3u8")])
+        for item in found:
+            self.assertNotIn("tok", json.dumps([item.path, item.properties, item.art, item.subtitles]))
+
     def test_old_subtitles_go(self):
         folder = kodi.temp_dir()
         old = os.path.join(folder, "3.vtt")
@@ -295,6 +310,10 @@ class Progress(RouterTest):
         tracker.onPlayBackStopped()
         self.sent_all(tracker)
         self.assertEqual(self.sent("PUT", "/api/history/4/progress"), [])
+
+    def test_knows_it_through_the_service_too(self):
+        tracker = self.tracker(playing="/s3cret/media/4.mp4")
+        self.assertEqual(tracker.history_id, 4)
 
     def test_reports_every_half_minute_while_playing(self):
         tracker = self.tracker()

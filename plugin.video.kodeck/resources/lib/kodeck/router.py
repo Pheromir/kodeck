@@ -155,7 +155,7 @@ def play(client, handle, params):
     """Resolves a recording to what Kodi plays. Kodeck's window and player start everything through here (see
     playback.start), with the place to start from as `from` (seconds: Kodi takes it from the item they play; in a
     running recording the player seeks to it once it plays) and `snapshot` for a running recording's snapshot (see
-    liveproxy.py)."""
+    localserver.py)."""
     try:
         history_id = int(params.get("id", ""))
     except ValueError:

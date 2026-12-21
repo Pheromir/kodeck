@@ -1,4 +1,4 @@
-"""A running recording in Kodeck's player, played through the service's playlists (liveproxy.py): going to the place
+"""A running recording in Kodeck's player, played through the service's playlists (localserver.py): going to the place
 chosen to start from, changing between the live playlist and a snapshot for a seek the other can't make, pausing before
 the end while its stream is away, and going to where the recording is now."""
 
@@ -18,7 +18,7 @@ SNAPSHOT_END = 20  # seconds before a snapshot's end where playback goes on in t
 
 class Live:
     """The player's `window` gives the recording (`entry`), Kodi's `player`, `seek` and `set`; `proxy` is the
-    service's liveproxy.Proxy, which knows the playlist's length and where its last part begins."""
+    service's localserver.Proxy, which knows the playlist's length and where its last part begins."""
 
     def __init__(self, window, proxy, snapshot=False, start_at=None, clock=time.monotonic):
         self.window, self.proxy, self.clock = window, proxy, clock

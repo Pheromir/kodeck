@@ -20,7 +20,7 @@ PATH = ADDON.getAddonInfo("path")
 VERSION = ADDON.getAddonInfo("version")
 USER_AGENT = "Kodeck/" + VERSION
 PLAYING = "kodeck.playing"  # home window property: what the plugin just started, for the service
-PROXY = "kodeck.proxy"  # home window property: the address of the service's playlists for running recordings
+PROXY = "kodeck.proxy"  # home window property: the address the service serves what plays at
 
 
 # The languages Kodeck has texts in: a setting's value, and its strings.po

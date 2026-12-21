@@ -347,7 +347,7 @@ class Controls:
             self.reopen = True
         else:
             kodi.log("Window %d came in front of the player: stopping" % current)
-            self.player.stop()
+            kodi.stop()
         self.close()
         return True
 
@@ -498,7 +498,7 @@ class Controls:
             elif action_id in (RIGHT, STEP_FORWARD):
                 self.jump(JUMP)
             elif action_id in CLOSE:
-                self.player.stop()
+                kodi.stop()
             elif action_id in (UP, DOWN, SHOW_INFO, SHOW_OSD, CONTEXT_MENU):
                 self.show_osd()
                 self.setFocusId(L.OSD_BUTTONS if action_id == DOWN else L.OSD_SEEKBAR)
@@ -524,14 +524,14 @@ class Controls:
             elif self.seeking is not None:
                 self.end_seek(True)
             else:
-                self.player.pause()
+                kodi.play_pause()
         elif control_id == L.OSD_BUTTONS:
             self.show_osd()
             self.press(self.getControl(L.OSD_BUTTONS).getSelectedItem().getProperty("action"))
 
     def press(self, name):
         if name == "playpause":
-            self.player.pause()
+            kodi.play_pause()
         elif name == "live":
             self.go_live()
         elif name == "back":
@@ -560,7 +560,7 @@ class Controls:
         elif name == "settings":
             self.open_settings()
         elif name == "stop":
-            self.player.stop()
+            kodi.stop()
 
     def open_settings(self):
         """Kodi's own settings of what plays: video (scaling, deinterlacing, view mode, picture), audio, subtitles.

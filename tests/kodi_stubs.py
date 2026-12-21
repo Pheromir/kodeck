@@ -372,6 +372,14 @@ class RenderCapture:
         return bytearray((pixels * (self.size // len(pixels) + 1))[:self.size])
 
 
+def _builtin(command, wait=False):
+    state.builtins.append(command)
+    if command == "PlayerControl(Stop)":
+        Player().stop()
+    elif command == "PlayerControl(Play)":
+        Player().pause()
+
+
 def _rpc(request):
     state.rpc.append(json.loads(request))
     return json.dumps({"result": state.rpc_results.get(state.rpc[-1]["method"], "OK")})
@@ -392,7 +400,7 @@ def install():
         getInfoLabel=lambda label: "LibreELEC" if label == "System.FriendlyName" else "",
         ISO_639_1=0, getLanguage=lambda form=None, region=False: getattr(state, "kodi_language", "en"),
         getCondVisibility=lambda condition: state.conditions.get(condition, False),
-        executebuiltin=lambda command, wait=False: state.builtins.append(command),
+        executebuiltin=_builtin,
         executeJSONRPC=_rpc,
     )
     _module(

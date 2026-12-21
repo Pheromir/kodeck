@@ -92,14 +92,14 @@ class Live:
                 self.held = False
                 self.window.set("kodeck.held", "")
                 if xbmc.getCondVisibility("Player.Paused"):
-                    self.window.player.pause()
+                    kodi.play_pause()
                 self.window.held_changed(False)
             return
         if end - position <= HOLD_BEFORE and self.proxy.stalled(self.history_id, STALLED_AFTER):
             self.held = True
             self.window.set("kodeck.held", "1")
             if not xbmc.getCondVisibility("Player.Paused"):
-                self.window.player.pause()
+                kodi.play_pause()
             # the player says why over the picture for as long as it waits (see osd.Osd.held_changed)
             self.window.held_changed(True)
             self.window.show_osd()

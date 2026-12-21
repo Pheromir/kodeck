@@ -157,6 +157,17 @@ def rpc(method, **params):
     return json.loads(xbmc.executeJSONRPC(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})))
 
 
+def stop():
+    """Stops what plays. Not by Player.stop: Kodi holds all of Python up until playback has ended, the service with it,
+    and may itself wait for a part of the video the service passes on. So this is sent, and not waited for."""
+    xbmc.executebuiltin("PlayerControl(Stop)")
+
+
+def play_pause():
+    """Pauses what plays, or goes on; sent like `stop`, as Player.pause waits the same way."""
+    xbmc.executebuiltin("PlayerControl(Play)")
+
+
 def forget_addresses():
     """Takes the pictures out of Kodi's cache whose addresses have the device's token in them, as Kodeck before 0.3.24
     gave them to Kodi (see pictures.py). Only Kodeck's own, which name it."""

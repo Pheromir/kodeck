@@ -200,6 +200,18 @@ class OsdTest(unittest.TestCase):
         self.assertEqual(self.kodi.player["stops"], 1)
         self.assertFalse(self.dialog.reopen)
 
+    def test_kodi_isnt_waited_for_as_it_stops_or_pauses(self):
+        # Kodi's Player.stop holds Python up until playback ended: nothing in the service runs, and Kodi may wait for a
+        # part of the video that the service is to pass on
+        self.dialog.press("playpause")
+        self.dialog.press("stop")
+        self.assertEqual(self.kodi.builtins, ["PlayerControl(Play)", "PlayerControl(Stop)"])
+        folder = os.path.dirname(osd.__file__)
+        for name in os.listdir(folder):
+            if name.endswith(".py"):
+                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                    self.assertNotRegex(f.read(), r"[Pp]layer(\(\))?\.(stop|pause)\(\)", name)
+
     def test_kodis_fullscreen_video_brings_the_controls_back(self):
         self.kodi.window_id = 12005
         self.assertTrue(self.dialog.closed.wait(5))

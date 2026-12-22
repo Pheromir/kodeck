@@ -45,7 +45,7 @@ class Pictures:
 
 class RunningTiles(unittest.TestCase):
     def setUp(self):
-        kodi_stubs.reset()
+        self.kodi = kodi_stubs.reset()
         self.stub = StubServer({("GET", "/api/history/%d/thumbnail" % n): (200, b"picture %d" % n) for n in (1, 2, 3)})
         self.addCleanup(self.stub.close)
         self.window = gui.Window("script-kodeck-main.xml", "", "default", "1080i")
@@ -92,6 +92,44 @@ class RunningTiles(unittest.TestCase):
         self.assertEqual(self.window.getProperty("kodeck.frame"), "/tmp/1-a.jpg")
         self.assertEqual(self.window.getProperty("kodeck.preview"), str(L.PREVIEW_ROW))
         self.assertEqual(self.window.getProperty("kodeck.focuslive"), "true")
+
+    def test_a_menu_in_front_leaves_the_focused_tile_where_it_is(self):
+        # Kodi answers where a list's selected item is for what is in front only: the preview went to the first tile
+        self.focus(NOW_ROW, 1)
+        self.kodi.places[NOW_ROW, "Position"] = 1
+        self.window.live_pictures[2] = "/tmp/2-a.jpg"
+        tile = self.window.focused_tile()
+        self.assertEqual((tile["entry"]["id"], tile["x"]), (2, L.CONTENT_X + L.ROW_ITEM_WIDTH - L.RING))
+        self.window.follow_focus(1000)
+        before = dict(self.window.properties)
+        self.assertEqual(self.kodi.window["kodeck.focus"], str(NOW_ROW))  # for the ring, which stays behind the menu
+        self.kodi.kodi_dialog = 10111
+        self.assertEqual(self.window.focused_tile(), tile)
+        self.window.follow_focus(1000)
+        self.assertEqual(self.window.properties, before)
+        self.kodi.kodi_dialog = 9999
+        redrawn = []
+        self.window.redraw = lambda: redrawn.append(1)  # the menu's last faint picture would stay
+        for _ in range(3):
+            self.assertEqual(self.window.focused_tile(), tile)
+        self.assertEqual(redrawn, [1])
+
+    def test_a_list_filled_behind_a_menu_has_no_tile_of_before(self):
+        self.focus(NOW_ROW, 0)
+        self.window.focused_tile()
+        self.kodi.kodi_dialog = 10111
+        self.window.fill(NOW_ROW, [items.from_recording(recording(3))])
+        self.assertIsNone(self.window.focused_tile())
+
+    def test_a_menu_that_opens_just_then(self):
+        self.focus(NOW_ROW, 1)
+        self.kodi.places[NOW_ROW, "Position"] = 1
+        tile = self.window.focused_tile()
+        # it is there between the look for one and the question where the tile is
+        self.addCleanup(setattr, gui.xbmcgui, "getCurrentWindowDialogId", gui.xbmcgui.getCurrentWindowDialogId)
+        gui.xbmcgui.getCurrentWindowDialogId = lambda: 9999
+        self.kodi.kodi_dialog = 10111
+        self.assertEqual(self.window.focused_tile(), tile)
 
     def test_the_tile_the_focus_left_gets_its_picture_and_badge_back(self):
         self.focus(NOW_ROW, 0)

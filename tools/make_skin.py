@@ -85,6 +85,14 @@ def state_badges(left, top, max_width, text, size):
     return parts
 
 
+def ringed(container):
+    """Whether a list's selected item has the focus ring. A list's layout asks about the window in front: behind a menu
+    or box, no list of Kodeck's window has focus and the window no properties. The one that had it keeps its ring, as the
+    window notes it on Kodi's home window (gui.focused_tile)."""
+    return ("[Control.HasFocus(%d) | [System.HasVisibleModalDialog + String.IsEqual(Window(Home).Property(kodeck.focus),%d)]]"
+            % (container, container))
+
+
 def tile(width, height, name, focused, container):
     """One recording's tile: its picture with rounded corners, badges, how far it was watched, and two lines."""
     parts = [
@@ -111,7 +119,7 @@ def tile(width, height, name, focused, container):
         parts.append('<control type="image"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
                      '<texture colordiffuse="%s">kodeck-focus-%s.png</texture>%s</control>'
                      % (-L.RING, -L.RING, width + 2 * L.RING, height + 2 * L.RING, ACCENT, name,
-                        visible("Control.HasFocus(%d)" % container)))
+                        visible(ringed(container))))
     parts += title_labels(0, height + 10, width, "", focused, container)
     parts.append(label(0, height + 44, width, 30, "$INFO[ListItem.Label2]", "font10", MUTED))
     # drawn the ring's width in from the item's edges, so the list doesn't cut the ring off at its left and top
@@ -185,7 +193,7 @@ def channels():
             parts.append('<control type="image"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
                          '<texture colordiffuse="%s">kodeck-focus-channel.png</texture>%s</control>'
                          % (left - L.RING, 10 - L.RING, size + 2 * L.RING, size + 2 * L.RING, ACCENT,
-                            visible("Control.HasFocus(%d)" % L.CHANNELS)))
+                            visible(ringed(L.CHANNELS))))
         layouts.append('<%s width="%d" height="%d">\n%s\n</%s>' % (tag, L.CHANNEL_ITEM[0], L.CHANNEL_ITEM[1],
                                                                "\n".join(parts), tag))
     return ('<control type="panel" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
@@ -210,7 +218,7 @@ def settings_page():
         if focused:
             parts.append('<control type="image"><left>0</left><top>6</top><width>%d</width><height>%d</height>'
                          '<texture border="20" colordiffuse="FF2A2B31">kodeck-pill.png</texture>%s</control>'
-                         % (w, h - 12, visible("Control.HasFocus(%d) + !%s" % (L.SETTINGS, heading))))
+                         % (w, h - 12, visible("%s + !%s" % (ringed(L.SETTINGS), heading))))
         # a dimmed row (off) comes with its colour in its text
         parts += [
             label(24, 26, w - 48, 60, "$INFO[ListItem.Label]", "font25_title", MUTED, visible(heading)),
@@ -234,7 +242,7 @@ def settings_page():
         '<textcolor>%s</textcolor><label>$INFO[Container(%d).ListItem.Property(help)]</label>%s</control>'
         % (L.CONTENT_X + w + L.SETTINGS_HELP, L.GRID_TOP + 6, 1920 - (L.CONTENT_X + w + L.SETTINGS_HELP) - 80,
            MUTED, L.SETTINGS, shown),
-        # hidden for a frame only (see gui.Window.redraw_settings)
+        # hidden for a frame only (see gui.Window.redraw)
         '<control type="image" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
         '<texture colordiffuse="00FFFFFF">kodeck-white.png</texture>%s</control>'
         % (L.SETTINGS_REDRAW, L.CONTENT_X, L.GRID_TOP, w, 1080 - L.GRID_TOP - 40, REDRAWN),
@@ -281,7 +289,7 @@ def focus_badge():
 
 
 def sidebar():
-    is_page = "String.IsEqual(Window.Property(kodeck.nav),ListItem.Property(page))"
+    is_page = "String.IsEqual(Window(Home).Property(kodeck.nav),ListItem.Property(page))"
     opened = "Control.HasFocus(%d)" % L.SIDEBAR_LIST
 
     def item(focused):
@@ -833,7 +841,7 @@ def keyboard_window():
         label(78, 106, inner - 56, 80, "", "font13", TEXT, "<aligny>center</aligny>", L.KEYBOARD_FIELD),
         *controls,
         # a clear cover over the text, hidden for a frame after a key so that Kodi draws it again (see
-        # gui.Window.redraw_settings)
+        # gui.Window.redraw)
         image(50, 106, inner, 80, "kodeck-white.png", "00FFFFFF", REDRAWN),
         '</control>',
     ])

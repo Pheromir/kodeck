@@ -29,6 +29,7 @@ TILES = L.ROW_LISTS + (L.GRID,)
 DIMMED = "FF6A6B70"  # a setting that has no effect while the one it needs is off
 REDRAW_FRAME = 0.05  # long enough for Kodi to draw a frame
 LISTS = TILES + (L.CHANNELS, L.SETTINGS)  # what keeps its place when a page is loaded again
+NO_DIALOG = 9999  # what Kodi answers where no dialog is in front
 
 
 class Left(Exception):
@@ -46,6 +47,9 @@ class Window(xbmcgui.WindowXML):
     closing = None  # set once the window closes: a thread of its own then leaves its controls alone
     played_from = None  # the list that had focus when playback started
     selected = None  # the last known selected item of each list (see position)
+    seen_tile = None  # the focused tile as it was last seen (see focused_tile)
+    noted_focus = window_id = None
+    behind = False  # whether a menu or box is in front
     badged = None  # (list, position) of the focused running recording, whose picture and badge the window draws
     overlay_picture = None  # the picture the window draws over it
 
@@ -58,6 +62,7 @@ class Window(xbmcgui.WindowXML):
             threading.Thread(target=self.refresh, args=(1.5,), daemon=True).start()
             return
         self.ready = True
+        self.window_id = xbmcgui.getCurrentWindowId()  # this window, active as it opens
         self.closing = threading.Event()
         # a page is loaded from Kodi's thread (a click) and, after playback, from a thread of its own: one at a time
         self.loading = threading.RLock()
@@ -98,7 +103,7 @@ class Window(xbmcgui.WindowXML):
             page, query = "search", {"q": text}
         self.setProperty("kodeck.preview", "")
         self.setProperty("kodeck.page", page)
-        self.setProperty("kodeck.nav", NAV.get(page, page))
+        kodi.home().setProperty("kodeck.nav", NAV.get(page, page))  # for the sidebar's layout (see make_skin.ringed)
         self.setProperty("kodeck.empty", "")
         with self.loading:
             self.page, self.query, self.more = page, query, None
@@ -266,11 +271,12 @@ class Window(xbmcgui.WindowXML):
             if index < control.size():
                 self.setting_item(row, control.getListItem(index))
         self.entries[L.SETTINGS] = rows
-        self.redraw_settings()
+        self.redraw()
 
-    def redraw_settings(self):
-        """Kodi draws again only what it saw change, and a changed item isn't seen: the rows would show what they were
-        until the next key. The clear cover over them, hidden for a frame, is."""
+    def redraw(self):
+        """Kodi draws again only once it saw something change, and a list's changed item isn't seen: the settings would
+        show what they were until the next key. Nor is a menu's end, whose last faint picture stays. The clear cover over
+        them, hidden for a frame, is."""
         self.setProperty("kodeck.redraw", "1")
         time.sleep(REDRAW_FRAME)
         self.setProperty("kodeck.redraw", "")
@@ -326,6 +332,7 @@ class Window(xbmcgui.WindowXML):
         if self.left():
             raise Left  # while its entries came
         now = int(time.time())
+        self.seen_tile = None
         if self.badged and self.badged[0] == control_id:
             self.badged = None  # the tile it was drawn over is gone; the next look at the focus puts it back
         control = self.getControl(control_id)
@@ -398,8 +405,7 @@ class Window(xbmcgui.WindowXML):
         tile = self.focused_tile()
         entry = tile and tile["entry"]
         live = bool(entry) and items.is_live(entry)
-        focus = self.getFocusId()
-        key = (focus, self.position(focus)) if live else None
+        key = (tile["list"], tile["index"]) if live else None
         if key != self.badged and self.badged:
             self.restore(self.badged, now)
         if not live:
@@ -408,7 +414,7 @@ class Window(xbmcgui.WindowXML):
             self.setProperty("kodeck.focuslive", "")
             return
         if key != self.badged:
-            item = self.getControl(focus).getListItem(key[1])
+            item = self.getControl(key[0]).getListItem(key[1])
             item.setProperty("statesize", "")
             item.setProperty("live", "")
             inset = L.RING + L.BADGE_INSET
@@ -453,6 +459,7 @@ class Window(xbmcgui.WindowXML):
                 if entries[index]["id"] not in running:
                     control.removeItem(index)
                     del entries[index]
+                    self.seen_tile = None
                     if self.badged and self.badged[0] == control_id:
                         self.badged = None  # positions moved; the next look at the focus finds it again
             known = {e["id"] for e in entries}
@@ -589,22 +596,46 @@ class Window(xbmcgui.WindowXML):
 
     # -- the focused tile's preview
 
+    def in_front(self):
+        """Whether nothing is in front of this window: a menu or box, another window."""
+        return xbmcgui.getCurrentWindowDialogId() == NO_DIALOG and self.window_id in (None, xbmcgui.getCurrentWindowId())
+
     def focused_tile(self):
-        """Where the focused tile is and what it shows, for its preview; None while no recording's tile has focus."""
-        focus = self.getFocusId()
-        entry = self.focused_entry()
-        if not entry or xbmc.getCondVisibility("Player.HasVideo"):
+        """Where the focused tile is and what it shows, for its preview; None while no recording's tile has focus. Kodi
+        answers where a list's selected item is for what is in front only: behind a menu the tile is what it was."""
+        if xbmc.getCondVisibility("Player.HasVideo"):
             return None
-        if focus in self.rows:
-            # where the focused tile is among the visible ones; the row scrolls only at its edges
-            position = int(xbmc.getInfoLabel("Container(%d).Position" % focus) or 0)
-            clip = L.PREVIEW_ROW
-            x, y = L.CONTENT_X + position * L.ROW_ITEM_WIDTH, L.row_y(self.rows.index(focus)) + L.ROW_HEADER
+        if not self.in_front():
+            self.behind = True
         else:
-            column = int(xbmc.getInfoLabel("Container(%d).Column" % L.GRID) or 0)
-            row = int(xbmc.getInfoLabel("Container(%d).Row" % L.GRID) or 0)
-            clip, (x, y) = L.PREVIEW_GRID, L.grid_position(column, row)
-        return {"clip": clip, "x": x - L.RING, "y": y - L.RING, "entry": entry}
+            if self.behind:
+                self.behind = False
+                self.redraw()
+            focus = self.getFocusId()
+            if self.noted_focus != focus:
+                self.noted_focus = focus
+                kodi.home().setProperty("kodeck.focus", str(focus))  # which list keeps its ring behind a menu
+            entry = self.focused_entry()
+            if entry and focus in self.rows:
+                # where the focused tile is among the visible ones; the row scrolls only at its edges
+                self.see(focus, entry, L.PREVIEW_ROW, "Position")
+            elif entry and focus == L.GRID:
+                self.see(focus, entry, L.PREVIEW_GRID, "Column", "Row")
+            else:
+                self.seen_tile = None
+        return self.seen_tile
+
+    def see(self, focus, entry, clip, *asked):
+        """Notes where the focused tile is."""
+        places = [xbmc.getInfoLabel("Container(%d).%s" % (focus, name)) for name in asked]
+        if not all(places):
+            return  # a menu opened just now
+        if clip == L.PREVIEW_ROW:
+            x, y = L.CONTENT_X + int(places[0]) * L.ROW_ITEM_WIDTH, L.row_y(self.rows.index(focus)) + L.ROW_HEADER
+        else:
+            x, y = L.grid_position(int(places[0]), int(places[1]))
+        self.seen_tile = {"clip": clip, "x": x - L.RING, "y": y - L.RING, "entry": entry, "list": focus,
+                          "index": self.selected.get(focus, 0)}
 
     def show_frame(self, tile, path):
         """Shows a frame (a picture of its own, see sheets.py) over the focused tile."""
@@ -759,5 +790,7 @@ def open_window(client):
         window.preview.stopped.set()
         window.states.stopped.set()
         window.pictures.stop()
+    for name in ("kodeck.nav", "kodeck.focus"):
+        kodi.home().clearProperty(name)
     kodi.clear_toast()
     del window

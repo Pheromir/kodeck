@@ -50,6 +50,8 @@ class State:
         self.temp = tempfile.mkdtemp(prefix="kodeck-test-")
         self.dialog = None
         self.windows = []  # those opened, the one in front last
+        self.kodi_dialog = 9999  # Kodi's own dialog in front (its power menu, say), 9999 for none
+        self.places = {}  # where a list's selected item is on the screen: {(list, "Position", "Column" or "Row"): it}
         self.player = {"time": 0.0, "total": 0.0, "playing": True, "paused": False, "seeks": [], "stops": 0,
                        "subtitles": False}
         self.frame = None  # what RenderCapture hands out: (BGRA bytes, aspect), None for nothing
@@ -444,11 +446,13 @@ def _builtin(command, wait=False):
 def _info_label(label):
     if label == "System.FriendlyName":
         return "LibreELEC"
-    asked = re.match(r"Container\((\d+)\)\.CurrentItem$", label)
+    asked = re.match(r"Container\((\d+)\)\.(CurrentItem|Position|Column|Row)$", label)
     in_front = next((window for window in reversed(state.windows) if not window.closed.is_set()), None)
-    if asked and in_front is not None and int(asked.group(1)) in in_front.controls:
+    if state.kodi_dialog != 9999 or not asked or in_front is None or int(asked.group(1)) not in in_front.controls:
+        return ""  # Kodi answers for what is in front only
+    if asked.group(2) == "CurrentItem":
         return str(in_front.controls[int(asked.group(1))].selected + 1)
-    return ""
+    return str(state.places.get((int(asked.group(1)), asked.group(2)), 0))
 
 
 def _rpc(request):
@@ -479,7 +483,7 @@ def install():
         "xbmcgui", ListItem=ListItem, Dialog=Dialog, Window=Window, WindowXMLDialog=WindowXMLDialog, WindowXML=WindowXML,
         NOTIFICATION_INFO="info", NOTIFICATION_ERROR="error", ACTION_PREVIOUS_MENU=10, ACTION_NAV_BACK=92,
         ACTION_MOVE_LEFT=1, ACTION_MOVE_RIGHT=2, ACTION_MOVE_UP=3, ACTION_MOVE_DOWN=4,
-        getCurrentWindowId=lambda: state.window_id,
+        getCurrentWindowId=lambda: state.window_id, getCurrentWindowDialogId=lambda: state.kodi_dialog,
     )
     _module(
         "xbmcplugin", SORT_METHOD_UNSORTED=0, SORT_METHOD_LABEL_IGNORE_THE=2,

@@ -106,7 +106,7 @@ class Keyboard(xbmcgui.WindowXMLDialog):
 
     def show_text(self):
         """Kodi would draw the changed text only with the next key; the clear cover over it, hidden for a frame, has
-        it drawn now (see gui.Window.redraw_settings)."""
+        it drawn now (see gui.Window.redraw)."""
         self.getControl(L.KEYBOARD_FIELD).setLabel(entry.shown(self.text))
         self.setProperty("kodeck.redraw", "1")
         time.sleep(REDRAW_FRAME)

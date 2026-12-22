@@ -45,6 +45,7 @@ class Window(xbmcgui.WindowXML):
     ready = False
     closing = None  # set once the window closes: a thread of its own then leaves its controls alone
     played_from = None  # the list that had focus when playback started
+    selected = None  # the last known selected item of each list (see position)
     badged = None  # (list, position) of the focused running recording, whose picture and badge the window draws
     overlay_picture = None  # the picture the window draws over it
 
@@ -61,6 +62,7 @@ class Window(xbmcgui.WindowXML):
         # a page is loaded from Kodi's thread (a click) and, after playback, from a thread of its own: one at a time
         self.loading = threading.RLock()
         self.entries = {}
+        self.selected = {}
         self.live_pictures = {}  # a running recording's id: its latest picture, a local file (see States)
         self.rows = []
         self.page, self.query, self.more = None, {}, None
@@ -121,7 +123,7 @@ class Window(xbmcgui.WindowXML):
         self.played_from = None
         try:
             with self.loading:
-                positions = {cid: self.getControl(cid).getSelectedPosition() for cid in LISTS}
+                positions = {cid: self.position(cid) for cid in LISTS}
                 self.load(len(self.entries.get(L.GRID) or []))
                 for cid, position in positions.items():
                     if position > 0:
@@ -132,6 +134,7 @@ class Window(xbmcgui.WindowXML):
             kodi.log("Refreshing %s failed: %s" % (self.page, e), xbmc.LOGWARNING)
             return
         if focus in LISTS and self.getControl(focus).size():
+            kodi.when_shown(focus)
             self.setFocusId(focus)
 
     def load(self, listed=0):
@@ -167,7 +170,7 @@ class Window(xbmcgui.WindowXML):
             self.fill(row, entries)
             self.getControl(header).setLabel(kodi.t(string_id))
             if entries:
-                self.getControl(group).setPosition(L.CONTENT_X, L.row_y(len(self.rows)))
+                self.setProperty("kodeck.at.%d" % group, L.spot(0, L.row_y(len(self.rows))))
                 self.rows.append(row)
         if not self.rows:
             self.setProperty("kodeck.empty", kodi.t(30024))
@@ -268,10 +271,9 @@ class Window(xbmcgui.WindowXML):
     def redraw_settings(self):
         """Kodi draws again only what it saw change, and a changed item isn't seen: the rows would show what they were
         until the next key. The clear cover over them, hidden for a frame, is."""
-        cover = self.getControl(L.SETTINGS_REDRAW)
-        cover.setVisible(False)
+        self.setProperty("kodeck.redraw", "1")
         time.sleep(REDRAW_FRAME)
-        cover.setVisible(True)
+        self.setProperty("kodeck.redraw", "")
 
     @staticmethod
     def dropdown_anchor():
@@ -397,7 +399,7 @@ class Window(xbmcgui.WindowXML):
         entry = tile and tile["entry"]
         live = bool(entry) and items.is_live(entry)
         focus = self.getFocusId()
-        key = (focus, self.getControl(focus).getSelectedPosition()) if live else None
+        key = (focus, self.position(focus)) if live else None
         if key != self.badged and self.badged:
             self.restore(self.badged, now)
         if not live:
@@ -410,7 +412,7 @@ class Window(xbmcgui.WindowXML):
             item.setProperty("statesize", "")
             item.setProperty("live", "")
             inset = L.RING + L.BADGE_INSET
-            self.getControl(L.FOCUS_BADGE).setPosition(tile["x"] + inset, tile["y"] + inset)
+            self.setProperty("kodeck.at.badge", L.spot(tile["x"] + inset, tile["y"] + inset))
             self.badged, self.overlay_picture = key, None
         state = items.state_text(entry, now, kodi.t)
         self.setProperty("kodeck.focusstate", state or "")
@@ -419,9 +421,7 @@ class Window(xbmcgui.WindowXML):
         picture = self.live_pictures.get(entry["id"])
         # the preview's thread clears the clip whenever the focus moves: put it back
         if picture and (picture != self.overlay_picture or self.getProperty("kodeck.preview") != str(tile["clip"])):
-            self.getControl(L.PREVIEW_IMAGE[tile["clip"]]).setImage(picture, False)
-            self.getControl(tile["clip"]).setPosition(tile["x"], tile["y"])
-            self.setProperty("kodeck.preview", str(tile["clip"]))
+            self.show_frame(tile, picture)
             self.overlay_picture = picture
 
     def restore(self, key, now):
@@ -477,24 +477,37 @@ class Window(xbmcgui.WindowXML):
 
     def focus_content(self):
         if self.page == "home" and self.rows:
-            self.setFocusId(self.rows[0])
+            target = self.rows[0]
         elif self.page == "channels" and self.getControl(L.CHANNELS).size():
-            self.setFocusId(L.CHANNELS)
+            target = L.CHANNELS
         elif self.page == "settings":
             control = self.getControl(L.SETTINGS)
             rows = self.entries.get(L.SETTINGS) or []
-            control.selectItem(settings_page.step_past_headings(rows, control.getSelectedPosition(), 1))
-            self.setFocusId(L.SETTINGS)
+            control.selectItem(settings_page.step_past_headings(rows, max(0, self.position(L.SETTINGS)), 1))
+            target = L.SETTINGS
         elif self.page not in ("home", "channels") and self.getControl(L.GRID).size():
-            self.setFocusId(L.GRID)
+            target = L.GRID
         else:
-            self.setFocusId(L.SIDEBAR_LIST)
+            target = L.SIDEBAR_LIST
+        # Kodi gives no focus to what it doesn't show yet: a page just opened takes a frame
+        kodi.when_shown(target)
+        self.setFocusId(target)
+
+    def position(self, control_id):
+        """Which item of a list is selected, -1 where it has none (see layout.spot for why the list isn't asked). Kodi
+        answers for the window in front only: while that is another, what it last was."""
+        if not self.getControl(control_id).size():
+            return -1
+        found = kodi.selected(control_id)
+        if found >= 0:
+            self.selected[control_id] = found
+        return self.selected.get(control_id, 0)
 
     def focused_entry(self):
         focus = self.getFocusId()
         if focus not in TILES:
             return None
-        position = self.getControl(focus).getSelectedPosition()
+        position = self.position(focus)
         entries = self.entries.get(focus) or []
         return entries[position] if 0 <= position < len(entries) else None
 
@@ -509,12 +522,11 @@ class Window(xbmcgui.WindowXML):
             self.focus_content()
         elif action_id in (xbmcgui.ACTION_MOVE_UP, xbmcgui.ACTION_MOVE_DOWN) and focus == L.SETTINGS:
             # a group's heading is no setting: the focus passes it
-            control = self.getControl(L.SETTINGS)
             step = -1 if action_id == xbmcgui.ACTION_MOVE_UP else 1
-            rows = self.entries.get(L.SETTINGS) or []
-            position = settings_page.step_past_headings(rows, control.getSelectedPosition(), step)
-            if position != control.getSelectedPosition():
-                control.selectItem(position)
+            before = self.position(L.SETTINGS)
+            position = settings_page.step_past_headings(self.entries.get(L.SETTINGS) or [], before, step)
+            if position != before:
+                self.getControl(L.SETTINGS).selectItem(position)
         elif action_id in (xbmcgui.ACTION_MOVE_UP, xbmcgui.ACTION_MOVE_DOWN) and focus in self.rows:
             step = -1 if action_id == xbmcgui.ACTION_MOVE_UP else 1
             index = self.rows.index(focus) + step
@@ -525,7 +537,7 @@ class Window(xbmcgui.WindowXML):
             resume = items.resume(entry, int(time.time()))
             self.play(entry, resume[0] if resume else None)
         elif focus == L.GRID and self.more and action_id == xbmcgui.ACTION_MOVE_DOWN:
-            if self.getControl(L.GRID).getSelectedPosition() >= len(self.entries[L.GRID]) - 2 * L.GRID_COLUMNS:
+            if self.position(L.GRID) >= len(self.entries[L.GRID]) - 2 * L.GRID_COLUMNS:
                 try:
                     with self.loading:
                         self.fetch(self.load_more)
@@ -536,16 +548,16 @@ class Window(xbmcgui.WindowXML):
 
     def onClick(self, control_id):
         if control_id == L.SIDEBAR_LIST:
-            self.open_page(self.getControl(L.SIDEBAR_LIST).getSelectedItem().getProperty("page"))
+            self.open_page(PAGES[self.position(L.SIDEBAR_LIST)][0])
         elif control_id in TILES:
             entry = self.focused_entry()
             if entry:
                 self.open_detail(entry)
         elif control_id == L.CHANNELS:
-            channel = self.entries[L.CHANNELS][self.getControl(L.CHANNELS).getSelectedPosition()]
+            channel = self.entries[L.CHANNELS][self.position(L.CHANNELS)]
             self.open_page("channel", login=channel["login"], name=channel["name"])
         elif control_id == L.SETTINGS:
-            self.change_setting(self.getControl(L.SETTINGS).getSelectedPosition())
+            self.change_setting(self.position(L.SETTINGS))
 
     def open_detail(self, entry):
         try:
@@ -596,9 +608,9 @@ class Window(xbmcgui.WindowXML):
 
     def show_frame(self, tile, path):
         """Shows a frame (a picture of its own, see sheets.py) over the focused tile."""
-        self.getControl(L.PREVIEW_IMAGE[tile["clip"]]).setImage(path, False)
+        self.setProperty("kodeck.frame", path)
         if self.getProperty("kodeck.preview") != str(tile["clip"]):
-            self.getControl(tile["clip"]).setPosition(tile["x"], tile["y"])
+            self.setProperty("kodeck.at.tile", L.spot(tile["x"], tile["y"]))
             self.setProperty("kodeck.preview", str(tile["clip"]))
 
 

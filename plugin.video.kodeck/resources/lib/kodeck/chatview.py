@@ -4,7 +4,8 @@ newest at the bottom, with its emotes (emotes.py fetches them, chatlines.py make
 Kodi can't put a picture into a label, nor place a list item's parts where its text leaves room: the chat is a group
 of labels, one a line, with pictures over the blanks its emotes leave (`Board`). Every call from Python to Kodi waits
 for the frame Kodi is drawing, which weak devices feel: new lines take a free label and pictures below the last line
-and the group moves up by as much, and what was there before isn't touched."""
+and the group moves up by as much, and what was there before isn't touched. All of it goes to the window's XML as
+properties (see layout.spot)."""
 
 import json
 import os
@@ -38,19 +39,15 @@ def fetch_picture(url):
 
 
 class Board:
-    """The chat's lines in a group that moves up as lines come (see the module's text). `control(id)` gives the
-    player's controls; the group's lines start at `origin` (x, y), `rows` many of `height` pixels."""
+    """The chat's lines in a group that moves up as lines come (see the module's text). `put(name, value)` sets a
+    property of the player's window; it shows `rows` lines. Lines are counted on as they come, and line `n` has label
+    `n % ring`: one label more than there are lines, so that a new one is free. How the XML makes places of the counts
+    is in layout.chat_scrolled and layout.chat_emote."""
 
-    def __init__(self, control, origin, rows, height, emote_slots=L.CHAT_EMOTE_SLOTS):
-        self.control, self.origin, self.height = control, origin, height
-        self.labels = list(range(L.OSD_CHAT_LINES, L.OSD_CHAT_LINES + rows + 1))
-        self.pictures = list(range(L.OSD_CHAT_EMOTES, L.OSD_CHAT_EMOTES + emote_slots))
-        self.hidden = set()
-        # where the window's XML puts them (see make_skin.osd_window): what is right already isn't set again
-        self.rows = {label: i for i, label in enumerate(self.labels)}
-        self.widths = dict.fromkeys(self.pictures, L.CHAT_EMOTE)
-        self.shown = []  # [key, row, label, pictures, line], top to bottom
-        self.top = 0  # the row at the group's top: rows count on while lines come, and start at 0 again
+    def __init__(self, put, rows, emote_slots=L.CHAT_EMOTE_SLOTS):
+        self.put, self.ring = put, rows + 1
+        self.free = list(range(emote_slots))
+        self.shown = []  # [key, its count, pictures, line], top to bottom
         self.short = False  # whether pictures ran out (logged once)
 
     def show(self, rows):
@@ -68,80 +65,54 @@ class Board:
         for row in old[:gone] + old[gone + len(rows):]:
             self.release(row)
         kept = old[gone:gone + len(rows)]
-        top = kept[0][1] if kept else 0
-        if top != self.top:
-            # before the new rows, so that they are drawn where they stay, inside the panel
-            self.control(L.OSD_CHAT).setPosition(self.origin[0], self.origin[1] - top * self.height)
-            self.top = top
+        # before the new rows, so that they are drawn where they stay, inside the panel
+        self.put("kodeck.chat.at", L.chat_scrolled(kept[0][1] if kept else 0, self.ring))
         for row, (key, line) in zip(kept, rows):
             row[0] = key
-            if row[4] != line:
+            if row[3] != line:
                 self.place(row, line)
-        number = kept[-1][1] + 1 if kept else 0
+        count = kept[-1][1] + 1 if kept else 0
         for key, line in rows[len(kept):]:
-            row = [key, number, self.labels.pop(0), [], None]
-            if self.rows[row[2]] != number:
-                self.control(row[2]).setPosition(0, number * self.height)
-                self.rows[row[2]] = number
+            row = [key, count, [], None]
             self.place(row, line)
             kept.append(row)
-            number += 1
+            count += 1
         self.shown = kept
 
     def place(self, row, line):
         """Writes a row's text and puts its emotes' pictures, using the pictures it has first."""
-        label, pictures, before = row[2], row[3], row[4]
-        if before is None or before.label != line.label:
-            self.control(label).setLabel(line.label)
-        self.unhide(label)
-        earlier = before.emotes if before is not None else []
+        count, pictures = row[1], row[2]
+        self.put("kodeck.chat.line%d" % (count % self.ring), line.label)
         used = []
-        for i, (x, width, height, path) in enumerate(line.emotes):
-            if i < len(pictures):
-                picture = pictures[i]
-            elif self.pictures:
-                picture = self.pictures.pop(0)
+        for x, width, height, path in line.emotes:
+            if pictures:
+                picture = pictures.pop(0)
+            elif self.free:
+                picture = self.free.pop(0)
             else:
                 if not self.short:
                     kodi.log("Chat: more emotes than pictures to show them", xbmc.LOGINFO)
                     self.short = True
                 break
-            if i >= len(earlier) or i >= len(pictures) or earlier[i] != (x, width, height, path):
-                control = self.control(picture)
-                control.setImage(path, False)
-                if self.widths[picture] != width:
-                    control.setWidth(width)
-                    self.widths[picture] = width
-                # the skin's picture is CHAT_EMOTE high and keeps a picture's shape: a smaller one (a badge) is
-                # drawn in its middle, so the box, not the picture, is what centres on the line
-                control.setPosition(x, row[1] * self.height + (self.height - L.CHAT_EMOTE) // 2)
-            self.unhide(picture)
+            self.put("kodeck.chat.emote%d.at" % picture, L.chat_emote(x, height, count, self.ring))
+            self.put("kodeck.chat.emote%d" % picture, path)
             used.append(picture)
-        for picture in pictures[len(used):]:
-            self.hide(picture)
-            self.pictures.append(picture)
-        row[3], row[4] = used, line
+        self.hide(pictures)
+        row[2], row[3] = used, line
 
     def release(self, row):
-        for control_id in [row[2]] + row[3]:
-            self.hide(control_id)
-        self.labels.append(row[2])
-        self.pictures.extend(row[3])
+        self.put("kodeck.chat.line%d" % (row[1] % self.ring), "")
+        self.hide(row[2])
 
-    def hide(self, control_id):
-        if control_id not in self.hidden:
-            self.control(control_id).setVisible(False)
-            self.hidden.add(control_id)
-
-    def unhide(self, control_id):
-        if control_id in self.hidden:
-            self.control(control_id).setVisible(True)
-            self.hidden.discard(control_id)
+    def hide(self, pictures):
+        for picture in pictures:
+            self.put("kodeck.chat.emote%d" % picture, "")
+        self.free += pictures
 
 
 class Chat:
-    """The player's `window` gives its `client`, `entry`, `frame`, `worker`, `getControl` and `set`, whether the
-    recording still runs (`live`) and how far it goes so far (`recorded`)."""
+    """The player's `window` gives its `client`, `entry`, `frame`, `worker` and `set`, whether the recording still
+    runs (`live`) and how far it goes so far (`recorded`)."""
 
     def __init__(self, window):
         self.window = window
@@ -245,7 +216,7 @@ class Chat:
             rows = more + rows
         rows = rows[-window.frame.chat_lines:]
         if self.board is None:
-            self.board = Board(window.getControl, (L.CHAT_LEFT, L.CHAT_TOP), window.frame.chat_lines, L.CHAT_LINE)
+            self.board = Board(window.set, window.frame.chat_lines)
         if rows:
             window.set("kodeck.chatnote", "")  # before the lines: Kodi takes a frame for each step, and shows both
         self.board.show(rows)

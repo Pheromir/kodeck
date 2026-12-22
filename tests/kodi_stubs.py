@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import types
+from xml.etree import ElementTree
 
 PLUGIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugin.video.kodeck")
 
@@ -48,6 +49,7 @@ class State:
         self.log = []
         self.temp = tempfile.mkdtemp(prefix="kodeck-test-")
         self.dialog = None
+        self.windows = []  # those opened, the one in front last
         self.player = {"time": 0.0, "total": 0.0, "playing": True, "paused": False, "seeks": [], "stops": 0,
                        "subtitles": False}
         self.frame = None  # what RenderCapture hands out: (BGRA bytes, aspect), None for nothing
@@ -201,27 +203,20 @@ class Window:
 
 
 class Control:
+    """Without what Kodi's have too but Kodeck must not use (see layout.spot): setPosition, getSelectedPosition …"""
+
     def __init__(self):
-        self.label, self.image, self.visible = "", None, True
-        self.items, self.selected, self.percent, self.position = [], 0, 0.0, (0, 0)
+        self.label = ""
+        self.items, self.selected, self.percent = [], 0, 0.0
 
     def setLabel(self, label):
         self.label = label
-
-    def setImage(self, image, use_cache=True):
-        self.image = image
 
     def setPercent(self, percent):
         self.percent = percent
 
     def setHeight(self, height):
         self.height = height
-
-    def setWidth(self, width):
-        self.width = width
-
-    def setPosition(self, x, y):
-        self.position = (x, y)
 
     def reset(self):
         self.items, self.selected = [], 0
@@ -238,12 +233,6 @@ class Control:
     def selectItem(self, position):
         self.selected = position
 
-    def getSelectedPosition(self):
-        return self.selected
-
-    def getSelectedItem(self):
-        return self.items[self.selected] if 0 <= self.selected < len(self.items) else None
-
     def getListItem(self, index):
         return self.items[index]
 
@@ -252,18 +241,89 @@ class Control:
         if self.selected > index or self.selected >= len(self.items):
             self.selected = max(0, self.selected - 1)
 
-    def setVisible(self, visible):
-        self.visible = visible
+
+class Drawn:
+    """What a window's XML makes of its properties: each label and picture that shows, and where it is."""
+
+    def __init__(self, xml, properties):
+        path = os.path.join(PLUGIN, "resources", "skins", "default", "1080i", xml)
+        self.properties = {key.lower(): value for key, value in properties.items()}
+        self.labels, self.images = [], []  # (left, top, width, height, text or path), in the order they are drawn
+        for control in _tree(path).find("controls"):
+            self.walk(control, 0.0, 0.0, 1.0)
+
+    def value(self, name):
+        return str(self.properties.get(name.lower(), ""))
+
+    def holds(self, condition):
+        """A condition of the window's own properties; any other (what has focus, say) holds."""
+        for alternative in condition.split(" | "):
+            if all(self.one(part.strip()) for part in alternative.split(" + ")):
+                return True
+        return False
+
+    def one(self, part):
+        negated, part = part.startswith("!"), part.lstrip("!")
+        found = re.match(r"String\.(\w+)\(Window\.Property\(([^)]+)\)(?:,([^)]*))?\)$", part)
+        if not found:
+            return True
+        value, asked = self.value(found.group(2)), (found.group(3) or "").lower()
+        return negated != {"IsEmpty": not value, "IsEqual": value.lower() == asked,
+                           "Contains": asked in value.lower()}[found.group(1)]
+
+    def text(self, node):
+        return re.sub(r"\$INFO\[Window\.Property\(([^)]+)\)\]", lambda m: self.value(m.group(1)), node.text or "") \
+            if node is not None else ""
+
+    def walk(self, control, x, y, size):
+        if not all(self.holds(v.text) for v in control.findall("visible")):
+            return
+        number = lambda tag: float(control.findtext(tag) or 0)  # noqa: E731
+        left, top = number("left"), number("top")
+        shift = [0.0, 0.0]
+        for animation in control.findall("animation"):
+            if animation.text != "Conditional" or not self.holds(animation.get("condition")):
+                continue
+            if animation.get("effect") == "slide":
+                right, down = animation.get("end").split(",")
+                shift = [shift[0] + int(right), shift[1] + int(down)]
+            elif animation.get("effect") == "zoom":
+                about = [float(n) for n in animation.get("center").split(",")]
+                size = float(animation.get("end")) / 100
+                left, top = about[0] + (left - about[0]) * size, about[1] + (top - about[1]) * size
+        x, y = x + left + shift[0], y + top + shift[1]
+        shown = (round(x, 1), round(y, 1), round(number("width") * size, 1), round(number("height") * size, 1))
+        if control.get("type") == "group":
+            for child in control.findall("control"):
+                self.walk(child, x, y, size)
+        elif control.get("type") == "label" and self.text(control.find("label")):
+            self.labels.append(shown + (self.text(control.find("label")),))
+        elif control.get("type") == "image" and self.text(control.find("texture")):
+            self.images.append(shown + (self.text(control.find("texture")),))
 
 
-def placed(control, control_id):
-    """A control where the windows' XML puts it: the player's chat relies on where its lines are."""
+_trees = {}
+
+
+def _tree(path):
+    if path not in _trees:
+        _trees[path] = ElementTree.parse(path).getroot()
+    return _trees[path]
+
+
+def chat_drawn(theater, properties):
+    """The chat's lines and its emotes' pictures as the player shows them, from the lines' left and top: each
+    `(left, top, text)` and `(left, top, height, path)`, top to bottom."""
     from kodeck import layout as L
-    if L.OSD_CHAT_LINES <= control_id < L.OSD_CHAT_EMOTES:
-        control.position = (0, (control_id - L.OSD_CHAT_LINES) * L.CHAT_LINE)
-    elif L.OSD_CHAT_EMOTES <= control_id < L.OSD_CHAT_EMOTES + L.CHAT_EMOTE_SLOTS:
-        control.width = L.CHAT_EMOTE
-    return control
+    frame = L.THEATER if theater else L.OVERLAY
+    left, top = frame.chat[0] + L.CHAT_LEFT, frame.chat[1] + L.CHAT_TOP
+    drawn = Drawn("script-kodeck-%s.xml" % ("theater" if theater else "osd"), dict(properties, **{"kodeck.chat": "1"}))
+    texts = {str(value) for key, value in properties.items() if key.startswith("kodeck.chat.line") and value}
+    paths = {str(value) for key, value in properties.items()
+             if key.startswith("kodeck.chat.emote") and not key.endswith(".at") and value}
+    return (sorted((label[0] - left, label[1] - top, label[4]) for label in drawn.labels
+                   if label[4] in texts and label[3] == L.CHAT_LINE and label[0] == left),
+            sorted((image[0] - left, image[1] - top, image[3], image[4]) for image in drawn.images if image[4] in paths))
 
 
 class WindowXMLDialog:
@@ -275,9 +335,10 @@ class WindowXMLDialog:
         self.focus = None
         self.closed = threading.Event()
         state.dialog = self
+        state.windows.append(self)
 
     def getControl(self, control_id):
-        return self.controls.setdefault(control_id, placed(Control(), control_id))
+        return self.controls.setdefault(control_id, Control())
 
     def setFocusId(self, control_id):
         self.focus = control_id
@@ -380,6 +441,16 @@ def _builtin(command, wait=False):
         Player().pause()
 
 
+def _info_label(label):
+    if label == "System.FriendlyName":
+        return "LibreELEC"
+    asked = re.match(r"Container\((\d+)\)\.CurrentItem$", label)
+    in_front = next((window for window in reversed(state.windows) if not window.closed.is_set()), None)
+    if asked and in_front is not None and int(asked.group(1)) in in_front.controls:
+        return str(in_front.controls[int(asked.group(1))].selected + 1)
+    return ""
+
+
 def _rpc(request):
     state.rpc.append(json.loads(request))
     return json.dumps({"result": state.rpc_results.get(state.rpc[-1]["method"], "OK")})
@@ -397,9 +468,10 @@ def install():
     _module(
         "xbmc", LOGDEBUG=0, LOGINFO=1, LOGWARNING=2, LOGERROR=3, Monitor=Monitor, Player=Player, RenderCapture=RenderCapture,
         log=lambda message, level=1: state.log.append((level, message)),
-        getInfoLabel=lambda label: "LibreELEC" if label == "System.FriendlyName" else "",
+        getInfoLabel=_info_label,
         ISO_639_1=0, getLanguage=lambda form=None, region=False: getattr(state, "kodi_language", "en"),
-        getCondVisibility=lambda condition: state.conditions.get(condition, False),
+        # what a window shows is there at once
+        getCondVisibility=lambda condition: state.conditions.get(condition, condition.startswith("Control.IsVisible(")),
         executebuiltin=_builtin,
         executeJSONRPC=_rpc,
     )

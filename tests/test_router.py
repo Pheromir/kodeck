@@ -236,7 +236,7 @@ class Linking(RouterTest):
         self.run_route("")
         dialog = self.kodi.dialog
         self.assertEqual(dialog.getControl(10).label, "KQ7F-M2XD")
-        self.assertTrue(dialog.getControl(20).image.endswith("qr-KQ7F-M2XD.png"))
+        self.assertTrue(dialog.getProperty("kodeck.qr").endswith("qr-KQ7F-M2XD.png"))
         self.assertEqual(self.kodi.settings["token"], "new")
         self.assertEqual(json.loads(self.sent("POST", "/api/auth/device")[0][3]), {"name": "Kodi LibreELEC"})
         self.assertEqual(len(self.kodi.directory), 6)

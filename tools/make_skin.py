@@ -23,6 +23,7 @@ WARN = "FFFCD34D"  # Tapedeck's warn colours (dark): its state badges
 WARN_SOFT = "FF2A2009"
 LINK_TEXT = "FFB4B6BC"
 PAGE = "Window.Property(kodeck.page)"
+REDRAWN = "<visible>String.IsEmpty(Window.Property(kodeck.redraw))</visible>"  # a clear cover, hidden for a frame
 
 
 def s(string_id):
@@ -45,6 +46,18 @@ def label(left, top, width, height, text, font, color=TEXT, extra="", control_id
 
 def visible(condition):
     return "<visible>%s</visible>" % condition
+
+
+def slides(name, *steps):
+    """Moves a control by what a window property has in it (see layout.spot): `steps` are (part, right, down)."""
+    return "".join('<animation effect="slide" end="%d,%d" time="0" condition="String.Contains(Window.Property(%s),%s)">'
+                   'Conditional</animation>' % (right, down, name, part) for part, right, down in steps)
+
+
+def at(name, x=True, y=True):
+    """Puts a control where a window property says (layout.spot), from the left, the top or both."""
+    return slides(name, *[("x%x" % bit, 1 << bit, 0) for bit in range(L.SPOT_BITS) if x],
+                  *[("y%x" % bit, 0, 1 << bit) for bit in range(L.SPOT_BITS) if y])
 
 
 def title_labels(left, top, width, extra, focused, container):
@@ -122,11 +135,12 @@ def home():
     rows = []
     width = 1920 - L.CONTENT_X
     for group, header, row in zip(L.ROW_GROUPS, L.ROW_HEADERS, L.ROW_LISTS):
-        # the window places each group (rows without entries are left out)
+        # the window says where each group is (rows without entries are left out)
         rows.append(
             '<control type="group" id="%d"><left>%d</left><top>0</top>%s\n%s\n%s\n</control>' % (
                 group, L.CONTENT_X,
-                visible("String.IsEqual(%s,home) + Integer.IsGreater(Container(%d).NumItems,0)" % (PAGE, row)),
+                visible("String.IsEqual(%s,home) + Integer.IsGreater(Container(%d).NumItems,0)" % (PAGE, row))
+                + at("kodeck.at.%d" % group, x=False),
                 label(0, 0, width - 60, L.ROW_HEADER, "", "font30_title", TEXT, control_id=header),
                 recordings(row, "list", 0, L.ROW_HEADER, width, L.ROW_TILE[1] + L.ROW_TEXT,
                            (L.ROW_ITEM_WIDTH, L.ROW_TILE[1] + L.ROW_TEXT), L.ROW_TILE, "row",
@@ -220,10 +234,10 @@ def settings_page():
         '<textcolor>%s</textcolor><label>$INFO[Container(%d).ListItem.Property(help)]</label>%s</control>'
         % (L.CONTENT_X + w + L.SETTINGS_HELP, L.GRID_TOP + 6, 1920 - (L.CONTENT_X + w + L.SETTINGS_HELP) - 80,
            MUTED, L.SETTINGS, shown),
-        # no visibility of its own: the window shows and hides it (see gui.Window.redraw_settings)
+        # hidden for a frame only (see gui.Window.redraw_settings)
         '<control type="image" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
-        '<texture colordiffuse="00FFFFFF">kodeck-white.png</texture></control>'
-        % (L.SETTINGS_REDRAW, L.CONTENT_X, L.GRID_TOP, w, 1080 - L.GRID_TOP - 40),
+        '<texture colordiffuse="00FFFFFF">kodeck-white.png</texture>%s</control>'
+        % (L.SETTINGS_REDRAW, L.CONTENT_X, L.GRID_TOP, w, 1080 - L.GRID_TOP - 40, REDRAWN),
     ])
 
 
@@ -240,15 +254,16 @@ def value_and_switch(value, switch, value_shown):
 
 def preview(control_id, tile_size, name):
     """A focused tile's preview: a frame (a picture of its own, cut out of its sheet by kodeck/sheets.py) in the
-    tile's rounded shape, and the ring around it; the window moves the group onto the tile."""
+    tile's rounded shape, and the ring around it; the window says where the tile is."""
     w, h = tile_size
     return ('<control type="group" id="%d"><left>0</left><top>0</top>%s'
-            '<control type="image" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
-            '<aspectratio>scale</aspectratio><texture diffuse="kodeck-mask-%s.png"></texture></control>'
+            '<control type="image"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+            '<aspectratio>scale</aspectratio><texture diffuse="kodeck-mask-%s.png">$INFO[Window.Property(kodeck.frame)]'
+            '</texture></control>'
             '<control type="image"><left>0</left><top>0</top><width>%d</width><height>%d</height>'
             '<texture colordiffuse="%s">kodeck-focus-%s.png</texture></control></control>'
-            % (control_id, visible("String.IsEqual(Window.Property(kodeck.preview),%d)" % control_id),
-               L.PREVIEW_IMAGE[control_id], L.RING, L.RING, w, h, name, w + 2 * L.RING, h + 2 * L.RING, ACCENT, name))
+            % (control_id, visible("String.IsEqual(Window.Property(kodeck.preview),%d)" % control_id) + at("kodeck.at.tile"),
+               L.RING, L.RING, w, h, name, w + 2 * L.RING, h + 2 * L.RING, ACCENT, name))
 
 
 def focus_badge():
@@ -260,9 +275,9 @@ def focus_badge():
              label(0, 0, 86, 34, s(30400), "font_flag", TEXT, "<align>center</align><aligny>center</aligny>" + live)]
     parts += state_badges(0, 0, L.ROW_TILE[0] - 2 * L.BADGE_INSET, "Window.Property(kodeck.focusstate)",
                           "Window.Property(kodeck.focusstatesize)")
-    return ('<control type="group" id="%d"><left>0</left><top>0</top>%s\n%s\n</control>'
-            % (L.FOCUS_BADGE, visible("!String.IsEmpty(Window.Property(kodeck.focusstate)) | "
-                                      "String.IsEqual(Window.Property(kodeck.focuslive),true)"), "\n".join(parts)))
+    return ('<control type="group"><left>0</left><top>0</top>%s\n%s\n</control>'
+            % (visible("!String.IsEmpty(Window.Property(kodeck.focusstate)) | "
+                       "String.IsEqual(Window.Property(kodeck.focuslive),true)") + at("kodeck.at.badge"), "\n".join(parts)))
 
 
 def sidebar():
@@ -410,7 +425,7 @@ def detail_window():
                                 visible("Integer.IsGreater(Container(70).NumItems,0)")),
         "chapter": chapter,
         "text": TEXT, "muted": MUTED, "accent": ACCENT, "toast": toast(960),
-        # the boxes get their heights from the skin's font (detail.py): whole lines. A long title goes in a smaller
+        # the boxes get their heights from the skin's font (detail.HEIGHTS): whole lines. A long title goes in a smaller
         # font and is cut to its lines there; a long summary scrolls by
         "scroll": '<autoscroll delay="5000" time="2500" repeat="6000">true</autoscroll>',
     }
@@ -444,6 +459,35 @@ def held_message(frame, prop):
     ])
 
 
+def chat_lines(ring, width):
+    """The chat's lines: `ring` labels, and pictures for their emotes, over the blanks the labels have for them. The
+    player's properties say which is where (kodeck/chatview.py, layout.chat_scrolled and layout.chat_emote)."""
+    line, bits = L.CHAT_LINE, (2 * ring - 1).bit_length()
+    labels = [label(0, i * line, width, line, "$INFO[Window.Property(kodeck.chat.line%d)]" % i, "font10", TEXT,
+                    "<aligny>center</aligny>" + slides("kodeck.chat.at", ("w" + L.DIGITS[i], 0, ring * line)))
+              for i in range(ring)]
+    pictures = []
+    for i in range(L.CHAT_EMOTE_SLOTS):
+        name, top = "kodeck.chat.emote%d" % i, (line - L.CHAT_EMOTE) // 2
+        steps = [("x%x" % bit, 1 << bit, 0) for bit in range(width.bit_length())]
+        steps += [("r%x" % bit, 0, line << bit) for bit in range(bits)]
+        pictures.append(
+            # without a picture nothing of it is looked at
+            '<control type="group">%s<control type="image"><left>0</left><top>%d</top><width>%d</width><height>%d</height>'
+            '<aspectratio align="left">keep</aspectratio><texture>$INFO[Window.Property(%s)]</texture>%s'
+            '<animation effect="slide" end="0,%d" time="0" condition="String.Contains(Window.Property(%s.at),h) + '
+            'String.Contains(Window.Property(kodeck.chat.at),z)">Conditional</animation>'
+            # last, as Kodi applies them from the last to the first: a badge is smaller, in the line's middle
+            '<animation effect="zoom" end="%.3f" center="0,%d" time="0" condition="String.Contains(Window.Property(%s.at),s)">'
+            'Conditional</animation></control></control>'
+            % (visible("!String.IsEmpty(Window.Property(%s))" % name), top, width, L.CHAT_EMOTE, name,
+               slides(name + ".at", *steps), 2 * ring * line, name, 100.0 * L.CHAT_BADGE / L.CHAT_EMOTE,
+               top + L.CHAT_EMOTE // 2, name))
+    return ['<control type="group">%s\n%s\n</control>'
+            % (slides("kodeck.chat.at", *[("%s%x" % (part, bit), 0, -(line << bit)) for bit in range(bits)]),
+               "\n".join(controls)) for part, controls in (("a", labels), ("b", pictures))]
+
+
 def osd_window(theater):
     """Kodeck's player windows (kodeck/osd.py), each showing the video itself: the recording's status at the top, the
     timeline and buttons at the bottom, which fade out rather than hide, so that they keep focus. With the video over
@@ -457,13 +501,7 @@ def osd_window(theater):
     timeline_height = L.OSD_TIMELINE_HEIGHT
     cx, cy, cw, ch = frame.chat
 
-    # the chat's lines: labels, and pictures for their emotes, which the player places (kodeck/chatview.py)
-    lines = [label(0, i * L.CHAT_LINE, cw - 44, L.CHAT_LINE, "", "font10", TEXT, "<aligny>center</aligny>",
-                   L.OSD_CHAT_LINES + i)
-             for i in range(frame.chat_lines + 1)]
-    pictures = ['<control type="image" id="%d"><left>0</left><top>0</top><width>%d</width><height>%d</height>'
-                '<aspectratio>keep</aspectratio><texture></texture></control>'
-                % (L.OSD_CHAT_EMOTES + i, L.CHAT_EMOTE, L.CHAT_EMOTE) for i in range(L.CHAT_EMOTE_SLOTS)]
+    lines, emotes = chat_lines(frame.chat_lines + 1, cw - 44)
     chat = "\n".join([
         '<control type="group"><left>%d</left><top>%d</top>' % (cx, cy),
         "" if theater else visible("String.IsEqual(%s,1)" % prop("kodeck.chat"))
@@ -479,8 +517,7 @@ def osd_window(theater):
         label(24, 300, cw - 48, 120, "$INFO[%s]" % prop("kodeck.chatnote"), "font12", MUTED,
               "<align>center</align><wrapmultiline>true</wrapmultiline>"),
         # as many lines as the window gives it, the newest at the bottom: the group moves up as lines come
-        '<control type="group" id="%d"><left>%d</left><top>%d</top>\n%s\n</control>'
-        % (L.OSD_CHAT, L.CHAT_LEFT, L.CHAT_TOP, "\n".join(lines + pictures)),
+        '<control type="group"><left>%d</left><top>%d</top>\n%s\n%s\n</control>' % (L.CHAT_LEFT, L.CHAT_TOP, lines, emotes),
         '</control>',
     ])
 
@@ -547,7 +584,7 @@ def osd_window(theater):
               "<align>center</align><aligny>center</aligny>" + is_live),
     ]
 
-    knob = L.OSD_KNOB_SIZE
+    knob, ring = L.OSD_KNOB_SIZE, L.OSD_KNOB_RING_SIZE
     controls = [
         # the video itself, in place of Kodi's fullscreen video
         image(0, 0, 1920, 1080, "kodeck-white.png", "FF000000"),
@@ -563,16 +600,12 @@ def osd_window(theater):
         '<control type="progress" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
         '<texturebg colordiffuse="00FFFFFF">kodeck-white.png</texturebg><midtexture colordiffuse="%s">kodeck-white.png'
         '</midtexture></control>' % (L.OSD_PROGRESS, frame.x, frame.track_y, frame.width, L.OSD_TRACK, ACCENT),
-        '<control type="image" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
-        '<texture></texture></control>' % (L.OSD_TIMELINE, frame.x, frame.timeline_y, frame.width, timeline_height),
-        '<control type="image" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
-        '<texture colordiffuse="%s">kodeck-dot.png</texture>%s</control>'
-        % (L.OSD_KNOB_RING, frame.x - L.OSD_KNOB_RING_SIZE // 2, frame.track_y + (L.OSD_TRACK - L.OSD_KNOB_RING_SIZE) // 2,
-           L.OSD_KNOB_RING_SIZE, L.OSD_KNOB_RING_SIZE, ACCENT,
-           visible("Control.HasFocus(%d) + !%s" % (L.OSD_SEEKBAR, seeking))),
-        '<control type="image" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
-        '<texture colordiffuse="%s">kodeck-dot.png</texture></control>'
-        % (L.OSD_KNOB, frame.x - knob // 2, frame.track_y + (L.OSD_TRACK - knob) // 2, knob, knob, TEXT),
+        image(frame.x, frame.timeline_y, frame.width, timeline_height, "$INFO[%s]" % prop("kodeck.timeline")),
+        '<control type="group">' + at("kodeck.at.knob", y=False),
+        image(frame.x - ring // 2, frame.track_y + (L.OSD_TRACK - ring) // 2, ring, ring, "kodeck-dot.png", ACCENT,
+              visible("Control.HasFocus(%d) + !%s" % (L.OSD_SEEKBAR, seeking))),
+        image(frame.x - knob // 2, frame.track_y + (L.OSD_TRACK - knob) // 2, knob, knob, "kodeck-dot.png", TEXT),
+        '</control>',
         # the track has focus through this button over it
         '<control type="button" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
         '<texturefocus></texturefocus><texturenofocus></texturenofocus><label></label><ondown>%d</ondown></control>'
@@ -581,18 +614,15 @@ def osd_window(theater):
         label(frame.x + frame.width - 400, frame.times_y, 400, 36, "$INFO[%s]" % prop("kodeck.remaining"), "font12",
               MUTED, "<align>right</align>"),
         # where a seek goes, and its frame
-        '<control type="image" id="%d"><left>0</left><top>%d</top><width>4</width><height>%d</height>'
-        '<texture colordiffuse="%s">kodeck-white.png</texture>%s</control>'
-        % (L.OSD_CURSOR, frame.timeline_y - 8, timeline_height + 8, TEXT, visible(seeking)),
-        '<control type="group" id="%d"><left>0</left><top>%d</top>%s' % (L.OSD_PREVIEW_GROUP, frame.preview_y,
-                                                                        visible(seeking)),
+        image(frame.x - 2, frame.timeline_y - 8, 4, timeline_height + 8, "kodeck-white.png", TEXT,
+              visible(seeking) + at("kodeck.at.cursor", y=False)),
+        '<control type="group"><left>0</left><top>%d</top>' % frame.preview_y,
+        visible(seeking) + at("kodeck.at.preview", y=False),
         '<control type="image"><left>-4</left><top>-4</top><width>%d</width><height>%d</height>'
         '<texture border="20" colordiffuse="FF000000">kodeck-pill.png</texture></control>'
         % (L.OSD_PREVIEW[0] + 8, L.OSD_PREVIEW[1] + 92),
-        '<control type="image" id="%d"><left>0</left><top>0</top><width>%d</width><height>%d</height>'
-        '<aspectratio>scale</aspectratio><texture></texture>%s</control>'
-        % (L.OSD_PREVIEW_IMAGE, L.OSD_PREVIEW[0], L.OSD_PREVIEW[1],
-           visible("String.IsEqual(%s,1)" % prop("kodeck.previewready"))),
+        image(0, 0, L.OSD_PREVIEW[0], L.OSD_PREVIEW[1], "$INFO[%s]" % prop("kodeck.frame"),
+              extra="<aspectratio>scale</aspectratio>" + visible("String.IsEqual(%s,1)" % prop("kodeck.previewready"))),
         label(0, L.OSD_PREVIEW[1] + 8, L.OSD_PREVIEW[0], 40, "$INFO[%s]" % prop("kodeck.seektime"), "font13", TEXT,
               "<align>center</align>"),
         label(0, L.OSD_PREVIEW[1] + 46, L.OSD_PREVIEW[0], 30, "$INFO[%s]" % prop("kodeck.seekchapter"), "font10", MUTED,
@@ -614,6 +644,9 @@ def osd_window(theater):
 """ % (L.OSD_SEEKBAR, "\n".join(c for c in controls if c))
 
 
+ROWS = "String.IsEqual(Window.Property(kodeck.rows),%d)"  # how many options a box has
+
+
 def dialog(default, controls):
     return """<?xml version="1.0" encoding="UTF-8"?>
 <!-- written by tools/make_skin.py -->
@@ -628,11 +661,10 @@ def dialog(default, controls):
 """ % (default, "\n".join(controls))
 
 
-def pill(left, top, width, height, color, extra="", control_id=None):
-    ident = ' id="%d"' % control_id if control_id else ""
-    return ('<control type="image"%s><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
+def pill(left, top, width, height, color, extra=""):
+    return ('<control type="image"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
             '<texture border="20" colordiffuse="%s">kodeck-pill.png</texture>%s</control>'
-            % (ident, left, top, width, height, color, extra))
+            % (left, top, width, height, color, extra))
 
 
 def toast(middle):
@@ -685,9 +717,10 @@ def message_window():
 
 
 def chooser_window():
-    """Kodeck's list to choose from (kodeck/pickers.py), in the middle of the screen: the dialog gives its background
-    the height of its options and places it, and shows it only then."""
+    """Kodeck's list to choose from (kodeck/pickers.py), in the middle of the screen, as high as its options: there is
+    a background for each number of them. It shows only once that is known (kodeck.placed)."""
     width, row = L.CHOOSER_WIDTH, L.CHOOSER_ROW
+    heights = {count: L.CHOOSER_TOP + count * row + L.CHOOSER_PADDING for count in range(1, L.CHOOSER_SHOWN + 1)}
     inner = width - 2 * L.CHOOSER_PADDING
     container = "Container(%d)" % L.CHOOSER_LIST
     layouts = []
@@ -703,9 +736,12 @@ def chooser_window():
         layouts.append('<%s width="%d" height="%d">\n%s\n</%s>' % (tag, inner, row, "\n".join(parts), tag))
     return dialog(L.CHOOSER_LIST, [
         image(0, 0, 1920, 1080, "kodeck-white.png", "80000000"),
-        '<control type="group" id="%d"><left>0</left><top>0</top>%s' % (
-            L.CHOOSER_GROUP, visible("!String.IsEmpty(Window.Property(kodeck.placed))")),
-        pill(0, 0, width, 200, "FF1C1D21", control_id=L.CHOOSER_BACKGROUND),
+        '<control type="group"><left>%d</left><top>%d</top>%s%s' % (
+            (1920 - width) // 2, (1080 - heights[L.CHOOSER_SHOWN]) // 2,
+            visible("!String.IsEmpty(Window.Property(kodeck.placed))"),
+            "".join('<animation effect="slide" end="0,%d" time="0" condition="%s">Conditional</animation>'
+                    % ((heights[L.CHOOSER_SHOWN] - height) // 2, ROWS % count) for count, height in heights.items())),
+        *[pill(0, 0, width, height, "FF1C1D21", visible(ROWS % count)) for count, height in heights.items()],
         label(L.CHOOSER_PADDING + 28, 0, inner - 240, L.CHOOSER_TOP, "$INFO[Window.Property(kodeck.heading)]",
               "font30_title", TEXT, "<aligny>center</aligny>"),
         # where one is in a list longer than what it shows
@@ -720,8 +756,9 @@ def chooser_window():
 
 
 def choice_window():
-    """Kodeck's dropdown (kodeck/pickers.py): a settings row's options in a box at the row, which the dialog moves
-    there, its background sized to them; it shows the box only then (kodeck.placed), so it never flashes elsewhere first."""
+    """Kodeck's dropdown (kodeck/pickers.py): a settings row's options in a box at the row, as high as they are (a
+    background for each number of them); it shows only once both are known (kodeck.placed), so it never flashes
+    elsewhere first."""
     w, h, pad = L.CHOICE_WIDTH, L.CHOICE_ROW, L.CHOICE_PADDING
     current = "!String.IsEmpty(ListItem.Property(current))"
     layouts = []
@@ -739,9 +776,9 @@ def choice_window():
         layouts.append('<%s width="%d" height="%d">\n%s\n</%s>' % (tag, w - 2 * pad, h, "\n".join(parts), tag))
     return dialog(L.CHOICE_LIST, [
         image(0, 0, 1920, 1080, "kodeck-white.png", "60000000"),
-        '<control type="group" id="%d"><left>0</left><top>0</top>%s' % (
-            L.CHOICE_GROUP, visible("!String.IsEmpty(Window.Property(kodeck.placed))")),
-        pill(0, 0, w, h + 2 * pad, "FF2E2F36", control_id=L.CHOICE_BACKGROUND),
+        '<control type="group"><left>0</left><top>0</top>%s%s' % (
+            visible("!String.IsEmpty(Window.Property(kodeck.placed))"), at("kodeck.at.box")),
+        *[pill(0, 0, w, count * h + 2 * pad, "FF2E2F36", visible(ROWS % count)) for count in range(1, L.CHOICE_MOST + 1)],
         '<control type="list" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
         '<orientation>vertical</orientation><scrolltime>0</scrolltime>\n%s\n</control>'
         % (L.CHOICE_LIST, pad, pad, w - 2 * pad, h * L.CHOICE_MOST, "\n".join(layouts)),
@@ -797,8 +834,7 @@ def keyboard_window():
         *controls,
         # a clear cover over the text, hidden for a frame after a key so that Kodi draws it again (see
         # gui.Window.redraw_settings)
-        '<control type="image" id="%d"><left>50</left><top>106</top><width>%d</width><height>80</height>'
-        '<texture colordiffuse="00FFFFFF">kodeck-white.png</texture></control>' % (L.KEYBOARD_REDRAW, inner),
+        image(50, 106, inner, 80, "kodeck-white.png", "00FFFFFF", REDRAWN),
         '</control>',
     ])
 
@@ -817,12 +853,11 @@ def link_window():
         label(60, 305, 700, 90, "", "font45", TEXT, control_id=L.LINK_CODE),
         label(60, 430, 740, 40, "", "font12", LINK_TEXT, control_id=L.LINK_STATUS),
         pill_button(L.LINK_NEW_CODE, 344, 506, 260, 68, s(30208),
-                    "<onleft>%d</onleft>%s" % (L.LINK_CANCEL, visible("false"))),
+                    "<onleft>%d</onleft>%s" % (L.LINK_CANCEL, visible("!String.IsEmpty(Window.Property(kodeck.expired))"))),
         pill_button(L.LINK_CANCEL, 60, 506, 260, 68, s(30209), "<onright>%d</onright>" % L.LINK_NEW_CODE),
         # twice, as Kodi draws a dialog's pictures a little see-through: the code needs its white
         pill(840, 60, 420, 420, TEXT) * 2,
-        '<control type="image" id="%d"><left>856</left><top>76</top><width>388</width><height>388</height>'
-        '<aspectratio>keep</aspectratio></control>' % L.LINK_QR,
+        image(856, 76, 388, 388, "$INFO[Window.Property(kodeck.qr)]", extra="<aspectratio>keep</aspectratio>"),
         label(840, 500, 420, 40, s(30203), "font12", LINK_TEXT, "<align>center</align>"),
         '</control>',
     ])

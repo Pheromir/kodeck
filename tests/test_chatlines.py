@@ -1,6 +1,7 @@
 import struct
 import time
 import unittest
+from random import Random
 
 from . import kodi_stubs
 
@@ -90,71 +91,99 @@ class Lines(unittest.TestCase):
                          "[COLOR FFFFFFFF][B]ann[/B][/COLOR] [COLOR FF2BB673][B]$5[/B][/COLOR]")
 
 
-class FakeControl(kodi_stubs.Control):
-    def __init__(self, calls):
-        super().__init__()
-        self.calls = calls
-
-    def __getattribute__(self, name):
-        if name.startswith("set"):
-            object.__getattribute__(self, "calls").append(name)
-        return object.__getattribute__(self, name)
-
-
 class BoardTest(unittest.TestCase):
+    """What the player's XML shows of the properties the board sets."""
+
+    theater = False
+
     def setUp(self):
-        self.calls = []
-        self.controls = {}
-        self.board = chatview.Board(lambda i: self.controls.setdefault(i, kodi_stubs.placed(FakeControl(self.calls), i)), (20, 70), 3, 35)
+        self.properties, self.calls = {}, []
+        self.lines = (L.THEATER if self.theater else L.OVERLAY).chat_lines
+        self.board = chatview.Board(self.put, self.lines)
+
+    def put(self, name, value):
+        # as the player's `set`: only what changed goes to Kodi
+        if self.properties.get(name, "") != value:
+            self.properties[name] = value
+            self.calls.append(name)
 
     def shown(self):
-        """The labels on show, by where they are inside the panel."""
-        top = self.controls[L.OSD_CHAT].position[1] - 70 if L.OSD_CHAT in self.controls else 0
-        return sorted((c.position[1] + top, c.label) for i, c in self.controls.items()
-                      if L.OSD_CHAT_LINES <= i < L.OSD_CHAT_EMOTES and c.visible and c.label)
+        labels, emotes = kodi_stubs.chat_drawn(self.theater, self.properties)
+        return [text for _, _, text in sorted(labels, key=lambda label: label[1])], labels, emotes
+
+    def full(self, first=0):
+        """As many lines as the chat shows, from number `first`."""
+        return [(n, Line("Line %d" % n)) for n in range(first, first + self.lines)]
 
     def test_new_lines_touch_only_themselves(self):
         b = Line("B", [(10, 28, 28, "/k.png")])
         self.board.show([("a", Line("A")), ("b", b)])
-        self.assertEqual(self.shown(), [(0, "A"), (35, "B")])
-        emote = self.controls[L.OSD_CHAT_EMOTES]
-        self.assertEqual((emote.position, emote.width, emote.image), ((10, 35 + 3), 28, "/k.png"))
+        _, labels, emotes = self.shown()
+        self.assertEqual(labels, [(0, 0, "A"), (0, 35, "B")])
+        self.assertEqual(emotes, [(10, 35 + 3, 28, "/k.png")])
         self.calls.clear()
         self.board.show([("a", Line("A")), ("b", b), ("c", Line("C"))])
-        self.assertEqual(self.calls, ["setLabel"])  # the new line only: it is where the window has it
-        self.assertEqual(self.shown(), [(0, "A"), (35, "B"), (70, "C")])
-        # a line more than there is room for: the group moves up, the first line's label is hidden
+        self.assertEqual(self.calls, ["kodeck.chat.line2"])  # the new line only
+        self.assertEqual(self.shown()[0], ["A", "B", "C"])
+
+    def test_a_line_more_than_there_is_room_for_moves_the_group(self):
+        self.board.show(self.full())
         self.calls.clear()
-        self.board.show([("b", b), ("c", Line("C")), ("d", Line("D"))])
-        self.assertEqual(self.shown(), [(0, "B"), (35, "C"), (70, "D")])
-        self.assertFalse(self.controls[L.OSD_CHAT_LINES].visible)  # A's label, hidden
-        self.assertTrue(emote.visible)  # B's emote stays
-        # hiding A, moving the group, and D's label (the spare one, never hidden, at its place)
-        self.assertEqual(self.calls, ["setVisible", "setPosition", "setLabel"])
+        self.board.show(self.full(1))
+        texts, labels, _ = self.shown()
+        self.assertEqual(texts, ["Line %d" % n for n in range(1, self.lines + 1)])
+        self.assertEqual([top for _, top, _ in sorted(labels, key=lambda label: label[1])],
+                         [i * L.CHAT_LINE for i in range(self.lines)])
+        # the first line goes, the group moves, and the new one takes the free label, already where it stays
+        self.assertEqual(self.calls, ["kodeck.chat.line0", "kodeck.chat.at", "kodeck.chat.line%d" % self.lines])
+
+    def test_lines_and_emotes_stay_together_for_as_long_as_the_chat_goes_on(self):
+        random = Random(5)
+        rows, number = [], 0
+        for step in range(130):
+            for _ in range(random.choice((1, 1, 1, 2, 3, self.lines + 4 if step % 40 == 39 else 1))):
+                emotes = [(x, 28 + x % 40, random.choice((28, 22)), "/%d-%d.png" % (number, x))
+                          for x in random.sample(range(0, 350), random.choice((0, 0, 1, 2)))]
+                rows.append((number, Line("Line %d" % number, emotes)))
+                number += 1
+            rows = rows[-self.lines:]
+            self.board.show(rows)
+            if step < 90 and step % 3:
+                continue
+            _, labels, emotes = self.shown()
+            self.assertEqual(sorted(labels, key=lambda label: label[1]),
+                             [(0, i * 35, line.label) for i, (_, line) in enumerate(rows)])
+            self.assertEqual(emotes, sorted((x, i * 35 + 3 + (28 - height) // 2, height, path)
+                                            for i, (_, line) in enumerate(rows) for x, _, height, path in line.emotes))
 
     def test_a_line_that_changes_changes_where_it_is(self):
         self.board.show([("a", Line("A")), ("b", Line("Kappa hi")), ("c", Line("C"))])
         self.calls.clear()
         # Kappa's picture came: B is laid out anew, with an emote
         self.board.show([("a", Line("A")), ("b2", Line("      hi", [(0, 28, 28, "/k.png")])), ("c", Line("C"))])
-        self.assertEqual(self.shown(), [(0, "A"), (35, "      hi"), (70, "C")])
-        self.assertEqual(self.calls, ["setLabel", "setImage", "setPosition"])  # nothing hidden
+        self.assertEqual(self.shown()[0], ["A", "      hi", "C"])
+        self.assertEqual(self.calls, ["kodeck.chat.line1", "kodeck.chat.emote0.at", "kodeck.chat.emote0"])
 
     def test_a_jump_writes_over_the_lines_where_they_are(self):
-        self.board.show([("a", Line("A")), ("b", Line("B"))])
+        self.board.show([("a", Line("A", [(0, 28, 28, "/a.png")])), ("b", Line("B"))])
         self.calls.clear()
-        self.board.show([("x", Line("X")), ("y", Line("Y")), ("z", Line("Z"))])
-        self.assertEqual(self.shown(), [(0, "X"), (35, "Y"), (70, "Z")])
-        self.assertNotIn("setVisible", self.calls)
+        self.board.show([("x", Line("X", [(0, 28, 28, "/x.png")])), ("y", Line("Y")), ("z", Line("Z"))])
+        self.assertEqual(self.shown()[0], ["X", "Y", "Z"])
+        # nothing hidden and shown again, nothing moved
+        self.assertEqual(self.calls, ["kodeck.chat.line0", "kodeck.chat.emote0", "kodeck.chat.line1", "kodeck.chat.line2"])
         self.board.show([])
-        self.assertEqual(self.shown(), [])
+        self.assertEqual(self.shown(), ([], [], []))
 
     def test_more_emotes_than_pictures(self):
-        board = chatview.Board(lambda i: self.controls.setdefault(i, kodi_stubs.placed(FakeControl(self.calls), i)), (20, 70), 3, 35,
-                               emote_slots=1)
+        board = chatview.Board(self.put, self.lines, emote_slots=1)
         board.show([("a", Line("A", [(0, 28, 28, "/1"), (40, 28, 28, "/2")]))])
-        self.assertEqual(self.controls[L.OSD_CHAT_EMOTES].image, "/1")
-        self.assertNotIn(L.OSD_CHAT_EMOTES + 1, self.controls)
+        self.assertEqual([path for *_, path in self.shown()[2]], ["/1"])
+        board.show([("b", Line("B", [(40, 28, 28, "/2")]))])
+        self.assertEqual([path for *_, path in self.shown()[2]], ["/2"])
+
+
+class TheaterBoardTest(BoardTest):
+    theater = True
 
 
 class Widths(unittest.TestCase):
@@ -177,12 +206,9 @@ class Window:
         self.entry = {"id": 7, "login": "teosgame", "user_id": "981"}
         self.frame = L.OVERLAY
         self.live = False
-        self.controls, self.values = {}, {}
+        self.values = {}
         self.client = type("Client", (), {"get": lambda client, path, **params: messages})()
         self.worker = type("Now", (), {"submit": lambda worker, key, job: job() or True})()
-
-    def getControl(self, control_id):
-        return self.controls.setdefault(control_id, kodi_stubs.placed(kodi_stubs.Control(), control_id))
 
     def set(self, key, value):
         self.values[key] = value
@@ -205,16 +231,11 @@ class ChatTest(unittest.TestCase):
         window, jobs, seen = Window(messages), [], []
         window.worker = type("Later", (), {"submit": lambda worker, key, job: jobs.append(job)})()
 
-        class Noting(kodi_stubs.Control):
-            def setLabel(self, label):
+        def put(key, value):
+            if key.startswith("kodeck.chat.") and window.values.get(key, "") != value:
                 seen.append(window.values.get("kodeck.chatnote"))
-                super().setLabel(label)
-
-            def setVisible(self, visible):
-                seen.append(window.values.get("kodeck.chatnote"))
-                super().setVisible(visible)
-        window.getControl = lambda control_id: window.controls.setdefault(
-            control_id, kodi_stubs.placed(Noting(), control_id))
+            window.values[key] = value
+        window.set = put
         chat = chatview.Chat(window)
         self.addCleanup(chat.stop)
 
@@ -260,15 +281,14 @@ class ChatTest(unittest.TestCase):
         self.assertEqual(len(shown), 1)
         self.assertNotIn("Kappa", shown[0])
         self.assertTrue(shown[0].endswith(" hi"))
-        picture = window.controls[L.OSD_CHAT_EMOTES]
-        self.assertTrue(picture.visible and picture.image.endswith(".png"))
+        self.assertTrue(window.values["kodeck.chat.emote0"].endswith(".png"))
         self.assertEqual(self.arrived, [self.emotes.TWITCH % ("25", "default")])
 
 
 def lines_of(window):
-    shown = [(c.position[1], c.label) for i, c in window.controls.items()
-             if L.OSD_CHAT_LINES <= i < L.OSD_CHAT_EMOTES and c.visible and c.label]
-    return [label for _, label in sorted(shown)]
+    """The chat's lines as shown, top to bottom."""
+    labels, _ = kodi_stubs.chat_drawn(window.frame is L.THEATER, window.values)
+    return [text for _, _, text in sorted(labels, key=lambda label: label[1])]
 
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + struct.pack(">II", 56, 56) + b"\x08\x06\0\0\0"

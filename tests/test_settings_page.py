@@ -75,7 +75,7 @@ class Page(unittest.TestCase):
         self.window = gui.Window("script-kodeck-main.xml", "", "default", "1080i")
         self.window.client = kodi.client()
         self.window.loading = threading.RLock()
-        self.window.entries, self.window.live_pictures = {}, {}
+        self.window.entries, self.window.live_pictures, self.window.selected = {}, {}, {}
         self.window.page = "settings"
         self.window.load_settings()
         self.list = self.window.getControl(L.SETTINGS)
@@ -103,8 +103,8 @@ class Page(unittest.TestCase):
         item = self.list.getListItem(self.row("osd_chat"))
         self.assertIs(item, before)
         self.assertEqual((item.getProperty("switch"), item.label2), ("kodeck-switch-on.png", "On"))
-        self.assertEqual((self.list.getSelectedPosition(), self.window.getFocusId()), (self.row("osd_chat"), L.SETTINGS))
-        self.assertTrue(self.window.getControl(L.SETTINGS_REDRAW).visible)  # hidden for a frame only
+        self.assertEqual((self.window.position(L.SETTINGS), self.window.getFocusId()), (self.row("osd_chat"), L.SETTINGS))
+        self.assertEqual(self.window.getProperty("kodeck.redraw"), "")  # hidden for a frame only
 
     def test_a_setting_that_has_no_effect_does_not_change(self):
         self.kodi.settings["own_player"] = "false"

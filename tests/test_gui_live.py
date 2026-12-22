@@ -52,7 +52,7 @@ class RunningTiles(unittest.TestCase):
         self.window.client = Client(self.stub.base, token="tok", user_agent=None)
         self.window.loading = threading.RLock()
         self.window.live_pictures = {}
-        self.window.entries = {}
+        self.window.entries, self.window.selected = {}, {}
         self.window.query, self.window.more = {}, None
         self.window.pictures = Pictures()
         self.window.page, self.window.rows = "home", [NOW_ROW]
@@ -69,7 +69,7 @@ class RunningTiles(unittest.TestCase):
         self.assertFalse(self.window.sync_running([recording(2), recording(3)]))
         self.assertEqual([e["id"] for e in self.window.entries[NOW_ROW]], [2, 3])
         self.assertIs(self.row.getListItem(0), kept)
-        self.assertEqual(self.row.getSelectedPosition(), 0)  # still on recording 2
+        self.assertEqual(self.window.position(NOW_ROW), 0)  # still on recording 2
         self.assertEqual(self.window.getFocusId(), NOW_ROW)
 
     def test_home_is_laid_out_anew_when_its_first_row_comes_or_goes(self):
@@ -89,7 +89,7 @@ class RunningTiles(unittest.TestCase):
         self.assertEqual(focused.art, before)
         self.assertEqual(other.art["thumb"], "/tmp/2-a.jpg")
         self.assertEqual(other.getProperty("state"), "Reconnecting")  # its stream away, saved_at passed
-        self.assertEqual(self.window.getControl(L.PREVIEW_IMAGE[L.PREVIEW_ROW]).image, "/tmp/1-a.jpg")
+        self.assertEqual(self.window.getProperty("kodeck.frame"), "/tmp/1-a.jpg")
         self.assertEqual(self.window.getProperty("kodeck.preview"), str(L.PREVIEW_ROW))
         self.assertEqual(self.window.getProperty("kodeck.focuslive"), "true")
 
@@ -126,6 +126,18 @@ class RunningTiles(unittest.TestCase):
         opening.join()
         self.assertEqual([e["id"] for e in self.window.entries[L.GRID]], [1, 2])
         self.assertEqual(self.window.getControl(L.GRID).size(), 2)
+
+    def test_a_page_gets_the_focus_once_kodi_shows_it(self):
+        # Kodi gives none to a list it doesn't show yet, and a page just opened takes a frame
+        shown, focused = [], []
+        self.addCleanup(setattr, gui.kodi.xbmc, "getCondVisibility", gui.kodi.xbmc.getCondVisibility)
+        gui.kodi.xbmc.getCondVisibility = lambda condition: shown.append(condition) or len(shown) > 3
+        self.window.setFocusId = lambda control_id: focused.append((control_id, len(shown)))
+        self.window.page = "library"
+        self.window.fill(L.GRID, [saved(50)])
+        self.window.focus_content()
+        self.assertEqual(focused, [(L.GRID, 4)])
+        self.assertEqual(set(shown), {"Control.IsVisible(%d)" % L.GRID})
 
     def test_the_looks_go_on_after_an_error(self):
         self.addCleanup(setattr, gui, "STATES_SECS", gui.STATES_SECS)

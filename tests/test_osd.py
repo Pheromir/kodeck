@@ -26,10 +26,9 @@ HEAT = {"bucket": 30, "counts": [10] * 120, "paid": [],
 
 
 def chat_lines(dialog):
-    """The chat's lines as shown: its labels with a text, top to bottom where the group puts them."""
-    shown = [(c.position[1], c.label) for i, c in dialog.controls.items()
-             if L.OSD_CHAT_LINES <= i < L.OSD_CHAT_EMOTES and c.visible and c.label]
-    return [label for _, label in sorted(shown)]
+    """The chat's lines as shown, top to bottom."""
+    labels, _ = kodi_stubs.chat_drawn(dialog.theater, dict(dialog.properties))
+    return [text for _, _, text in sorted(labels, key=lambda label: label[1])]
 
 
 def wait_for(condition, timeout=3.0):
@@ -84,6 +83,10 @@ class OsdTest(unittest.TestCase):
     def prop(self, key):
         return self.dialog.getProperty(key)
 
+    def images(self):
+        """The pictures the window shows, by where they are."""
+        return {image[:4]: image[4] for image in kodi_stubs.Drawn(self.look.XML, dict(self.dialog.properties)).images}
+
     def test_shows_the_recording_and_where_it_plays(self):
         # the heatmap comes from the worker: the tick after it has the chat's rate too
         self.assertTrue(wait_for(lambda: "messages" in self.prop("kodeck.stats")))
@@ -94,7 +97,10 @@ class OsdTest(unittest.TestCase):
         self.assertEqual(self.prop("kodeck.remaining"), "-58:20")
         self.assertEqual(self.prop("kodeck.stats"), "120 viewers · 20 messages/min")
         self.assertAlmostEqual(self.dialog.getControl(L.OSD_PROGRESS).percent, 100 / 36)
-        self.assertTrue(self.dialog.getControl(L.OSD_TIMELINE).image.endswith(".png"))
+        # the timeline's picture over the track, and the knob on it
+        frame, images = self.look.frame, self.images()
+        self.assertTrue(images[(frame.x, frame.timeline_y, frame.width, L.OSD_TIMELINE_HEIGHT)].endswith(".png"))
+        self.assertIn((frame.at(1 / 36) - L.OSD_KNOB_SIZE // 2, frame.track_y - 7, L.OSD_KNOB_SIZE, L.OSD_KNOB_SIZE), images)
         self.assertEqual(len(self.dialog.getControl(L.OSD_BUTTONS).items), len(L.osd_buttons(self.look.theater, False)))
 
     def test_player_keys_are_kodis(self):
@@ -121,7 +127,8 @@ class OsdTest(unittest.TestCase):
             self.dialog.onAction(Action(osd.RIGHT))
         self.assertEqual(self.prop("kodeck.seektime"), "2:10")
         self.assertEqual(self.kodi.player["seeks"], [])
-        self.assertEqual(self.dialog.getControl(L.OSD_CURSOR).position[0], self.look.frame.at(130 / 3600) - 2)
+        frame = self.look.frame
+        self.assertIn((frame.at(130 / 3600) - 2, frame.timeline_y - 8, 4, L.OSD_TIMELINE_HEIGHT + 8), self.images())
         self.dialog.onClick(L.OSD_SEEKBAR)  # OK seeks there
         self.assertEqual(self.kodi.player["seeks"], [130.0])
         self.assertEqual(self.prop("kodeck.seeking"), "")

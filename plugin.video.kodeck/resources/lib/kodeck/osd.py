@@ -123,7 +123,7 @@ class Controls:
 
     def set(self, key, value):
         """Sets a window property, only when it changed: the ticker sets them four times a second."""
-        if self.values.get(key) != value:
+        if self.values.get(key, "") != value:
             self.values[key] = value
             self.setProperty(key, value)
 
@@ -187,7 +187,7 @@ class Controls:
             except OSError as e:
                 kodi.log("The timeline's picture: %s" % e, xbmc.LOGWARNING)
                 return
-            self.getControl(L.OSD_TIMELINE).setImage(path, False)
+            self.set("kodeck.timeline", path)
             if self.timeline_path:
                 try:
                     os.remove(self.timeline_path)
@@ -354,13 +354,7 @@ class Controls:
     def show_position(self, position):
         length = self.length or 1.0
         self.getControl(L.OSD_PROGRESS).setPercent(100.0 * position / length)
-        knob = self.frame.at(position / length) - L.OSD_KNOB_SIZE // 2
-        if self.values.get("knob") != knob:
-            self.values["knob"] = knob
-            self.getControl(L.OSD_KNOB).setPosition(knob, self.frame.track_y + (L.OSD_TRACK - L.OSD_KNOB_SIZE) // 2)
-            ring = (L.OSD_KNOB_RING_SIZE - L.OSD_KNOB_SIZE) // 2
-            self.getControl(L.OSD_KNOB_RING).setPosition(
-                knob - ring, self.frame.track_y + (L.OSD_TRACK - L.OSD_KNOB_SIZE) // 2 - ring)
+        self.set("kodeck.at.knob", L.spot(self.frame.at(position / length) - self.frame.x))
         self.set("kodeck.position", items.length_text(position))
         if self.live:
             self.set("kodeck.remaining", items.length_text(length))
@@ -438,9 +432,9 @@ class Controls:
         self.seeking = max(0.0, min(self.length - 2, self.seeking + direction * timeline.seek_step(self.presses)))
         frame = self.frame
         x = frame.at(self.seeking / (self.length or 1.0))
-        self.getControl(L.OSD_CURSOR).setPosition(x - 2, frame.timeline_y - 8)
+        self.set("kodeck.at.cursor", L.spot(x - frame.x))
         left = max(frame.x, min(frame.x + frame.width - L.OSD_PREVIEW[0], x - L.OSD_PREVIEW[0] // 2))
-        self.getControl(L.OSD_PREVIEW_GROUP).setPosition(left, frame.preview_y)
+        self.set("kodeck.at.preview", L.spot(left))
         self.set("kodeck.seeking", "1")
         self.set("kodeck.seektime", items.length_text(self.seeking))
         chapter = timeline.span_at(self.entry.get("chapters"), self.seeking)
@@ -468,7 +462,7 @@ class Controls:
         if not path:
             self.set("kodeck.previewready", "")
             return
-        self.getControl(L.OSD_PREVIEW_IMAGE).setImage(path, False)
+        self.set("kodeck.frame", path)
         self.set("kodeck.previewready", "1")
 
     def end_seek(self, apply):
@@ -527,7 +521,7 @@ class Controls:
                 kodi.play_pause()
         elif control_id == L.OSD_BUTTONS:
             self.show_osd()
-            self.press(self.getControl(L.OSD_BUTTONS).getSelectedItem().getProperty("action"))
+            self.press(list(self.buttons)[max(0, kodi.selected(L.OSD_BUTTONS))])
 
     def press(self, name):
         if name == "playpause":

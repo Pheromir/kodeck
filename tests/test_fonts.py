@@ -155,8 +155,14 @@ class SkinTextTest(unittest.TestCase):
         detail.show(kodi.client(), entry, kodi.pictures())
         page = self.kodi.dialog
         self.assertEqual(page.getControl(detail.TITLE).height, 108)  # two lines of 54 in the room of 150
-        self.assertEqual(page.getControl(detail.PLOT).height, 102)  # three of 34.05 in 124
-        self.assertEqual(page.getControl(detail.LONG_TITLE).height, 122)  # three of 40.86
+        # three of 34.05 in 124 and three of 40.86: as the page's XML has them, so they are left alone
+        self.assertEqual((detail.HEIGHTS[detail.PLOT], detail.HEIGHTS[detail.LONG_TITLE]), (102, 122))
+        self.assertEqual(list(page.controls).count(detail.PLOT) + list(page.controls).count(detail.LONG_TITLE), 0)
+        with open(os.path.join(kodi_stubs.PLUGIN, "resources", "skins", "default", "1080i", "script-kodeck-detail.xml"),
+                  encoding="utf-8") as f:
+            xml = f.read()
+        for control_id, height in detail.HEIGHTS.items():
+            self.assertRegex(xml, 'id="%d"><left>120</left><top>\\d+</top><width>\\d+</width><height>%d<' % (control_id, height))
         self.assertEqual(page.getProperty("kodeck.longtitle"), "")
         self.assertEqual(page.getProperty("kodeck.title"), "A title")
         # too long for two lines of the big font: the smaller one, whole

@@ -8,7 +8,7 @@ import xbmcgui
 from . import api, device, items, kodi, pickers, qr
 from .api import ApiError, Unreachable
 from .layout import LINK_ADDRESS as ADDRESS, LINK_CANCEL as CANCEL, LINK_CODE as CODE, LINK_NEW_CODE as NEW_CODE
-from .layout import LINK_QR as QR_CODE, LINK_STATUS as STATUS
+from .layout import LINK_STATUS as STATUS
 
 CLOSE_ACTIONS = (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK)
 
@@ -25,7 +25,7 @@ class LinkDialog(xbmcgui.WindowXMLDialog):
 
     def begin(self):
         self.attempt += 1
-        self.getControl(NEW_CODE).setVisible(False)
+        self.setProperty("kodeck.expired", "")
         self.show_status(kodi.t(30211))
         try:
             self.flow.start()
@@ -36,7 +36,7 @@ class LinkDialog(xbmcgui.WindowXMLDialog):
         self.getControl(CODE).setLabel(self.flow.user_code)
         self.getControl(ADDRESS).setLabel(self.flow.verification_uri)
         picture = qr.write_png(self.flow.verification_uri_complete, kodi.temp_dir(), self.flow.user_code)
-        self.getControl(QR_CODE).setImage(picture, False)
+        self.setProperty("kodeck.qr", picture)
         self.setFocusId(CANCEL)
         threading.Thread(target=self.wait, args=(self.attempt,), daemon=True).start()
 
@@ -65,7 +65,8 @@ class LinkDialog(xbmcgui.WindowXMLDialog):
                 self.finish()
             elif state == device.EXPIRED:
                 self.show_status(kodi.t(30207))
-                self.getControl(NEW_CODE).setVisible(True)
+                self.setProperty("kodeck.expired", "1")
+                kodi.when_shown(NEW_CODE)
                 self.setFocusId(NEW_CODE)
                 return
 

@@ -88,7 +88,7 @@ class Chooser(unittest.TestCase):
         box = self.box(3, 1)
         options = box.getControl(L.CHOOSER_LIST)
         self.assertEqual([(i.label, i.label2) for i in options.items][:2], [("Text 0", "0:00"), ("Text 1", "1:00")])
-        self.assertEqual((options.getSelectedPosition(), box.getFocusId()), (1, L.CHOOSER_LIST))
+        self.assertEqual((options.selected, box.getFocusId()), (1, L.CHOOSER_LIST))
         options.selectItem(2)
         box.onClick(L.CHOOSER_LIST)
         self.assertEqual((box.chosen, box.closed.is_set()), (2, True))
@@ -99,11 +99,13 @@ class Chooser(unittest.TestCase):
         self.assertEqual((box.chosen, box.closed.is_set()), (-1, True))
 
     def test_as_high_as_its_options_up_to_what_it_shows(self):
-        heights = [self.box(count).getControl(L.CHOOSER_BACKGROUND).height for count in (3, L.CHOOSER_SHOWN, 40)]
+        def background(count):
+            _, (left, top, width, height, _) = kodi_stubs.Drawn("script-kodeck-chooser.xml", self.box(count).properties).images
+            self.assertEqual((2 * left + width, 2 * top + height), (1920, 1080))  # in the middle of the screen
+            return height
+        heights = [background(count) for count in (3, L.CHOOSER_SHOWN, 40, 0)]
         self.assertEqual(heights[1] - heights[0], (L.CHOOSER_SHOWN - 3) * L.CHOOSER_ROW)
         self.assertEqual(heights[1], heights[2])
-        top = self.box(3).getControl(L.CHOOSER_GROUP).position[1]
-        self.assertEqual(2 * top + heights[0], 1080)
 
 
 class Keyboard(unittest.TestCase):
@@ -128,7 +130,7 @@ class Keyboard(unittest.TestCase):
         for key in "nas:8":
             self.press_key(key)
         self.assertEqual(self.field(), entry.shown("https://nas:8"))
-        self.assertTrue(self.keyboard.getControl(L.KEYBOARD_REDRAW).visible)  # hidden for a frame only
+        self.assertEqual(self.keyboard.getProperty("kodeck.redraw"), "")  # hidden for a frame only
         self.press_button(entry.DELETE)
         self.keyboard.onAction(Action(pickers.REMOTE_DIGITS[0] + 5))
         self.press_button(pickers.DONE)
@@ -179,9 +181,9 @@ class Dropdown(unittest.TestCase):
     def test_it_opens_at_the_row_with_the_current_one_marked(self):
         self.assertEqual([item.label for item in self.options.items], ["a", "b", "c"])
         self.assertEqual([item.getProperty("current") for item in self.options.items], ["", "true", ""])
-        self.assertEqual(self.options.getSelectedPosition(), 1)
-        self.assertEqual(self.dropdown.getControl(L.CHOICE_GROUP).position, (760, 380))
-        self.assertEqual(self.dropdown.getControl(L.CHOICE_BACKGROUND).height, 3 * L.CHOICE_ROW + 2 * L.CHOICE_PADDING)
+        self.assertEqual(self.options.selected, 1)
+        _, background = kodi_stubs.Drawn("script-kodeck-choice.xml", self.dropdown.properties).images
+        self.assertEqual(background[:4], (760, 380, L.CHOICE_WIDTH, 3 * L.CHOICE_ROW + 2 * L.CHOICE_PADDING))
         self.assertEqual(self.dropdown.getProperty("kodeck.placed"), "true")
 
     def test_a_click_chooses_back_does_not(self):

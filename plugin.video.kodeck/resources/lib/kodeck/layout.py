@@ -40,8 +40,8 @@ KEY = (96, 80)  # a key of the keyboard
 KEYBOARD = (334, 197, 1252, 686)  # its panel: left, top, width, height
 KEYBOARD_BUTTON_GAP = 14
 # The dialogs' ids stay clear of the window's: Kodi answers the window's Control.HasFocus(id) for the dialog in front
-CHOICE_GROUP, CHOICE_BACKGROUND, CHOICE_LIST = 1201, 1202, 1210
-KEYBOARD_HEADING, KEYBOARD_FIELD, KEYBOARD_REDRAW = 1111, 1112, 1113
+CHOICE_LIST = 1210
+KEYBOARD_HEADING, KEYBOARD_FIELD = 1111, 1112
 KEYBOARD_KEYS = 1000  # the first key's button; the others follow, key by key (kodeck/entry.KEYS)
 # the buttons under the keys: id, text (Space, Delete, Clear, Cancel, Done)
 KEYBOARD_BUTTONS = ((1101, 30131), (1102, 30132), (1103, 30133), (1104, 30209), (1105, 30134))
@@ -53,13 +53,13 @@ CHOOSER_ROW = 68
 CHOOSER_TOP = 104  # its heading's height, over the options
 CHOOSER_PADDING = 20
 CHOOSER_SHOWN = 9  # options shown at once; more scroll
-CHOOSER_GROUP, CHOOSER_BACKGROUND, CHOOSER_LIST = 1401, 1402, 1410
+CHOOSER_LIST = 1410
 # A note for a few seconds, at the top of Kodeck's windows (see kodi.notify)
 TOAST_TOP = 40
 TOASTS = ((620, 76), (960, 92))  # width and height, for a short one and a long one
 TOAST_SHORT = 40  # characters a short one has room for
 # The dialog that links the device (see link.py)
-LINK_CODE, LINK_ADDRESS, LINK_STATUS, LINK_QR, LINK_NEW_CODE, LINK_CANCEL = 10, 11, 12, 20, 30, 31
+LINK_CODE, LINK_ADDRESS, LINK_STATUS, LINK_NEW_CODE, LINK_CANCEL = 10, 11, 12, 30, 31
 CHANNEL_PICTURE = 190
 CHANNEL_ITEM = (288, 300)
 
@@ -67,13 +67,11 @@ TITLE = 201
 EMPTY = 203
 SIDEBAR_LIST = 100
 
-# A focused tile's preview: a frame cut out of its sheet (see sheets.py), in a group the window moves onto the tile
+# A focused tile's preview: a frame cut out of its sheet (see sheets.py), in a group that goes onto the tile
 PREVIEW_ROW = 900
 PREVIEW_GRID = 901
-PREVIEW_IMAGE = {PREVIEW_ROW: 902, PREVIEW_GRID: 903}
 # The focused tile's state badge: the window draws it over the tile, as a list item's text that changes every second
 # would restart the tile's scrolling title each time
-FOCUS_BADGE = 904
 BADGE_INSET = 14  # where a tile's badges sit in it
 RING = 5  # the focus ring's width around a tile
 
@@ -101,6 +99,41 @@ CHAT_LEFT = 20  # the chat's lines from its panel's left
 CHAT_EMOTE = 28  # an emote's height in the chat's lines
 CHAT_BADGE = 22  # a badge's icon before a name, square
 CHAT_EMOTE_SLOTS = 48  # pictures for the emotes the chat shows at once
+
+
+# Where the windows put what moves, as window properties that the XML's animations read (see make_skin.slides). The
+# controls' own setPosition, setImage, setVisible, setWidth, getSelectedPosition and getSelectedItem are not used:
+# those of a window's XML don't know which Python called them, and wait for Kodi's frame without letting go of it. While
+# one waits no add-on's Python runs, and Kodi hangs for good if its own thread needs Python just then, as it does with
+# LibreELEC's settings as the device wakes up. A window's properties let go of Python.
+SPOT_BITS = 11  # places up to 2047
+
+
+def spot(x=0, y=0):
+    """A place, as what it is made of: "x0x3y1" is 1 + 8 to the right and 2 down."""
+    return "".join("%s%x" % (axis, bit) for axis, value in (("x", x), ("y", y)) for bit in range(SPOT_BITS)
+                   if int(value) >> bit & 1)
+
+
+DIGITS = "0123456789abcdefghijklmnopqrstuv"
+
+
+def chat_scrolled(top, ring):
+    """Where the chat's lines are once line number `top` is the first one shown. There are `ring` labels, each for
+    every `ring`th line, and what goes off the top comes below: `a`: how many lines the labels moved up; `w`: those
+    below the others by then; `b`: how many the emotes moved, which count to twice as many (see chat_emote), and `z`
+    where that is their second half."""
+    labels, emotes = top % ring, top % (2 * ring)
+    return ("".join("a%x" % bit for bit in range(6) if labels >> bit & 1) + "".join("w" + DIGITS[i] for i in range(labels))
+            + "".join("b%x" % bit for bit in range(6) if emotes >> bit & 1) + ("z" if emotes >= ring else ""))
+
+
+def chat_emote(x, height, number, ring):
+    """Where an emote is: `x` in line `number`, `r` which of twice `ring` lines that is, `h` where it is one of the
+    first half, which are below the second once that has moved up; `s` a small picture, a badge's."""
+    line = number % (2 * ring)
+    return (spot(x) + "".join("r%x" % bit for bit in range(6) if line >> bit & 1) + ("h" if line < ring else "")
+            + ("s" if height < CHAT_EMOTE else ""))
 
 
 class Frame:
@@ -143,14 +176,5 @@ def osd_buttons(theater, live=True):
 
 OSD_SEEKBAR = 300  # a button over the track that has focus while the track does
 OSD_PROGRESS = 301
-OSD_TIMELINE = 302
-OSD_CURSOR = 303
-OSD_PREVIEW_GROUP = 304
-OSD_PREVIEW_IMAGE = 305
-OSD_KNOB = 306
-OSD_KNOB_RING = 307  # around the knob while the track has focus
-OSD_KNOB_RING_SIZE = 38
+OSD_KNOB_RING_SIZE = 38  # around the knob while the track has focus
 OSD_BUTTONS = 310
-OSD_CHAT = 330  # the group of the chat's lines (see chatview.Board)
-OSD_CHAT_LINES = 340  # its labels, one a line: as many as its rows, and one
-OSD_CHAT_EMOTES = 400  # its emotes' pictures (CHAT_EMOTE_SLOTS)

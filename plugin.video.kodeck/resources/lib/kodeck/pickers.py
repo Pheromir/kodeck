@@ -46,16 +46,15 @@ class Chooser(xbmcgui.WindowXMLDialog):
         options = self.getControl(L.CHOOSER_LIST)
         options.reset()
         options.addItems([xbmcgui.ListItem(text, detail, offscreen=True) for text, detail in self.options])
-        height = L.CHOOSER_TOP + min(len(self.options), L.CHOOSER_SHOWN) * L.CHOOSER_ROW + L.CHOOSER_PADDING
-        self.getControl(L.CHOOSER_BACKGROUND).setHeight(height)
-        self.getControl(L.CHOOSER_GROUP).setPosition((1920 - L.CHOOSER_WIDTH) // 2, (1080 - height) // 2)
+        self.setProperty("kodeck.rows", str(max(1, min(len(self.options), L.CHOOSER_SHOWN))))
         options.selectItem(max(self.current, 0))
-        self.setFocusId(L.CHOOSER_LIST)
         self.setProperty("kodeck.placed", "true")
+        kodi.when_shown(L.CHOOSER_LIST)
+        self.setFocusId(L.CHOOSER_LIST)
 
     def onClick(self, control_id):
         if control_id == L.CHOOSER_LIST:
-            self.chosen = self.getControl(L.CHOOSER_LIST).getSelectedPosition()
+            self.chosen = kodi.selected(L.CHOOSER_LIST)
             self.close()
 
     def onAction(self, action):
@@ -76,18 +75,18 @@ class Dropdown(xbmcgui.WindowXMLDialog):
             item = xbmcgui.ListItem(text, offscreen=True)
             item.setProperty("current", "true" if index == self.current else "")
             options.addItem(item)
-        rows = len(self.labels) * L.CHOICE_ROW
-        self.getControl(L.CHOICE_BACKGROUND).setHeight(rows + 2 * L.CHOICE_PADDING)
+        self.setProperty("kodeck.rows", str(len(self.labels)))
         left, row_top, row_height = self.anchor
-        self.getControl(L.CHOICE_GROUP).setPosition(
-            left, entry.dropdown_top(row_top, row_height, rows + 2 * L.CHOICE_PADDING))
+        height = len(self.labels) * L.CHOICE_ROW + 2 * L.CHOICE_PADDING
+        self.setProperty("kodeck.at.box", L.spot(left, entry.dropdown_top(row_top, row_height, height)))
         options.selectItem(max(self.current, 0))
-        self.setFocusId(L.CHOICE_LIST)
         self.setProperty("kodeck.placed", "true")
+        kodi.when_shown(L.CHOICE_LIST)
+        self.setFocusId(L.CHOICE_LIST)
 
     def onClick(self, control_id):
         if control_id == L.CHOICE_LIST:
-            self.chosen = self.getControl(L.CHOICE_LIST).getSelectedPosition()
+            self.chosen = kodi.selected(L.CHOICE_LIST)
             self.close()
 
     def onAction(self, action):
@@ -109,10 +108,9 @@ class Keyboard(xbmcgui.WindowXMLDialog):
         """Kodi would draw the changed text only with the next key; the clear cover over it, hidden for a frame, has
         it drawn now (see gui.Window.redraw_settings)."""
         self.getControl(L.KEYBOARD_FIELD).setLabel(entry.shown(self.text))
-        cover = self.getControl(L.KEYBOARD_REDRAW)
-        cover.setVisible(False)
+        self.setProperty("kodeck.redraw", "1")
         time.sleep(REDRAW_FRAME)
-        cover.setVisible(True)
+        self.setProperty("kodeck.redraw", "")
 
     def press(self, key):
         self.text = entry.typed(self.text, key)

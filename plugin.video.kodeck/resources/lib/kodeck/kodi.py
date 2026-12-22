@@ -88,6 +88,23 @@ def setting_int(key):
     return _settings().getSettingInt(key)
 
 
+def selected(control_id):
+    """Which item a list of the window in front has selected, counted from 0; -1 where there is no such list. Not by
+    the list's own getSelectedPosition: see layout.spot."""
+    try:
+        return max(0, int(xbmc.getInfoLabel("Container(%d).CurrentItem" % control_id)) - 1)
+    except ValueError:
+        return -1
+
+
+def when_shown(control_id, limit=0.5):
+    """Waits until Kodi shows a control, so that it can take the focus: a property just set shows it with the next
+    frame."""
+    until = time.monotonic() + limit
+    while not xbmc.getCondVisibility("Control.IsVisible(%d)" % control_id) and time.monotonic() < until:
+        time.sleep(0.03)
+
+
 def set_setting(key, value):
     _settings().setSetting(key, value)
 

@@ -8,11 +8,11 @@ import xbmcgui
 from . import api, items, kodi, timeline
 
 RESUME, FROM_START, MARK_WATCHED, MARK_UNWATCHED, CHAPTERS, PROGRESS = 60, 61, 62, 63, 70, 80
-SHOWN_AFTER = 0.5  # how long a button just shown may take to become visible, so that it can take the focus
 TITLE, PLOT, LONG_TITLE = 81, 82, 83
 TITLE_WIDTH = 1080
 # the room the page has for them, and the font each is drawn in
 BOXES = ((TITLE, 150, "font45_title"), (LONG_TITLE, 150, "font30_title"), (PLOT, 124, "font12"))
+HEIGHTS = {TITLE: 122, LONG_TITLE: 122, PLOT: 102}  # as the page's XML has them, for Kodi's own skin
 FILLED = 0.9  # how much of a line words fill, when guessing how many lines a title takes
 PLAY_ACTIONS = (79, 229)  # the remote's Play and Play/Pause
 CLOSE_ACTIONS = (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK)
@@ -32,8 +32,11 @@ class Detail(xbmcgui.WindowXMLDialog):
             # as high as whole lines: Kodi cuts a text box's last line where the box ends
             line = kodi.TEXT.line_height(font)
             lines[control_id] = int(max(1, room // line)) if line else None
-            if line:
-                self.getControl(control_id).setHeight(int(lines[control_id] * line))
+            height = int(lines[control_id] * line) if line else HEIGHTS[control_id]
+            if height != HEIGHTS[control_id]:
+                # the one call that waits for a frame without letting go of Python (see layout.spot): a height can't
+                # be a property, and this is once a page and for some skins only
+                self.getControl(control_id).setHeight(height)
         shown = items.describe(entry, kodi.t, now)
         path, version = items.thumbnail_path(entry, now)
         self.show_picture("kodeck.picture", self.client.url(path, v=version))
@@ -50,7 +53,6 @@ class Detail(xbmcgui.WindowXMLDialog):
         chapters = self.getControl(CHAPTERS)
         for chapter in entry.get("chapters") or []:
             item = xbmcgui.ListItem(items.plain(chapter.get("title")), items.length_text(chapter["start"]), offscreen=True)
-            item.setProperty("start", str(chapter["start"]))
             chapters.addItem(item)
         self.setFocusId(RESUME)
 
@@ -94,15 +96,9 @@ class Detail(xbmcgui.WindowXMLDialog):
             return
         self.entry, self.changed = entry, True
         self.show_buttons(items.describe(entry, kodi.t, now), now)
-        self.focus_when_shown(MARK_UNWATCHED if watched else MARK_WATCHED)
-
-    def focus_when_shown(self, control_id):
-        """Focuses a button once Kodi shows it: a property just set shows it with the next frame."""
-        waited = 0.0
-        while not xbmc.getCondVisibility("Control.IsVisible(%d)" % control_id) and waited < SHOWN_AFTER:
-            time.sleep(0.03)
-            waited += 0.03
-        self.setFocusId(control_id)
+        other = MARK_UNWATCHED if watched else MARK_WATCHED
+        kodi.when_shown(other)
+        self.setFocusId(other)
 
     def fitted(self, title, big_lines, small_lines):
         """The title as the page shows it: in the big font when it fits its lines there; else in a smaller one (a
@@ -130,7 +126,7 @@ class Detail(xbmcgui.WindowXMLDialog):
         elif control_id in (MARK_WATCHED, MARK_UNWATCHED):
             self.mark(control_id == MARK_WATCHED)
         elif control_id == CHAPTERS:
-            self.choose(float(self.getControl(CHAPTERS).getSelectedItem().getProperty("start")))
+            self.choose(float(self.entry["chapters"][max(0, kodi.selected(CHAPTERS))]["start"]))
 
     def onAction(self, action):
         if action.getId() in CLOSE_ACTIONS:

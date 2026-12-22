@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.29" provider-name="Pheromir">
+<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.30" provider-name="Pheromir">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -17,7 +17,8 @@
     <license>MIT</license>
     <source>https://github.com/Pheromir/kodeck</source>
     <website>https://github.com/Pheromir/kodeck</website>
-    <news>v0.3.29: Kodi no longer hangs when Kodeck was open as the device woke up; a page just opened always gets the focus
+    <news>v0.3.30: behind a menu of Kodi's the focus ring and the preview stay on their tile, rather than go to the first one
+v0.3.29: Kodi no longer hangs when Kodeck was open as the device woke up; a page just opened always gets the focus
 v0.3.28: stopping a running recording no longer holds Kodi up for 20 seconds or more
 v0.3.27: long recordings start sooner: their file's index is fetched as their page opens, and kept for the last four; Kodi no longer hangs as it ends when Kodeck's window closed while a page was loading; fewer and quicker requests
 v0.3.26: messages, questions, lists and short notes are Kodeck's own boxes in place of Kodi's, a signed out device's among them; a server out of reach can be given another address right there; what can't be played says why

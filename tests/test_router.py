@@ -1,5 +1,6 @@
 import json
 import os
+import time
 import unittest
 
 from . import kodi_stubs
@@ -321,8 +322,7 @@ class Progress(RouterTest):
 
     def sent_all(self, tracker):
         """Kodi's callbacks don't wait for Tapedeck's answer."""
-        if tracker.sending is not None:
-            tracker.sending.join(5)
+        tracker.sender.wait(5)
 
     def test_reports_where_playback_stopped(self):
         tracker = self.tracker()
@@ -354,10 +354,36 @@ class Progress(RouterTest):
         tracker.reported_at -= progress.REPORT_EVERY
         tracker.time = 40.0
         tracker.sample()
+        self.sent_all(tracker)
         self.assertEqual(len(self.sent("PUT", "/api/history/4/progress")), 1)
         tracker.onPlayBackStopped()
         self.sent_all(tracker)
         self.assertEqual(len(self.sent("PUT", "/api/history/4/progress")), 1)
+
+    def test_a_start_that_fails_is_told_to_the_player(self):
+        # which may be waiting for it (see live.Live.restart)
+        self.stub.routes[("GET", "/api/history/4")] = (500, "The database is locked")
+        self.run_route("play", "?id=4")
+        self.assertEqual((self.kodi.resolved[-1][0], self.kodi.window[kodi.PLAY_FAILED]), (False, "1"))
+
+    def test_a_slow_network_holds_nothing_up_and_the_last_place_counts(self):
+        # Kodi's messages come to this thread: another recording's player would open only after the answer
+        def slow(handler):
+            time.sleep(0.5 if len(self.sent("PUT", "/api/history/4/progress")) == 1 else 0)
+            kept.append(json.loads(self.stub.requests[-1][3])["position"])
+            return 204, b""
+        kept = []
+        self.stub.routes[("PUT", "/api/history/4/progress")] = slow
+        tracker = self.tracker()
+        tracker.reported_at -= progress.REPORT_EVERY
+        tracker.time = 40.0
+        began = time.monotonic()
+        tracker.sample()
+        tracker.position = 47.0
+        tracker.onPlayBackStopped()
+        self.assertLess(time.monotonic() - began, 0.3)
+        self.sent_all(tracker)
+        self.assertEqual([json.loads(r[3])["position"] for r in self.sent("PUT", "/api/history/4/progress")], [40.0, 47.0])
 
     def test_ignores_live_and_other_files(self):
         for tracker in (self.tracker(live=True), self.tracker(playing="/somewhere/else.mp4")):

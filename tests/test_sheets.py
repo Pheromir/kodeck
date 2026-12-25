@@ -97,6 +97,18 @@ class SheetsTest(unittest.TestCase):
         self.wait_for(1)
         self.assertFalse(self.sheets.ready(ENTRY, 3))
 
+    def test_only_the_sheets_used_last_are_kept(self):
+        # a window may stay open for weeks, on a device that sleeps rather than goes off
+        from kodeck import sheets
+        self.addCleanup(setattr, sheets, "KEEP_SHEETS", sheets.KEEP_SHEETS)
+        sheets.KEEP_SHEETS = 2
+        self.sheets.want(self.client, ENTRY, [4, 1])
+        self.wait_for(4, 1)
+        self.assertTrue(self.sheets.frame_path(ENTRY, 305))  # one of the fourth sheet's frames
+        self.sheets.want(self.client, ENTRY, [2])
+        self.wait_for(2)
+        self.assertEqual([self.sheets.ready(ENTRY, n) for n in (1, 2, 4)], [False, True, True])
+
     def test_stop_removes_the_files(self):
         self.sheets.want(self.client, ENTRY, [1])
         self.wait_for(1)

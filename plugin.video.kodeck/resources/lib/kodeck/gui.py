@@ -5,13 +5,15 @@ import shutil
 import threading
 import time
 import traceback
+import uuid
+from contextlib import contextmanager
 from urllib.parse import urlsplit
 
 import xbmc
 import xbmcgui
 
 from . import api, detail, files, items, kodi, link, pickers, playback, settings_page
-from .sheets import Sheets
+from .sheets import Sheets, forget_old
 from . import layout as L
 
 PAGES = [
@@ -19,21 +21,29 @@ PAGES = [
     ("channels", 30014), ("search", 30015), ("settings", 30023),
 ]
 NAV = {"channel": "channels"}  # pages without an entry of their own in the sidebar
-PLAY_ACTIONS = (79, 229)  # the remote's Play and Play/Pause
-CLOSE_ACTIONS = (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK)
 LATEST = 20  # how many of the newest recordings the home page shows
 PREVIEW_DELAY = 0.9  # seconds on a tile before its preview starts, so scrolling past doesn't load sheets
 FRAME_SECS = 1.0
 STATES_SECS = 30  # how often running recordings, their states (reconnecting …) and pictures are asked for again
 TILES = L.ROW_LISTS + (L.GRID,)
 DIMMED = "FF6A6B70"  # a setting that has no effect while the one it needs is off
-REDRAW_FRAME = 0.05  # long enough for Kodi to draw a frame
+HINT_AFTER = 0.7  # seconds a page may take before it says that it is on its way
+ASLEEP = 60  # seconds the clock went on without the window's threads: the device slept
+NETWORK_BACK = 5  # seconds after it woke up before Tapedeck is asked: Wi-Fi takes a moment
+ROW_TITLES = (30021, 30011, 30022)  # Home's rows
 LISTS = TILES + (L.CHANNELS, L.SETTINGS)  # what keeps its place when a page is loaded again
 NO_DIALOG = 9999  # what Kodi answers where no dialog is in front
+KODIS_HOME = 10000  # Kodi's home window
+AT_HOME = 0.5  # seconds it is in front before this one counts as left
 
 
 class Left(Exception):
     """The window closed while a page was on its way."""
+
+
+def entry_key(entry):
+    """What tells an entry of a list from the others: a recording's or a setting's id, a channel's login."""
+    return entry.get("id") or entry.get("login")
 
 
 class Window(xbmcgui.WindowXML):
@@ -50,6 +60,8 @@ class Window(xbmcgui.WindowXML):
     seen_tile = None  # the focused tile as it was last seen (see focused_tile)
     noted_focus = window_id = None
     behind = False  # whether a menu or box is in front
+    home_since = None  # when Kodi's home window came in front of this one
+    failed = False  # whether the page couldn't be loaded, and says why in place of what it lists
     badged = None  # (list, position) of the focused running recording, whose picture and badge the window draws
     overlay_picture = None  # the picture the window draws over it
 
@@ -59,6 +71,7 @@ class Window(xbmcgui.WindowXML):
             # last one when playback stops
             if self.played_from:
                 self.setFocusId(self.played_from)
+                self.played_from = None
             threading.Thread(target=self.refresh, args=(1.5,), daemon=True).start()
             return
         self.ready = True
@@ -100,7 +113,7 @@ class Window(xbmcgui.WindowXML):
             text = (pickers.ask(kodi.t(30017)) or "").strip()
             if not text:
                 return
-            page, query = "search", {"q": text}
+            query = {"q": text}
         self.setProperty("kodeck.preview", "")
         self.setProperty("kodeck.page", page)
         kodi.home().setProperty("kodeck.nav", NAV.get(page, page))  # for the sidebar's layout (see make_skin.ringed)
@@ -115,6 +128,7 @@ class Window(xbmcgui.WindowXML):
                 kodi.log("Loading %s failed: %s" % (page, e), xbmc.LOGERROR)
                 if page not in ("home", "channels", "settings"):
                     self.fill(L.GRID, [])  # the tiles of the page before this one
+                self.failed = True
                 self.setProperty("kodeck.empty", kodi.explain(e))
         self.focus_content()
 
@@ -122,92 +136,156 @@ class Window(xbmcgui.WindowXML):
         return self.closing is not None and self.closing.is_set() or xbmc.Monitor().abortRequested()
 
     def refresh(self, delay=0):
+        """Loads the page again behind what it shows; what is selected and has the focus then keeps both, also where
+        the viewer moved while it was loaded."""
         if self.closing is not None and self.closing.wait(delay) or self.left():
             return
-        focus = self.played_from or self.getFocusId()
-        self.played_from = None
         try:
             with self.loading:
-                positions = {cid: self.position(cid) for cid in LISTS}
-                self.load(len(self.entries.get(L.GRID) or []))
-                for cid, position in positions.items():
-                    if position > 0:
-                        self.getControl(cid).selectItem(position)
+                self.load(len(self.entries.get(L.GRID) or []), again=True)
         except Left:
-            return
+            pass
         except (api.ApiError, api.Unreachable) as e:
             kodi.log("Refreshing %s failed: %s" % (self.page, e), xbmc.LOGWARNING)
-            return
-        if focus in LISTS and self.getControl(focus).size():
-            kodi.when_shown(focus)
-            self.setFocusId(focus)
 
-    def load(self, listed=0):
-        """Loads the page; a grid of the history again with the `listed` tiles it had, more than its first page."""
+    def load(self, listed=0, again=False):
+        """Loads the page; `again` where it shows already, a grid of the history then with the `listed` tiles it had,
+        more than its first page. Each page's `ask_…` asks Tapedeck, and returns what shows the answer."""
         self.pictures.drop()
         self.listed = listed
-        loaders = {
-            "home": self.load_home, "live": self.load_live, "continue": self.load_continue,
-            "library": self.load_history, "starred": self.load_history, "channel": self.load_history,
-            "search": self.load_history, "channels": self.load_channels, "settings": self.load_settings,
-        }
-        self.fetch(loaders[self.page])
+        self.setProperty("kodeck.title", self.title())
+        ask = {
+            "home": self.ask_home, "live": self.ask_live, "continue": self.ask_continue,
+            "library": self.ask_history, "starred": self.ask_history, "channel": self.ask_history,
+            "search": self.ask_history, "channels": self.ask_channels, "settings": lambda: self.load_settings,
+        }[self.page]
+        if again:
+            show = self.fetch(ask)
+        else:
+            with self.hint():
+                show = self.fetch(ask)
+        if self.left():
+            raise Left  # while its entries came
+        with self.keeping_place(*(LISTS if again else ())):
+            self.setProperty("kodeck.empty", "")
+            show()
+        self.failed = False
 
-    def fetch(self, load):
+    def fetch(self, ask):
+        """What `ask` returns, the device linked anew first where Tapedeck turned it away."""
         try:
-            load()
+            return ask()
         except api.Unauthorized as e:
             client = link.again(e)
             if client is None:
                 raise
             self.client = client
-            load()
+            return ask()
 
-    def load_home(self):
-        live = [items.from_recording(r) for r in self.client.get("/recordings")]
-        rows = [
-            (30021, live),
-            (30011, self.client.get("/continue")),
-            (30022, self.client.get("/history", status="done", limit=LATEST)),
-        ]
-        self.rows = []
-        for (string_id, entries), group, header, row in zip(rows, L.ROW_GROUPS, L.ROW_HEADERS, L.ROW_LISTS):
-            self.fill(row, entries)
+    @contextmanager
+    def hint(self):
+        """Says that the page is on its way, where that takes a moment (Tapedeck out of reach, say)."""
+        lock, over = threading.Lock(), []
+
+        def tell():
+            with lock:
+                if not over:
+                    self.setProperty("kodeck.empty", kodi.t(30027))
+        timer = threading.Timer(HINT_AFTER, tell)
+        timer.daemon = True
+        timer.start()
+        try:
+            yield
+        finally:
+            timer.cancel()
+            with lock:
+                over.append(True)
+
+    @contextmanager
+    def keeping_place(self, *lists):
+        """For changes to what `lists` list. Kodi builds a list anew with every item that comes or goes, its first one
+        selected, and hides a row without tiles, which takes the focus from it. So the entry that was selected is again
+        afterwards (or the one in its place), and the list has the focus if it had."""
+        places, focus = {control_id: self.place(control_id) for control_id in lists}, self.focused()
+        yield
+        for control_id, (index, key) in places.items():
+            keys = [entry_key(entry) for entry in self.entries.get(control_id) or []]
+            index = keys.index(key) if key and key in keys else min(index, len(keys) - 1)
+            self.selected[control_id] = max(0, index)
+            if index > 0:
+                self.getControl(control_id).selectItem(index)
+        if focus in lists:
+            self.focus_list(focus)
+
+    def place(self, control_id):
+        """Which item of a list is selected, and which entry that is."""
+        index, entries = self.position(control_id), self.entries.get(control_id) or []
+        return index, entry_key(entries[index]) if 0 <= index < len(entries) else None
+
+    def title(self):
+        if self.page == "channel":
+            return self.query["name"]
+        if self.page == "search":
+            return kodi.t(30018) % self.query["q"]
+        return kodi.t(dict(PAGES)[self.page])
+
+    def ask_home(self):
+        running, others = self.client.get("/recordings"), self.ask_rows()
+        return lambda: self.show_home([items.from_recording(r) for r in running], *others)
+
+    def ask_rows(self):
+        """What Home's other rows list: what the viewer was watching, and the newest."""
+        return self.client.get("/continue"), self.client.get("/history", status="done", limit=LATEST)
+
+    def show_home(self, *rows):
+        listed = dict(zip(L.ROW_LISTS, rows))
+        self.rows = [row for row in L.ROW_LISTS if listed[row]]
+        for row, group, header, string_id in zip(L.ROW_LISTS, L.ROW_GROUPS, L.ROW_HEADERS, ROW_TITLES):
             self.getControl(header).setLabel(kodi.t(string_id))
-            if entries:
-                self.setProperty("kodeck.at.%d" % group, L.spot(0, L.row_y(len(self.rows))))
-                self.rows.append(row)
+            if listed[row]:
+                self.setProperty("kodeck.at.%d" % group, L.spot(0, L.row_y(self.rows.index(row))))
+                self.fill(row, listed[row])
+        gone = [row for row in L.ROW_LISTS if not listed[row]]
+        if self.rows and self.focused() in gone:
+            self.setFocusId(self.rows[0])  # before its row goes: Kodi would open the sidebar
+        for row in gone:
+            self.fill(row, [])
         if not self.rows:
             self.setProperty("kodeck.empty", kodi.t(30024))
 
-    def show_grid(self, title, entries, empty):
-        self.setProperty("kodeck.title", title)
+    def show_grid(self, entries, empty):
         self.fill(L.GRID, entries)
         self.setProperty("kodeck.empty", "" if entries else empty)
 
-    def load_live(self):
-        self.show_grid(kodi.t(30021), [items.from_recording(r) for r in self.client.get("/recordings")], kodi.t(30025))
+    def ask_live(self):
+        entries = [items.from_recording(r) for r in self.client.get("/recordings")]
+        return lambda: self.show_grid(entries, kodi.t(30025))
 
-    def load_continue(self):
-        self.show_grid(kodi.t(30011), self.client.get("/continue"), kodi.t(30024))
+    def ask_continue(self):
+        entries = self.client.get("/continue")
+        return lambda: self.show_grid(entries, kodi.t(30024))
 
     def history_filter(self):
+        """What the page asks the history for, and what it says when there is none."""
         if self.page == "starred":
-            return kodi.t(30013), {"starred": "true"}, kodi.t(30024)
+            return {"starred": "true"}, kodi.t(30024)
         if self.page == "channel":
-            return self.query["name"], {"login": self.query["login"]}, kodi.t(30024)
+            return {"login": self.query["login"]}, kodi.t(30024)
         if self.page == "search":
-            return kodi.t(30018) % self.query["q"], {"q": self.query["q"]}, kodi.t(30026) % self.query["q"]
-        return kodi.t(30012), {}, kodi.t(30024)
+            return {"q": self.query["q"]}, kodi.t(30026) % self.query["q"]
+        return {}, kodi.t(30024)
 
-    def load_history(self):
-        title, filters, empty = self.history_filter()
+    def ask_history(self):
+        filters, empty = self.history_filter()
         entries, more = self.history_page(filters)
         while more and len(entries) < self.listed:
             found, more = self.history_page(filters, more)
             entries += found
-        self.more = more
-        self.show_grid(title, entries, empty)
+
+        def show():
+            self.more = more
+            self.show_grid(entries, empty)
+        return show
 
     def history_page(self, filters, before=None):
         """A page of the history: its entries, and the `before` of the next one."""
@@ -216,15 +294,17 @@ class Window(xbmcgui.WindowXML):
         return entries, items.next_before(entries, limit)
 
     def load_more(self):
-        _, filters, _ = self.history_filter()
-        entries, self.more = self.history_page(filters, self.more)
+        entries, self.more = self.history_page(self.history_filter()[0], self.more)
         now = int(time.time())
-        self.entries[L.GRID] += entries
-        self.getControl(L.GRID).addItems([self.tile(entry, now) for entry in entries])
+        with self.keeping_place(L.GRID):
+            self.entries[L.GRID] += entries
+            self.getControl(L.GRID).addItems([self.tile(entry, now) for entry in entries])
 
-    def load_channels(self):
-        self.setProperty("kodeck.title", kodi.t(30014))
+    def ask_channels(self):
         channels = items.channels(self.client.get("/channels"), self.client.get("/unscheduled"))
+        return lambda: self.show_channels(channels)
+
+    def show_channels(self, channels):
         control = self.getControl(L.CHANNELS)
         control.reset()
         listed = []
@@ -239,11 +319,9 @@ class Window(xbmcgui.WindowXML):
         self.setProperty("kodeck.empty", "" if channels else kodi.t(30024))
 
     def setting_values(self):
-        return {entry["id"]: kodi.setting(entry["id"]) for entry in settings_page.entries()
-                if entry["kind"] != "action"}
+        return kodi.settings([entry["id"] for entry in settings_page.entries() if entry["kind"] != "action"])
 
     def load_settings(self):
-        self.setProperty("kodeck.title", kodi.t(30023))
         rows = settings_page.rows(self.setting_values(), kodi.t)
         control = self.getControl(L.SETTINGS)
         control.reset()
@@ -274,12 +352,8 @@ class Window(xbmcgui.WindowXML):
         self.redraw()
 
     def redraw(self):
-        """Kodi draws again only once it saw something change, and a list's changed item isn't seen: the settings would
-        show what they were until the next key. Nor is a menu's end, whose last faint picture stays. The clear cover over
-        them, hidden for a frame, is."""
-        self.setProperty("kodeck.redraw", "1")
-        time.sleep(REDRAW_FRAME)
-        self.setProperty("kodeck.redraw", "")
+        """After a setting changed, and a menu's end, whose last faint picture stays else."""
+        kodi.redraw(self)
 
     @staticmethod
     def dropdown_anchor():
@@ -329,8 +403,6 @@ class Window(xbmcgui.WindowXML):
             self.show_settings()
 
     def fill(self, control_id, entries):
-        if self.left():
-            raise Left  # while its entries came
         now = int(time.time())
         self.seen_tile = None
         if self.badged and self.badged[0] == control_id:
@@ -444,33 +516,49 @@ class Window(xbmcgui.WindowXML):
 
     def sync_running(self, recordings):
         """Takes recordings that started into the list of running ones (Home's first row, the Now page) and leaves
-        those that ended out, item by item: the list isn't built anew, so what has focus keeps it. True when the
-        page has to be laid out anew (Home's first row comes or goes)."""
+        those that ended out, item by item. True when the page has to be loaded anew: Home's first row comes or goes, or
+        the page couldn't be loaded before."""
         with self.loading:
             control_id = {"home": L.ROW_LISTS[0], "live": L.GRID}.get(self.page)
-            if control_id is None:
+            if control_id is None or self.left():
                 return False
             entries = self.entries.setdefault(control_id, [])
-            if self.page == "home" and bool(entries) != bool(recordings):
+            if self.failed or self.page == "home" and bool(entries) != bool(recordings):
                 return True
-            running = {r["history_id"] for r in recordings}
-            control = self.getControl(control_id)
-            for index in reversed(range(len(entries))):
-                if entries[index]["id"] not in running:
+            running, known = {r["history_id"] for r in recordings}, {e["id"] for e in entries}
+            ended = [index for index, entry in enumerate(entries) if entry["id"] not in running]
+            begun = [items.from_recording(r) for r in recordings if r["history_id"] not in known]
+            if not ended and not begun:
+                return False
+            control, now = self.getControl(control_id), int(time.time())
+            with self.keeping_place(control_id):
+                for index in reversed(ended):
                     control.removeItem(index)
                     del entries[index]
+                if begun:
+                    entries += begun
+                    control.addItems([self.tile(entry, now) for entry in begun])
+                if ended:
                     self.seen_tile = None
                     if self.badged and self.badged[0] == control_id:
                         self.badged = None  # positions moved; the next look at the focus finds it again
-            known = {e["id"] for e in entries}
-            now = int(time.time())
-            for recording in recordings:
-                if recording["history_id"] not in known:
-                    entry = items.from_recording(recording)
-                    entries.append(entry)
-                    control.addItem(self.tile(entry, now))
-            if self.page == "live":
-                self.setProperty("kodeck.empty", "" if entries else kodi.t(30025))
+                if self.page == "live":
+                    self.setProperty("kodeck.empty", "" if entries else kodi.t(30025))
+        return False
+
+    def sync_home(self, continued, latest):
+        """Takes what came to Home's other rows, or left them, into them: a recording that was saved just now, say. A
+        row that lists the same isn't touched. True when the page has to be loaded anew, as a row comes or goes."""
+        with self.loading:
+            if self.page != "home" or self.left():
+                return False
+            fresh = dict(zip(L.ROW_LISTS[1:], (continued, latest)))
+            if any(bool(entries) != bool(self.entries.get(row)) for row, entries in fresh.items()):
+                return True
+            for row, entries in fresh.items():
+                if [e["id"] for e in entries] != [e["id"] for e in self.entries[row]]:
+                    with self.keeping_place(row):
+                        self.fill(row, entries)
         return False
 
     def watches_running(self):
@@ -483,7 +571,9 @@ class Window(xbmcgui.WindowXML):
     # -- focus and keys
 
     def focus_content(self):
-        if self.page == "home" and self.rows:
+        if self.getProperty("kodeck.empty"):
+            target = L.SIDEBAR_LIST  # a message, and nothing to select
+        elif self.page == "home" and self.rows:
             target = self.rows[0]
         elif self.page == "channels" and self.getControl(L.CHANNELS).size():
             target = L.CHANNELS
@@ -499,6 +589,21 @@ class Window(xbmcgui.WindowXML):
         # Kodi gives no focus to what it doesn't show yet: a page just opened takes a frame
         kodi.when_shown(target)
         self.setFocusId(target)
+
+    def focus_list(self, control_id):
+        """Gives a list the focus, or what the page has in its place where it is empty by now."""
+        if self.getControl(control_id).size():
+            kodi.when_shown(control_id)
+            self.setFocusId(control_id)
+        else:
+            self.focus_content()
+
+    def focused(self):
+        """What has the focus; None where nothing has, which Kodi tells with an error."""
+        try:
+            return self.getFocusId()
+        except RuntimeError:
+            return None
 
     def position(self, control_id):
         """Which item of a list is selected, -1 where it has none (see layout.spot for why the list isn't asked). Kodi
@@ -520,7 +625,7 @@ class Window(xbmcgui.WindowXML):
 
     def onAction(self, action):
         action_id, focus = action.getId(), self.getFocusId()
-        if action_id in CLOSE_ACTIONS:
+        if action_id in kodi.BACK:
             if focus == L.SIDEBAR_LIST:
                 self.close()
             else:
@@ -539,7 +644,7 @@ class Window(xbmcgui.WindowXML):
             index = self.rows.index(focus) + step
             if 0 <= index < len(self.rows):
                 self.setFocusId(self.rows[index])
-        elif action_id in PLAY_ACTIONS and self.focused_entry():
+        elif action_id in kodi.PLAY and self.focused_entry():
             entry = self.focused_entry()
             resume = items.resume(entry, int(time.time()))
             self.play(entry, resume[0] if resume else None)
@@ -600,6 +705,15 @@ class Window(xbmcgui.WindowXML):
         """Whether nothing is in front of this window: a menu or box, another window."""
         return xbmcgui.getCurrentWindowDialogId() == NO_DIALOG and self.window_id in (None, xbmcgui.getCurrentWindowId())
 
+    def left_behind(self):
+        """Whether the viewer went to Kodi's home window, with the Home key, say. Kodi then forgets the way back to this
+        one, which would go on behind it for as long as Kodi runs, and ask Tapedeck: one more with each time."""
+        if xbmcgui.getCurrentWindowId() != KODIS_HOME:
+            self.home_since = None
+            return False
+        self.home_since = self.home_since or time.monotonic()
+        return time.monotonic() - self.home_since >= AT_HOME
+
     def focused_tile(self):
         """Where the focused tile is and what it shows, for its preview; None while no recording's tile has focus. Kodi
         answers where a list's selected item is for what is in front only: behind a menu the tile is what it was."""
@@ -646,7 +760,8 @@ class Window(xbmcgui.WindowXML):
 
 
 class Preview(threading.Thread):
-    """Goes through the focused tile's frames once it has stayed focused for a moment."""
+    """Goes through the focused tile's frames once it has stayed focused for a moment; and as it looks at the window all
+    the time, it also closes one that was left for good."""
 
     def __init__(self, window):
         super().__init__(daemon=True)
@@ -659,6 +774,9 @@ class Preview(threading.Thread):
         sheets.start()
         shown, frames, index, next_at = None, [], 0, 0.0
         while not self.stopped.wait(0.1) and not monitor.abortRequested():
+            if self.window.left_behind():
+                self.window.close()
+                break
             if xbmc.getCondVisibility("Player.HasVideo"):
                 # the player is in front: no tile to preview, and no need to ask Kodi ten times a second. Its frames
                 # go too: with no tile focused afterwards, nothing would be new, and they would be shown for no tile
@@ -701,30 +819,34 @@ class Preview(threading.Thread):
 
 
 class States(threading.Thread):
-    """Keeps the running recordings current while any is shown, or may come, and nothing plays: their countdowns
-    every second; every STATES_SECS which run (one that started comes in, one that ended goes), their states and
-    their latest pictures, which Tapedeck makes anew every 30 s. The pictures are fetched to local files, which Kodi
-    shows at once, where a new address would leave the tile empty until its picture arrived."""
+    """Keeps the running recordings current while any is shown, or may come, and nothing plays: their countdowns every
+    second; every STATES_SECS which run (one that started comes in, one that ended goes), what Home's other rows list by
+    now, and the running ones' states and latest pictures, which Tapedeck makes anew every 30 s. The pictures are fetched
+    to local files, which Kodi shows at once, where a new address would leave the tile empty until its picture
+    arrived."""
 
     def __init__(self, window):
         super().__init__(daemon=True)
         self.window = window
         self.stopped = threading.Event()
-        self.folder = os.path.join(kodi.temp_dir(), "live")
+        # its own, as the next window may open before this one's last look has ended and taken its pictures away
+        self.folder = os.path.join(kodi.temp_dir(), "live", uuid.uuid4().hex)
         self.fetched = 0
         self.replaced = []  # pictures shown until the tiles took their successors
+        self.looked_at = time.time()
 
     def run(self):
-        shutil.rmtree(self.folder, ignore_errors=True)
+        forget_old(os.path.dirname(self.folder))
         os.makedirs(self.folder, exist_ok=True)
         asked = ticked = time.monotonic()
         # the focused tile follows the focus quickly; the countdowns move once a second
         monitor = xbmc.Monitor()
         while not self.stopped.wait(0.2) and not monitor.abortRequested():
-            if xbmc.getCondVisibility("Player.HasVideo") or not self.window.watches_running():
-                continue
             now = time.monotonic()
             try:
+                self.look_after_sleep()
+                if xbmc.getCondVisibility("Player.HasVideo") or not self.window.watches_running():
+                    continue
                 if now - ticked < 1.0:
                     with self.window.loading:
                         self.window.follow_focus(int(time.time()))
@@ -733,9 +855,10 @@ class States(threading.Thread):
                 recordings, pictures = None, None
                 if now - asked >= STATES_SECS:
                     asked = now
-                    recordings = self.ask()
-                    if recordings is not None:
-                        if self.window.sync_running(recordings):
+                    answer = self.ask()
+                    if answer is not None:
+                        recordings, rows = answer
+                        if self.window.sync_running(recordings) or rows and self.window.sync_home(*rows):
                             self.window.refresh()
                         pictures = self.pictures()
                 self.window.update_states(recordings, pictures)
@@ -754,9 +877,19 @@ class States(threading.Thread):
                 pass  # Kodi may still hold it: the folder goes when the window closes
         self.replaced = []
 
+    def look_after_sleep(self):
+        """Loads the page again once the device woke up: what it lists is of when it fell asleep. The clock went on
+        meanwhile, these looks didn't."""
+        before, self.looked_at = self.looked_at, time.time()
+        if self.looked_at - before > ASLEEP:
+            self.window.refresh(NETWORK_BACK)
+
     def ask(self):
+        """`(running recordings, what Home's other rows list)`, None for these on another page; None without an
+        answer."""
         try:
-            return self.window.client.get("/recordings")
+            running = self.window.client.get("/recordings")
+            return running, self.window.ask_rows() if self.window.page == "home" else None
         except (api.ApiError, api.Unreachable) as e:
             kodi.log("Asking for the running recordings failed: %s" % e, xbmc.LOGWARNING)
             return None

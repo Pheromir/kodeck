@@ -8,8 +8,12 @@ import os
 import shutil
 import struct
 import threading
+import time
+import uuid
+from contextlib import contextmanager
 
 from . import files
+from .steady import described
 
 KEEP = 4  # recordings whose beginning is kept
 MORE = 1 << 20  # bytes kept past the index: the first of the video, which Kodi reads on to
@@ -38,12 +42,6 @@ def index_end(data):
     return None
 
 
-def described(answer):
-    """`(length of the whole file, what tells this version of it from others)` by the answer to a request for a part."""
-    total = (answer.headers.get("Content-Range") or "").rpartition("/")[2]
-    return int(total) if total.isdigit() else None, answer.headers.get("ETag") or answer.headers.get("Last-Modified") or ""
-
-
 class Head:
     """One recording's beginning: `size` bytes of it are to be in `path`, `here` are there already."""
 
@@ -70,25 +68,35 @@ class Head:
     def matches(self, answer):
         return self.total is not None and described(answer) == (self.total, self.version)
 
-    def read(self, at):
-        """The bytes from `at` on, as they come; ends early where fetching did."""
+    @contextmanager
+    def reading(self):
+        """Its file, to `read` from; None where that is gone from the disk. Meanwhile it isn't tidied away."""
         with self.changed:
             self.readers += 1
         try:
-            with open(self.path, "rb") as f:
-                f.seek(at)
-                while at < self.size:
-                    with self.changed:
-                        self.changed.wait_for(lambda: self.here > at or self.over, PATIENCE)
-                        there = self.here - at
-                    data = f.read(min(CHUNK, there)) if there > 0 else b""
-                    if not data:
-                        return
-                    at += len(data)
-                    yield data
+            f = open(self.path, "rb")
+        except OSError:
+            f = None
+        try:
+            yield f
         finally:
+            if f is not None:
+                f.close()
             with self.changed:
                 self.readers -= 1
+
+    def read(self, f, at):
+        """The bytes from `at` on, as they come; ends early where fetching did."""
+        f.seek(at)
+        while at < self.size:
+            with self.changed:
+                self.changed.wait_for(lambda: self.here > at or self.over, PATIENCE)
+                there = self.here - at
+            data = f.read(min(CHUNK, there)) if there > 0 else b""
+            if not data:
+                return
+            at += len(data)
+            yield data
 
 
 class Heads:
@@ -102,12 +110,16 @@ class Heads:
         self.recall()
 
     def recall(self):
-        """Takes over what an earlier Kodi kept."""
+        """Takes over what an earlier Kodi kept, the one used last at the end, and removes what it didn't finish."""
         try:
-            names = sorted((n for n in os.listdir(self.folder) if n.endswith(".json")),
+            there = os.listdir(self.folder)
+            names = sorted((n for n in there if n.endswith(".json")),
                            key=lambda n: os.path.getmtime(os.path.join(self.folder, n)))
         except OSError:
             return
+        for name in there:
+            if not name.endswith(".json") and name + ".json" not in names:
+                self.remove(os.path.join(self.folder, name))
         for name in names:
             path = os.path.join(self.folder, name[:-len(".json")])
             try:
@@ -139,11 +151,15 @@ class Heads:
         nobody reads is given up: its page was left."""
         with self.lock:
             head = self.known.pop(address, None)
-            if head is None or head.over and head.here != head.size:
+            # one that broke off, or whose file somebody took away, is fetched anew
+            if head is None or head.over and not (head.here == head.size and os.path.isfile(head.path)):
                 if self.closed:
                     return None
-                head = Head(os.path.join(self.folder, files.file_name(address)))
+                # a file of its own each time, as the one before may be read, or taken away, a moment longer
+                head = Head(os.path.join(self.folder, "%s-%s" % (files.file_name(address), uuid.uuid4().hex[:8])))
                 threading.Thread(target=self.fetch, args=(address, head), daemon=True).start()
+            else:
+                files.used(head.path + ".json")
             for other in self.known.values():
                 if not other.over and not other.readers:
                     other.note(over=True)
@@ -162,7 +178,6 @@ class Heads:
         try:
             os.makedirs(self.folder, exist_ok=True)
             if shutil.disk_usage(self.folder).free > ROOM:
-                self.remove(head.path)
                 self.load(address, head)
         except Exception:  # Tapedeck is away, the disk is full: Kodi then gets it from Tapedeck as it plays
             pass
@@ -203,6 +218,18 @@ class Heads:
             useless = [a for a, h in self.known.items() if h.over and h.here != h.size]
             whole = [a for a in self.known if a not in useless and self.known[a].over]
             gone = [self.known.pop(a) for a in useless + whole[:-KEEP] if not self.known[a].readers]
+        for head in gone:
+            self.remove(head.path)
+
+    def forget_old(self, keep_for):
+        """Removes those nobody used for `keep_for` seconds."""
+        def old(head):
+            try:
+                return head.over and not head.readers and time.time() - os.path.getmtime(head.path + ".json") > keep_for
+            except OSError:
+                return False
+        with self.lock:
+            gone = [self.known.pop(address) for address, head in list(self.known.items()) if old(head)]
         for head in gone:
             self.remove(head.path)
 

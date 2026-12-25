@@ -4,6 +4,7 @@ import socket
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 from urllib.request import Request
 
 from kodeck import api, connections
@@ -62,6 +63,34 @@ class KeptConnections(unittest.TestCase):
             with self.assertRaises(ApiError):
                 self.client.get("/b")
         self.assertEqual(len(self.connections), 1)
+
+    def test_one_read_in_parts_serves_the_next_too(self):
+        # Kodi's Python on Windows (3.8) doesn't note by itself that such an answer was read to its end
+        def read1(response, n=-1):
+            n = response.length if n < 0 or n > response.length else n
+            data = response.fp.read1(n)
+            response.length -= len(data)
+            return data
+        with mock.patch("http.client.HTTPResponse.read1", read1):
+            for _ in range(3):
+                with self.client.open(self.client.url("/big")) as answer:
+                    while answer.read1(100000):
+                        pass
+        self.assertEqual(len(self.connections), 1)
+
+    def test_a_server_out_of_reach_is_told_soon(self):
+        # one that is off lets Kodi wait for as long as the answer may take
+        asked = []
+
+        def connect(address, timeout=None, *args, **more):
+            asked.append(timeout)
+            raise OSError("timed out")
+        with mock.patch("socket.create_connection", connect), self.assertRaises(Unreachable):
+            Client(self.client.base, "t").get("/a")
+        self.assertEqual(asked[0], connections.CONNECT)
+        self.assertLess(connections.CONNECT, 10)
+        with self.client.open(self.client.url("/big")) as answer:  # but the answer itself may take its time
+            self.assertEqual(answer.connection.sock.gettimeout(), 20)
 
     def test_one_the_server_closed_is_replaced(self):
         self.client.get("/a")

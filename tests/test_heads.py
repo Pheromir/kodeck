@@ -1,4 +1,5 @@
 import os
+import socket
 import struct
 import tempfile
 import threading
@@ -6,7 +7,7 @@ import time
 import unittest
 from urllib.request import Request, urlopen
 
-from kodeck import heads, localserver
+from kodeck import heads, localserver, steady
 from kodeck.api import Client
 
 from .stub_server import StubServer
@@ -113,6 +114,85 @@ class HeadsTest(unittest.TestCase):
         self.assertEqual(self.ask(start=0)[2], self.file)
         self.assertEqual(self.ask(start=0)[2], self.file)
         self.assertEqual(self.ranges()[-1], "bytes=%d-" % SIZE)  # and the new one's beginning is kept now
+
+    def test_one_that_went_from_the_disk_comes_from_tapedeck(self):
+        # tidied away, or Kodi's temp folder emptied: the video was promised, and nothing of it came until Kodi started anew
+        self.prepared()
+        for name in os.listdir(self.folder):
+            os.remove(os.path.join(self.folder, name))
+        self.assertEqual(self.ask(start=0)[2], MP4)
+        self.assertEqual(self.ask(start=1000)[2], MP4[1000:])
+        self.assertTrue(wait_for(lambda: len(os.listdir(self.folder)) == 2))  # and it is kept again
+
+    def test_what_nobody_used_for_long_goes_from_disk_and_mind(self):
+        self.prepared(1)
+        self.prepared(2)
+        old = self.heads.get(self.address(1))
+        then = time.time() - 40 * 86400
+        os.utime(old.path + ".json", (then, then))
+        self.heads.forget_old(30 * 86400)
+        self.assertEqual((self.heads.get(self.address(1)), os.path.exists(old.path)), (None, False))
+        self.assertIsNotNone(self.heads.get(self.address(2)))
+
+    def test_one_in_use_isnt_old(self):
+        self.prepared()
+        head = self.heads.get(self.address())
+        then = time.time() - 40 * 86400
+        os.utime(head.path + ".json", (then, then))
+        self.ask(start=0)
+        self.heads.forget_old(30 * 86400)
+        self.assertIsNotNone(self.heads.get(self.address()))
+
+    def test_the_one_used_last_stays_longest_after_a_start_too(self):
+        for number in (1, 2, 3, 4):
+            self.prepared(number)
+            path = self.heads.get(self.address(number)).path + ".json"
+            then = time.time() - (10 - number) * 86400
+            os.utime(path, (then, then))
+        self.ask(1, start=0)  # the oldest is watched again
+        self.proxy.close()
+        self.open_service()
+        self.prepared(5)
+        self.assertTrue(wait_for(lambda: self.heads.get(self.address(2)) is None))
+        self.assertIsNotNone(self.heads.get(self.address(1)))
+
+    def test_what_a_kodi_that_ended_left_unfinished_goes(self):
+        self.prepared()
+        self.proxy.close()
+        with open(os.path.join(self.folder, "half-fetched"), "wb") as f:
+            f.write(b"x")
+        self.open_service()
+        self.assertEqual(len(os.listdir(self.folder)), 2)
+        self.assertIsNotNone(self.heads.get(self.address()))
+
+    def test_a_beginning_that_breaks_off_is_no_reason_to_stop(self):
+        whole = self.stub.routes[("GET", "/api/history/1/media")]
+
+        def broken(handler):
+            status, data = whole(handler)
+            handler.send_response(status)
+            for name, value in self.stub.headers[("GET", handler.path)].items():
+                handler.send_header(name, value)
+            handler.send_header("Content-Length", str(len(data)))
+            handler.end_headers()
+            handler.wfile.write(data[:700000])
+            handler.wfile.flush()
+            handler.connection.shutdown(socket.SHUT_RDWR)
+            return 200, b""
+        self.stub.routes[("GET", "/api/history/1/media")] = broken
+        notes = []
+        source = steady.Source(self.client.open, notes.append)
+        self.addCleanup(source.stop)
+        self.proxy.close()
+        self.heads = heads.Heads(self.folder, source.open)
+        self.proxy = localserver.Proxy(None, lambda n: self.client.url("/history/%d/" % n), source.open, heads=self.heads)
+        self.addCleanup(self.proxy.close)
+        self.assertEqual(self.ask(start=0)[2], MP4)
+        self.assertTrue(notes)
+        # nor where only the beginning's own fetching ends early
+        self.heads.open = self.client.open
+        self.heads.drop(self.address(), self.heads.get(self.address()))
+        self.assertEqual(self.ask(start=0)[2], MP4)
 
     def test_one_with_its_data_first_is_passed_on(self):
         self.file = box(b"ftyp", 32) + box(b"mdat", 1 << 20) + box(b"moov", 4096)

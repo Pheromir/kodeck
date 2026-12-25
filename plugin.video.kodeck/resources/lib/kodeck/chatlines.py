@@ -83,7 +83,11 @@ def lines(message, pieces, picture, measure, width, size, badge_size=22, max_lin
                 # on the next line, unless it is longer than any line: then it is cut from here on
                 finish()
                 blank = 0.0
-            while wide > width - x and len(token) > 1:
+            elif x > 0 and x + blank + measure(token[:1]) > width:
+                # a longer one, and no room left for a character of it
+                finish()
+                blank = 0.0
+            while wide > width - x - blank and len(token) > 1:
                 # a word longer than a line: cut where the line ends
                 cut = len(token)
                 while cut > 1 and measure(token[:cut]) > width - x - blank:

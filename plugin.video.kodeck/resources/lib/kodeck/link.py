@@ -10,8 +10,6 @@ from .api import ApiError, Unreachable
 from .layout import LINK_ADDRESS as ADDRESS, LINK_CANCEL as CANCEL, LINK_CODE as CODE, LINK_NEW_CODE as NEW_CODE
 from .layout import LINK_STATUS as STATUS
 
-CLOSE_ACTIONS = (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK)
-
 
 class LinkDialog(xbmcgui.WindowXMLDialog):
     flow = None
@@ -84,7 +82,7 @@ class LinkDialog(xbmcgui.WindowXMLDialog):
             self.finish()
 
     def onAction(self, action):
-        if action.getId() in CLOSE_ACTIONS:
+        if action.getId() in kodi.BACK:
             self.finish()
 
 

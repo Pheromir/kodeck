@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 IDLE = 6  # connections kept while nobody uses them
 IDLE_FOR = 50  # seconds: servers close theirs after a minute or so
+CONNECT = 6  # seconds to reach the server: one that is off is told sooner than an answer may take
 
 
 class Answer:
@@ -24,7 +25,9 @@ class Answer:
         connection, self.connection = self.connection, None
         if connection is None:
             return
-        if self.response.isclosed() and not self.response.will_close:
+        # read in parts to its end, one doesn't note it by itself in every Python (3.8's doesn't)
+        if (self.response.isclosed() or self.response.length == 0) and not self.response.will_close:
+            self.response.close()
             self.connections.give(connection)
         else:
             connection.close()
@@ -85,7 +88,14 @@ class Connections:
                 return self.ask(connection, target, headers)
             except (ConnectionError, http.client.BadStatusLine):
                 pass
-        return self.ask(self.new(timeout), target, headers)
+        connection = self.new(min(CONNECT, timeout))
+        try:
+            connection.connect()
+            connection.sock.settimeout(timeout)
+        except BaseException:
+            connection.close()
+            raise
+        return self.ask(connection, target, headers)
 
     def ask(self, connection, target, headers):
         try:

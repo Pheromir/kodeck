@@ -188,10 +188,6 @@ msgctxt "#30303"
 msgid "Tapedeck answered with an error: %s"
 msgstr ""
 
-msgctxt "#30304"
-msgid "Viewers may not do this."
-msgstr ""
-
 msgctxt "#30400"
 msgid "LIVE"
 msgstr ""
@@ -246,6 +242,10 @@ msgstr ""
 
 msgctxt "#30026"
 msgid "Nothing found for \"%s\"."
+msgstr ""
+
+msgctxt "#30027"
+msgid "Loading …"
 msgstr ""
 
 msgctxt "#30030"

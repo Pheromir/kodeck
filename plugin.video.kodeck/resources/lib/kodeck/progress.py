@@ -8,10 +8,12 @@ import time
 
 import xbmc
 
-from . import files, heads, kodi, localserver, osd, pictures
+from . import files, heads, kodi, localserver, osd, pictures, steady
 from .api import ApiError, Unreachable
+from .worker import Worker
 
 REPORT_EVERY = 30
+TIDY_EVERY = files.DAY
 # what the address of a recording that plays has in it: the service's (see localserver.py), else Tapedeck's
 PLAYED = ("/media/%d.mp4", "/live/%d.m3u8", "/snapshot/%d.m3u8", "/stream/%d.m3u8", "/history/%d/")
 
@@ -20,7 +22,9 @@ class Tracker(xbmc.Player):
     def __init__(self):
         super().__init__()
         self.session = None  # Kodeck's own controls over the video
-        self.sending = None  # the thread telling Tapedeck where playback stopped
+        # tells Tapedeck where playback is, one after the other, so that the last one counts
+        self.sender = Worker(lambda key, e: kodi.log("Saving a position: %s: %s" % (type(e).__name__, e), xbmc.LOGERROR))
+        self.sender.start()
         self.reset()
 
     def reset(self):
@@ -30,7 +34,7 @@ class Tracker(xbmc.Player):
         self.reported_at = 0.0
 
     def onAVStarted(self):
-        self.report(wait=False)
+        self.report()
         self.reset()
         self.close_controls()
         started = kodi.home().getProperty(kodi.PLAYING)
@@ -68,9 +72,9 @@ class Tracker(xbmc.Player):
         if time.monotonic() - self.reported_at >= REPORT_EVERY:
             self.report()
 
-    def report(self, wait=True):
-        """Tells Tapedeck where playback is. From Kodi's callbacks without waiting for the answer: a slow network
-        would hold up the next one, such as another recording starting and its player opening."""
+    def report(self):
+        """Tells Tapedeck where playback is, without waiting for the answer: a slow network would hold up what Kodi has
+        to say next, such as that another recording started, whose player is to open."""
         if self.history_id is None or self.position is None or not kodi.setting_bool("report_progress"):
             return
         self.reported_at = time.monotonic()
@@ -78,11 +82,7 @@ class Tracker(xbmc.Player):
         if position == self.reported:
             return
         self.reported = position
-        if wait:
-            self.send(history_id, position)
-        else:
-            self.sending = threading.Thread(target=self.send, args=(history_id, position), daemon=True)
-            self.sending.start()
+        self.sender.submit((history_id, position), lambda: self.send(history_id, position))
 
     def send(self, history_id, position):
         try:
@@ -99,38 +99,39 @@ class Tracker(xbmc.Player):
 
     def onPlayBackStopped(self):
         self.close_controls()
-        self.report(wait=False)
+        self.report()
         self.reset()
 
     def onPlayBackEnded(self):
-        self.close_controls()
-        self.report(wait=False)
-        self.reset()
+        self.onPlayBackStopped()
 
     def onPlayBackError(self):
         self.close_controls()
         self.reset()
 
 
-def tidy():
+def tidy(beginnings):
     """What is in the add-on's folder for a while only: nobody asks for it after a day (subtitles, the player's
-    pictures left by a Kodi that ended meanwhile), Tapedeck's pictures after thirty."""
+    pictures left by a Kodi that ended meanwhile), Tapedeck's pictures and recordings' `beginnings` (heads.Heads) after
+    thirty."""
     files.tidy(kodi.temp_dir(), files.DAY)
     pictures.tidy(os.path.join(kodi.temp_dir(), "pictures"))
-    files.tidy(os.path.join(kodi.temp_dir(), "heads"), pictures.KEEP_FOR)
+    beginnings.forget_old(pictures.KEEP_FOR)
 
 
-def housekeeping():
-    """Once as Kodi starts, on a thread of its own."""
+def housekeeping(beginnings, first=True):
+    """As Kodi starts, and once a day: a device that sleeps rather than goes off runs it for weeks. On a thread of its
+    own."""
     try:
-        tidy()
-        kodi.forget_addresses()
+        tidy(beginnings)
+        if first:
+            kodi.forget_addresses()
     except Exception as e:  # none of it is needed to play
         kodi.log("Tidying up: %s: %s" % (type(e).__name__, e), xbmc.LOGWARNING)
 
 
 def start_proxy():
-    """What Kodi plays, at an address the plugin finds in a home window property."""
+    """What Kodi plays, at an address the plugin finds in a home window property: `(the server, what it reads from)`."""
 
     def fetch(history_id):
         return kodi.client().request("GET", "/history/%d/live.m3u8" % history_id, raw=True).decode("utf-8")
@@ -141,26 +142,36 @@ def start_proxy():
     def ask(address, asked_range):
         return kodi.client().open(address, asked_range)
 
-    proxy = localserver.Proxy(fetch, base, ask, heads=heads.Heads(os.path.join(kodi.temp_dir(), "heads"), ask))
+    source = steady.Source(ask, lambda text: kodi.log(text, xbmc.LOGWARNING))
+    beginnings = heads.Heads(os.path.join(kodi.temp_dir(), "heads"), source.open)
+    proxy = localserver.Proxy(fetch, base, source.open, heads=beginnings)
     osd.PROXY = proxy
     kodi.home().setProperty(kodi.PROXY, proxy.address)
-    return proxy
+    return proxy, source
 
 
 def run():
     monitor = xbmc.Monitor()
     kodi.token()  # notes which server gave a token kept by an older Kodeck, before its address may change
-    proxy = start_proxy()
-    threading.Thread(target=housekeeping, daemon=True).start()
+    proxy, source = start_proxy()
+    errors, tidied_at = kodi.Errors("Service"), time.time()
+    threading.Thread(target=housekeeping, args=(proxy.heads,), daemon=True).start()
     try:
         tracker = Tracker()
         while not monitor.waitForAbort(1):
-            tracker.sample()
+            try:
+                tracker.sample()
+                if time.time() - tidied_at >= TIDY_EVERY and not tracker.isPlayingVideo():
+                    tidied_at = time.time()
+                    threading.Thread(target=housekeeping, args=(proxy.heads, False), daemon=True).start()
+            except Exception:  # whatever went wrong in one look: nothing plays through Kodeck without the service
+                errors.note()
         tracker.close_controls()
         tracker.report()
-        if tracker.sending is not None:
-            tracker.sending.join(3)  # Kodi stopped playback as it shuts down: let that last position reach Tapedeck
+        tracker.sender.wait(3)  # Kodi stopped playback as it shuts down: let that last position reach Tapedeck
+        tracker.sender.stop()
     finally:
+        source.stop()
         kodi.clear_toast()
         kodi.home().clearProperty(kodi.PROXY)  # what no longer answers must not be asked to play
         proxy.close()

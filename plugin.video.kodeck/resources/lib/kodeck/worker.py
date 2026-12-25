@@ -12,11 +12,11 @@ class Worker(threading.Thread):
         self.failed = failed
         self.jobs = queue.Queue()
         self.waiting = set()
-        self.lock = threading.Lock()
+        self.changed = threading.Condition()
 
     def submit(self, key, job):
         """Queues `job` unless one of that `key` still waits or runs; whether it was queued."""
-        with self.lock:
+        with self.changed:
             if key in self.waiting:
                 return False
             self.waiting.add(key)
@@ -33,8 +33,14 @@ class Worker(threading.Thread):
             except Exception as e:  # whatever a job did wrong: the next one still runs
                 self.failed(key, e)
             finally:
-                with self.lock:
+                with self.changed:
                     self.waiting.discard(key)
+                    self.changed.notify_all()
+
+    def wait(self, secs):
+        """Waits until every job is done, `secs` at most."""
+        with self.changed:
+            self.changed.wait_for(lambda: not self.waiting, secs)
 
     def stop(self):
         self.jobs.put((None, None))

@@ -29,11 +29,12 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urljoin
 
-from .api import ApiError
+from .api import ApiError, Unreachable
 
 LL_HLS = ("#EXT-X-SERVER-CONTROL", "#EXT-X-PART-INF", "#EXT-X-PART:", "#EXT-X-PRELOAD-HINT", "#EXT-X-RENDITION-REPORT",
           "#EXT-X-SKIP")
 URI = re.compile(r'URI="([^"]*)"')
+PLAIN = re.compile(r"(?:[\w-][\w.-]*/)*[\w-][\w.-]*", re.ASCII)  # a name below the playlist's, which leads nowhere else
 PLAYLISTS = ("live", "snapshot", "stream")
 TYPES = dict.fromkeys(PLAYLISTS, "application/vnd.apple.mpegurl")
 TYPES.update(media="video/mp4", segment="video/mp2t", ahead="text/plain")
@@ -42,16 +43,33 @@ PASSED_ON = ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges",
 CHUNK = 1 << 17  # bytes passed on at a time
 
 
+def duration(line):
+    """The seconds an `#EXTINF:` line gives its segment."""
+    try:
+        return float(line[8:].partition(",")[0])
+    except ValueError:
+        return 0.0
+
+
 def rewrite(text, base, local, form):
     """`(playlist, last_part)`: Tapedeck's playlist in one of the three forms, and where its last part begins in the
     video, in seconds. The addresses below `base` (the recording's at Tapedeck) become the same below `local` (the
     service's), both ending in `/`; others stay."""
     def served(address):
+        if PLAIN.fullmatch(address):
+            return local + address  # as most are, thousands of them in a long recording's
         whole = urljoin(base, address)
         return local + whole[len(base):] if whole.startswith(base) else whole
 
     out, position, last_part, ended = [], 0.0, 0.0, False
     for line in text.splitlines():
+        if line.startswith("#EXTINF:"):
+            position += duration(line)
+            out.append(line)
+            continue
+        if not line.startswith("#"):
+            out.append(served(line) if line else line)
+            continue
         if line.startswith(LL_HLS) or line.startswith("#EXT-X-PLAYLIST-TYPE") and form != "stream":
             continue
         if line.startswith("#EXT-X-DISCONTINUITY") and not line.startswith("#EXT-X-DISCONTINUITY-SEQUENCE"):
@@ -60,16 +78,7 @@ def rewrite(text, base, local, form):
                 continue
         if line.startswith("#EXT-X-ENDLIST"):
             ended = True
-        if line.startswith("#EXTINF:"):
-            try:
-                position += float(line[8:].split(",")[0])
-            except ValueError:
-                pass
-        if line.startswith("#"):
-            line = URI.sub(lambda found: 'URI="%s"' % served(found.group(1)), line)  # an fMP4's first bytes
-        elif line:
-            line = served(line)
-        out.append(line)
+        out.append(URI.sub(lambda found: 'URI="%s"' % served(found.group(1)), line))  # an fMP4's first bytes
     if form == "snapshot" and not ended:
         out.append("#EXT-X-ENDLIST")
     return "\n".join(out) + "\n", last_part
@@ -77,14 +86,7 @@ def rewrite(text, base, local, form):
 
 def playlist_length(playlist):
     """The seconds a playlist's segments last."""
-    total = 0.0
-    for line in playlist.splitlines():
-        if line.startswith("#EXTINF:"):
-            try:
-                total += float(line[8:].split(",")[0])
-            except ValueError:
-                pass
-    return total
+    return sum(duration(line) for line in playlist.splitlines() if line.startswith("#EXTINF:"))
 
 
 def stays_below(path):
@@ -173,8 +175,8 @@ class Handler(BaseHTTPRequestHandler):
         size = head.known() if head is not None else None
         if not size or start >= size or head.over and start >= head.here:
             return False
-        with self.proxy.open(address, "bytes=%d-" % min(size, head.total - 1)) as rest:
-            if not head.matches(rest):
+        with head.reading() as beginning, self.proxy.open(address, "bytes=%d-" % min(size, head.total - 1)) as rest:
+            if beginning is None or not head.matches(rest):
                 self.proxy.heads.drop(address, head)
                 return False
             headers = dict(rest.headers.items())
@@ -184,13 +186,17 @@ class Handler(BaseHTTPRequestHandler):
                 del headers["Content-Range"]
             self.start(206 if asked else 200, headers)
             try:
-                for data in head.read(start):
+                for data in head.read(beginning, start):
                     self.wfile.write(data)
                     start += len(data)
-            except OSError:
-                return True  # Kodi hung up: it goes on from another place
-            if start == size < head.total:
-                self.copy(rest)
+                if start == size < head.total:
+                    self.copy(rest)
+                elif start < size:
+                    # fetching it ended before: from there on it comes from Tapedeck
+                    with self.proxy.open(address, "bytes=%d-" % start) as more:
+                        self.copy(more)
+            except (OSError, ApiError, Unreachable):
+                pass  # Kodi hung up, or Tapedeck is away: Kodi asks again from where it is
         return True
 
     def start(self, status, headers):
@@ -224,8 +230,9 @@ class Handler(BaseHTTPRequestHandler):
 class Proxy:
     """Serves on 127.0.0.1 at a free port, below a secret path (`address`). `fetch(history_id)` returns Tapedeck's
     playlist text, `base(history_id)` the address its files are below, and `open(address, range)` one of them to read
-    from (see api.Client.open). `heads` keeps recordings' beginnings (heads.Heads). Keeps where each running recording's last part begins and how long its playlist is, for
-    the player."""
+    from (see api.Client.open, or steady.Source.open, which goes on where an answer breaks off). `heads` keeps recordings'
+    beginnings (heads.Heads). Keeps where each running recording's last part begins and how long its playlist is, for the
+    player."""
 
     def __init__(self, fetch, base, open, clock=time.monotonic, heads=None):
         self.fetch, self.base, self.open, self.clock, self.heads = fetch, base, open, clock, heads

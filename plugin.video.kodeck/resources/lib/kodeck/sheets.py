@@ -18,6 +18,7 @@ except ImportError:
     Image = None
 
 KEEP_FRAMES = 300  # frames cut out kept on disk, a few hundred kilobytes
+KEEP_SHEETS = 80  # sheets kept, those used last: some 70 megabytes, and more than a recording of 20 hours has
 
 
 def forget_old(folder):
@@ -51,6 +52,7 @@ class Sheets(threading.Thread):
         self.decoded = None, None  # the sheet cut from last, and its picture
         self.lock = threading.Lock()
         self.frames = []  # frames cut out, oldest first
+        self.kept = []  # sheets that are here, the one used last at the end
         self.unreadable = set()  # sheets Pillow couldn't read: said once, not for each of their frames
         forget_old(folder)
         os.makedirs(self.folder, exist_ok=True)
@@ -71,6 +73,7 @@ class Sheets(threading.Thread):
             source = self.path(entry, sheet)
             if Image is None or source in self.unreadable or not os.path.exists(source):
                 return None
+            self.keep(source)
             try:
                 if self.decoded[0] != source:
                     # the frames asked for one after another are mostly on the same sheet: reading it takes the time
@@ -122,6 +125,18 @@ class Sheets(threading.Thread):
                 files.write(target, data)
             except OSError as e:  # the disk is full, say
                 kodi.log("Preview sheet %d of %d: %s" % (sheet, entry["id"], e), xbmc.LOGDEBUG)
+                continue
+            with self.lock:
+                self.keep(target)
+
+    def keep(self, path):
+        """Notes that a sheet is in use, and removes the ones nobody used for longest."""
+        self.kept = [other for other in self.kept if other != path] + [path]
+        while len(self.kept) > KEEP_SHEETS:
+            try:
+                os.remove(self.kept.pop(0))
+            except OSError:
+                pass
 
     def stop(self):
         self.stopped = True

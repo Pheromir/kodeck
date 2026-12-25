@@ -14,8 +14,6 @@ TITLE_WIDTH = 1080
 BOXES = ((TITLE, 150, "font45_title"), (LONG_TITLE, 150, "font30_title"), (PLOT, 124, "font12"))
 HEIGHTS = {TITLE: 122, LONG_TITLE: 122, PLOT: 102}  # as the page's XML has them, for Kodi's own skin
 FILLED = 0.9  # how much of a line words fill, when guessing how many lines a title takes
-PLAY_ACTIONS = (79, 229)  # the remote's Play and Play/Pause
-CLOSE_ACTIONS = (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK)
 
 
 class Detail(xbmcgui.WindowXMLDialog):
@@ -39,7 +37,7 @@ class Detail(xbmcgui.WindowXMLDialog):
                 self.getControl(control_id).setHeight(height)
         shown = items.describe(entry, kodi.t, now)
         path, version = items.thumbnail_path(entry, now)
-        self.show_picture("kodeck.picture", self.client.url(path, v=version))
+        self.show_picture("kodeck.picture", self.client.url(path, v=version), items.is_live(entry))
         self.show_picture("kodeck.avatar", items.picture(self.client, entry.get("profile_image_url")))
         self.setProperty("kodeck.channel", shown["channel"])
         self.setProperty("kodeck.title", self.fitted(shown["title"], lines[TITLE] or 2, lines[LONG_TITLE] or 3))
@@ -50,15 +48,14 @@ class Detail(xbmcgui.WindowXMLDialog):
         self.setProperty("kodeck.state", state or "")
         self.setProperty("kodeck.statesize", str(items.state_width(state)) if state else "")
         self.show_buttons(shown, now)
-        chapters = self.getControl(CHAPTERS)
-        for chapter in entry.get("chapters") or []:
-            item = xbmcgui.ListItem(items.plain(chapter.get("title")), items.length_text(chapter["start"]), offscreen=True)
-            chapters.addItem(item)
+        self.getControl(CHAPTERS).addItems([
+            xbmcgui.ListItem(items.plain(chapter.get("title")), items.length_text(chapter["start"]), offscreen=True)
+            for chapter in entry.get("chapters") or []])
         self.setFocusId(RESUME)
 
-    def show_picture(self, name, address):
+    def show_picture(self, name, address, live=False):
         if address:
-            self.pictures.show(self.client, address, lambda path: self.setProperty(name, path), lasting=True)
+            self.pictures.show(self.client, address, lambda path: self.setProperty(name, path), lasting=True, live=live)
 
     def show_buttons(self, shown, now):
         """Play or resume, from the beginning where it was started, marking it watched unless it is, and unwatched
@@ -129,9 +126,9 @@ class Detail(xbmcgui.WindowXMLDialog):
             self.choose(float(self.entry["chapters"][max(0, kodi.selected(CHAPTERS))]["start"]))
 
     def onAction(self, action):
-        if action.getId() in CLOSE_ACTIONS:
+        if action.getId() in kodi.BACK:
             self.close()
-        elif action.getId() in PLAY_ACTIONS:
+        elif action.getId() in kodi.PLAY:
             self.choose(self.resume_at())
 
     def resume_at(self):

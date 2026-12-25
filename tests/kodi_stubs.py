@@ -223,11 +223,12 @@ class Control:
     def reset(self):
         self.items, self.selected = [], 0
 
+    # Kodi builds a list anew with every item that comes or goes, and selects its first (ControlList::sendLabelBind)
     def addItems(self, items):
-        self.items += list(items)
+        self.items, self.selected = self.items + list(items), 0
 
     def addItem(self, item):
-        self.items.append(item)
+        self.addItems([item])
 
     def size(self):
         return len(self.items)
@@ -240,8 +241,7 @@ class Control:
 
     def removeItem(self, index):
         del self.items[index]
-        if self.selected > index or self.selected >= len(self.items):
-            self.selected = max(0, self.selected - 1)
+        self.selected = 0
 
 
 class Drawn:

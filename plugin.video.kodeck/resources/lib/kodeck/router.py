@@ -197,6 +197,7 @@ ACTIONS = {"link": link.relink, "unlink": link.unlink}
 
 def fail(handle, route):
     if route == "play":
+        kodi.home().setProperty(kodi.PLAY_FAILED, "1")
         xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem(offscreen=True))
     else:
         xbmcplugin.endOfDirectory(handle, succeeded=False)

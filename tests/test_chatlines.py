@@ -62,6 +62,14 @@ class Lines(unittest.TestCase):
         self.assertEqual(len(many), 6)
         self.assertTrue(many[-1].label.endswith("…"))
 
+    def test_a_long_word_stays_inside_the_panel(self):
+        # an address longer than a line, after words that leave no room for a character of it
+        for filler in range(1, 60):
+            found = self.lines([("x" * filler, None), (" ", None), ("y" * 45, None)])
+            texts = [line.label.replace(HEAD, "ann: ") for line in found]
+            self.assertLessEqual(max(measure(text) for text in texts), 300, filler)
+            self.assertEqual("".join(texts).replace(" ", ""), "ann:" + "x" * filler + "y" * 45)
+
     def test_kodis_tags_in_a_message_are_words(self):
         found = self.lines([("[B]loud[/B]", None)], text="[B]loud[/B]")
         self.assertEqual(found[0].label, HEAD + "loud")

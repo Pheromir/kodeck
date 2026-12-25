@@ -2,6 +2,7 @@ import socket
 import unittest
 from http.client import IncompleteRead
 from urllib.error import HTTPError
+from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 
 from kodeck import localserver
@@ -58,6 +59,14 @@ class RewriteTest(unittest.TestCase):
         self.assertIn("#EXT-X-DISCONTINUITY\n", text)
         self.assertIn(LOCAL + "segments/p2/seg00000.ts\n", text)
         self.assertNotIn("ENDLIST", text)
+
+    def test_addresses_of_every_kind(self):
+        # most are a name below the playlist, which is quick to put; the others go where they lead
+        for address in ("a.ts", "segments/p1/seg1.ts?v=2", "./a.ts", "../7/a.ts", "../8/a.ts", "/api/history/7/a.ts", "/other.ts",
+                        "//cdn.example/a.ts", "?part=1", "a/../b.ts", "a/./b.ts", "a//b.ts", "a/", "ä.ts", "https://cdn.example/a.ts", BASE + "a.ts", "a:b.ts"):
+            whole = urljoin(BASE, address)
+            wanted = LOCAL + whole[len(BASE):] if whole.startswith(BASE) else whole
+            self.assertEqual(localserver.rewrite("#EXTINF:2,\n%s\n" % address, BASE, LOCAL, "live")[0].splitlines()[1], wanted)
 
     def test_an_ended_one_keeps_its_end_once(self):
         text, last_part = localserver.rewrite(PLAYLIST.replace("#EXT-X-DISCONTINUITY\n", "") + "#EXT-X-ENDLIST\n", BASE, LOCAL, "snapshot")

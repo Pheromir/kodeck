@@ -31,7 +31,7 @@ from .worker import Worker
 
 # Kodi's action ids
 LEFT, RIGHT, UP, DOWN = 1, 2, 3, 4
-CLOSE = (10, 92)  # previous menu, back
+CLOSE = kodi.BACK
 SHOW_INFO, SHOW_OSD, CONTEXT_MENU = 11, 24, 117
 STEP_FORWARD, STEP_BACK, BIG_STEP_FORWARD, BIG_STEP_BACK = 20, 21, 22, 23
 CHAPTER_FORWARD, CHAPTER_BACK = 97, 98  # chapter or big step
@@ -43,11 +43,12 @@ PEEK = 2.5  # how long the controls show after a jump made without them
 TICK = 0.25
 LIVE_REFRESH = 60
 HELD_REFRESH = 10  # how often the recording's state is read while playback waits for its stream
-SAME_ERROR_EVERY = 30  # seconds before an error the ticker keeps running into is logged again
 PROXY = None  # what serves running recordings' playlists (localserver.Proxy), which know where their parts begin
 AWAY = 1.0  # seconds another window is in front before the player stops (or comes back over Kodi's video)
 FULLSCREEN_VIDEO = 12005
 SEEK_PRESS_GAP = 0.7  # presses closer than this count as one held key, which seeks further
+FORGET_SEEK = 10  # seconds the timeline's cursor waits for OK, unless paused
+JUMP_SETTLES = 1.0  # seconds after a jump for which Kodi may say yet where it was before
 
 # Kodi's own dialogs for what plays, as its fullscreen video opens them
 SETTINGS = (("osdvideosettings", 30527), ("osdaudiosettings", 30528), ("osdsubtitlesettings", 30510))
@@ -83,6 +84,8 @@ class Controls:
         self.bookmarks = []
         self.length = 0.0
         self.osd, self.hide_at, self.paused = False, 0.0, False
+        self.glimpsed = False  # whether the controls show for a moment only, after a jump made without them
+        self.jumped_to, self.jumped_at = 0.0, -JUMP_SETTLES
         self.seeking, self.presses, self.last_press = None, 0, 0.0
         self.accelerate = kodi.setting_bool("seek_accelerate")
         self.preview_sheet = self.preview_frame = None
@@ -91,7 +94,7 @@ class Controls:
         self.timeline_path, self.drawn = None, 0
         self.drawn_length = 0.0  # the length the timeline's picture was drawn for
         self.draw_lock = threading.Lock()  # the ticker and the worker both draw the timeline
-        self.errors = {}  # what the ticker ran into, and when it was last logged
+        self.errors = kodi.Errors("Player")
         self.idle = 0.0
         self.window_id = xbmcgui.getCurrentWindowId()  # this window, active as it opens
         self.away = 0.0
@@ -161,6 +164,7 @@ class Controls:
         self.getControl(L.OSD_BUTTONS).addItems(listed)
 
     def show_osd(self, on=True, secs=HIDE_AFTER):
+        self.glimpsed = False
         if on:
             self.hide_at = max(self.hide_at, time.monotonic() + secs) if self.osd else time.monotonic() + secs
         if on == self.osd:
@@ -170,6 +174,12 @@ class Controls:
         if not on:
             self.end_seek(False)
             self.setFocusId(L.OSD_SEEKBAR)
+
+    def glimpse(self):
+        """Shows the controls after a jump: made without them, for a moment only."""
+        glimpsed = not self.osd or self.glimpsed
+        self.show_osd(True, PEEK if glimpsed else HIDE_AFTER)
+        self.glimpsed = glimpsed
 
     def draw_timeline(self):
         if self.length <= 0 or self.stopped.is_set():
@@ -206,18 +216,11 @@ class Controls:
                 # Kodi's calls fail while playback starts or ends
                 kodi.log("Player: %s" % e, xbmc.LOGDEBUG)
             except Exception:  # whatever went wrong in one tick: the next still shows where playback is
-                self.note_error(traceback.format_exc())
+                self.errors.note()
             self.stopped.wait(TICK)
 
-    def note_error(self, text):
-        """Logs what went wrong, but an error that comes with every tick only now and then."""
-        now = time.monotonic()
-        if now - self.errors.get(text, -SAME_ERROR_EVERY) >= SAME_ERROR_EVERY:
-            self.errors[text] = now
-            kodi.log("Player: %s" % text, xbmc.LOGERROR)
-
     def job_failed(self, key, error):
-        self.note_error("%s: %s" % (key, "".join(traceback.format_exception(type(error), error, error.__traceback__))))
+        self.errors.note("%s: %s" % (key, "".join(traceback.format_exception(type(error), error, error.__traceback__))))
 
     def load_extras(self):
         """The heatmap and bookmarks, and for a running recording what came since: chapters, gaps, viewers. On the
@@ -280,6 +283,8 @@ class Controls:
             self.buttons["playpause"].setArt({"icon": "kodeck-osd-%s.png" % ("play" if paused else "pause")})
             self.buttons["playpause"].setLabel(kodi.t(30500 if paused else 30501))
             self.show_osd()
+        if self.seeking is not None and not self.paused and time.monotonic() - self.last_press >= FORGET_SEEK:
+            self.end_seek(False)  # nobody pressed OK: the controls don't stay over the picture for it
         if self.osd and not self.paused and self.seeking is None and time.monotonic() >= self.hide_at:
             self.show_osd(False)
         if self.chat_on:
@@ -389,32 +394,39 @@ class Controls:
     # -- seeking
 
     def seek(self, secs):
+        """Goes to a place in the video, or as far as it can; where that is, None where it doesn't go."""
         if self.length > 0:
             # not to the very end: playback would end there, or wait for what a running recording hasn't got yet
             last = self.length - (LIVE_AT if self.running is not None and not self.running.snapshot else 2)
             if secs > last:
                 if self.player.getTime() >= last:
-                    return  # there already: going to `last` would go back
+                    return None  # there already: going to `last` would go back
                 secs = last
         secs = max(0.0, secs)
         if self.running is not None and self.running.seek(secs):
-            return
+            return None
         self.player.seekTime(secs)
+        return secs
 
     def go_live(self):
         if self.running is not None:
             self.running.go_live()
-        self.show_osd(True, HIDE_AFTER if self.osd else PEEK)
+        self.glimpse()
 
     def jump(self, delta):
-        self.seek(self.player.getTime() + delta)
-        self.show_osd(True, HIDE_AFTER if self.osd else PEEK)
+        now = time.monotonic()
+        # one after another, each counts from where the last one went
+        at = self.jumped_to if now - self.jumped_at < JUMP_SETTLES else self.player.getTime()
+        gone = self.seek(at + delta)
+        if gone is not None:
+            self.jumped_to, self.jumped_at = gone, now
+        self.glimpse()
 
     def step(self, points, direction):
         target = timeline.step_to(points, self.player.getTime(), direction)
         if target is not None:
             self.seek(target)
-        self.show_osd(True, HIDE_AFTER if self.osd else PEEK)
+        self.glimpse()
 
     def chapters(self, direction):
         self.step([c["start"] for c in self.entry.get("chapters") or []], direction)
@@ -486,12 +498,11 @@ class Controls:
         if action_id in (CHAPTER_BACK, BIG_STEP_BACK):
             self.chapters(-1)
             return
+        if action_id in (LEFT, STEP_BACK, RIGHT, STEP_FORWARD) and (not self.osd or self.glimpsed):
+            self.jump(JUMP if action_id in (RIGHT, STEP_FORWARD) else -JUMP)
+            return
         if not self.osd:
-            if action_id in (LEFT, STEP_BACK):
-                self.jump(-JUMP)
-            elif action_id in (RIGHT, STEP_FORWARD):
-                self.jump(JUMP)
-            elif action_id in CLOSE:
+            if action_id in CLOSE:
                 kodi.stop()
             elif action_id in (UP, DOWN, SHOW_INFO, SHOW_OSD, CONTEXT_MENU):
                 self.show_osd()

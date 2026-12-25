@@ -23,6 +23,7 @@ WARN = "FFFCD34D"  # Tapedeck's warn colours (dark): its state badges
 WARN_SOFT = "FF2A2009"
 LINK_TEXT = "FFB4B6BC"
 PAGE = "Window.Property(kodeck.page)"
+LISTED = "String.IsEmpty(Window.Property(kodeck.empty))"  # a page's message has it to itself
 REDRAWN = "<visible>String.IsEmpty(Window.Property(kodeck.redraw))</visible>"  # a clear cover, hidden for a frame
 
 
@@ -147,7 +148,7 @@ def home():
         rows.append(
             '<control type="group" id="%d"><left>%d</left><top>0</top>%s\n%s\n%s\n</control>' % (
                 group, L.CONTENT_X,
-                visible("String.IsEqual(%s,home) + Integer.IsGreater(Container(%d).NumItems,0)" % (PAGE, row))
+                visible("String.IsEqual(%s,home) + Integer.IsGreater(Container(%d).NumItems,0) + %s" % (PAGE, row, LISTED))
                 + at("kodeck.at.%d" % group, x=False),
                 label(0, 0, width - 60, L.ROW_HEADER, "", "font30_title", TEXT, control_id=header),
                 recordings(row, "list", 0, L.ROW_HEADER, width, L.ROW_TILE[1] + L.ROW_TEXT,
@@ -158,8 +159,8 @@ def home():
 
 def grid_pages():
     width = 1920 - L.CONTENT_X
-    grid_visible = "!String.IsEqual(%s,home) + !String.IsEqual(%s,channels) + !String.IsEqual(%s,settings)" % (
-        PAGE, PAGE, PAGE)
+    grid_visible = "!String.IsEqual(%s,home) + !String.IsEqual(%s,channels) + !String.IsEqual(%s,settings) + %s" % (
+        PAGE, PAGE, PAGE, LISTED)
     return "\n".join([
         label(L.CONTENT_X, 44, width - 60, 64, "$INFO[Window.Property(kodeck.title)]", "font45_title", TEXT,
               visible("!String.IsEqual(%s,home)" % PAGE), L.TITLE),
@@ -167,10 +168,17 @@ def grid_pages():
                    "<orientation>vertical</orientation>" + visible(grid_visible)),
         channels(),
         settings_page(),
-        label(L.CONTENT_X, 420, width - 160, 120, "$INFO[Window.Property(kodeck.empty)]", "font13", MUTED,
-              "<align>center</align><wrapmultiline>true</wrapmultiline>"
-              + visible("!String.IsEmpty(Window.Property(kodeck.empty))"), L.EMPTY),
+        message(L.CONTENT_X, width - 160, False, L.EMPTY),
     ])
+
+
+def message(left, width, beside, control_id=None):
+    """What the page says in place of a list: that there is nothing, why it couldn't be loaded. `beside` the open sidebar
+    it is drawn over the shade that is over the page then."""
+    return label(left, 420, width, 120, "$INFO[Window.Property(kodeck.empty)]", "font13", MUTED,
+                 "<align>center</align><wrapmultiline>true</wrapmultiline>"
+                 + visible("!String.IsEmpty(Window.Property(kodeck.empty)) + %sControl.HasFocus(%d)"
+                           % ("" if beside else "!", L.SIDEBAR_LIST)), control_id)
 
 
 def channels():
@@ -199,7 +207,7 @@ def channels():
     return ('<control type="panel" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
             '<onleft>%d</onleft><orientation>vertical</orientation><scrolltime tween="cubic" easing="out">220</scrolltime>'
             '%s\n%s\n</control>' % (L.CHANNELS, L.CONTENT_X, L.GRID_TOP, 1920 - L.CONTENT_X, 1080 - L.GRID_TOP,
-                                    L.SIDEBAR_LIST, visible("String.IsEqual(%s,channels)" % PAGE), "\n".join(layouts)))
+                                    L.SIDEBAR_LIST, visible("String.IsEqual(%s,channels) + %s" % (PAGE, LISTED)), "\n".join(layouts)))
 
 
 def settings_page():
@@ -312,6 +320,7 @@ def sidebar():
         image(0, 0, L.SIDEBAR, 1080, "kodeck-white.png", SIDEBAR_COLOR),
         image(0, 0, 1920, 1080, "kodeck-white.png", "B0000000",
               visible(opened) + '<animation effect="fade" time="200">VisibleChange</animation>'),
+        message(L.SIDEBAR_OPEN + 60, 1920 - L.SIDEBAR_OPEN - 120, True),
         image(0, 0, L.SIDEBAR_OPEN, 1080, "kodeck-white.png", SIDEBAR_COLOR,
               visible(opened) + '<animation effect="slide" start="%d,0" end="0,0" time="200" tween="cubic" easing="out">'
               'Visible</animation><animation effect="fade" time="150">Hidden</animation>' % (L.SIDEBAR - L.SIDEBAR_OPEN)),
@@ -841,11 +850,10 @@ def keyboard_window():
         label(78, 106, inner - 56, 80, "", "font13", TEXT, "<aligny>center</aligny>", L.KEYBOARD_FIELD),
         *controls,
         # a clear cover over the text, hidden for a frame after a key so that Kodi draws it again (see
-        # gui.Window.redraw)
+        # kodi.redraw)
         image(50, 106, inner, 80, "kodeck-white.png", "00FFFFFF", REDRAWN),
         '</control>',
     ])
-
 
 
 def link_window():

@@ -33,9 +33,13 @@ class Client:
 
 
 class Pictures:
-    """Each picture is here already."""
+    """Each picture is here already; `live` are those of a running recording, good for a moment only."""
 
-    def show(self, client, address, put, lasting=False):
+    def __init__(self):
+        self.live = []
+
+    def show(self, client, address, put, lasting=False, live=False):
+        self.live += [address] if live else []
         put("/pictures/" + address.rsplit("/", 1)[-1])
 
 
@@ -75,6 +79,12 @@ class Page(unittest.TestCase):
 
     def test_its_picture_is_a_local_file(self):
         self.assertEqual(self.open(entry()).getProperty("kodeck.picture"), "/pictures/thumbnail")
+
+    def test_a_running_ones_picture_is_kept_for_a_day_only(self):
+        # it is another one every minute
+        self.assertEqual(self.open_page(entry()).pictures.live, [])
+        page = self.open_page(entry(status="recording", ended_at=None, profile_image_url="/api/channels/c/avatar"))
+        self.assertEqual([address.rsplit("/", 1)[-1].partition("?")[0] for address in page.pictures.live], ["thumbnail"])
 
     def test_a_started_one_has_both(self):
         page = self.open(entry(position=1200.0))

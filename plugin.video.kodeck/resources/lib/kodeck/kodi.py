@@ -4,6 +4,7 @@ import json
 import os
 import threading
 import time
+import traceback
 import uuid
 from urllib.parse import unquote
 
@@ -22,7 +23,13 @@ PATH = ADDON.getAddonInfo("path")
 VERSION = ADDON.getAddonInfo("version")
 USER_AGENT = "Kodeck/" + VERSION
 PLAYING = "kodeck.playing"  # home window property: what the plugin just started, for the service
+PLAY_FAILED = "kodeck.failed"  # home window property: the plugin didn't get what is to play; for the player waiting for it
 PROXY = "kodeck.proxy"  # home window property: the address the service serves what plays at
+
+# The keys the windows ask for, by Kodi's action ids
+BACK = (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK)
+PLAY = (79, 229)  # the remote's Play and Play/Pause
+REDRAW_FRAME = 0.05  # seconds, long enough for Kodi to draw a frame
 
 
 # The languages Kodeck has texts in: a setting's value, and its strings.po
@@ -80,6 +87,12 @@ def setting(key):
     return _settings().getSetting(key)
 
 
+def settings(keys):
+    """Several settings by their key, from one look at them: Kodi reads the add-on's files for each new object."""
+    kept = _settings()
+    return {key: kept.getSetting(key) for key in keys}
+
+
 def setting_bool(key):
     return _settings().getSettingBool(key)
 
@@ -105,15 +118,25 @@ def when_shown(control_id, limit=0.5):
         time.sleep(0.03)
 
 
+def redraw(window):
+    """Has Kodi draw a window again. It does only once it saw something change, which a list's changed item and a label's
+    new text are not: they would show with the next key. The clear cover over them (make_skin.REDRAWN), hidden for a frame,
+    is."""
+    window.setProperty("kodeck.redraw", "1")
+    time.sleep(REDRAW_FRAME)
+    window.setProperty("kodeck.redraw", "")
+
+
 def set_setting(key, value):
     _settings().setSetting(key, value)
 
 
-def token():
+def token(kept_settings=None):
     """The device's token, for the server that gave it only: none while the settings name another one. It stays kept,
     as the address may be mistyped; linking with the other server replaces it."""
-    kept, given_by = setting("token"), setting("token_server")
-    server = api.normalize_base(setting("server_url"))
+    now = kept_settings or _settings()
+    kept, given_by = now.getSetting("token"), now.getSetting("token_server")
+    server = api.normalize_base(now.getSetting("server_url"))
     if kept and not given_by:
         # from a Kodeck before 0.3.24, which didn't note the server: it is the one there is
         set_setting("token_server", server)
@@ -136,7 +159,8 @@ _client = {"settings": None, "client": None}
 
 def client():
     """The client for the settings there are; the same one until they change, as it keeps its connections."""
-    wanted = (setting("server_url"), token(), setting_bool("verify_tls"))
+    now = _settings()
+    wanted = (now.getSetting("server_url"), token(now), now.getSettingBool("verify_tls"))
     if _client["settings"] != wanted:
         _client.update(settings=wanted, client=api.Client(*wanted, user_agent=USER_AGENT))
     return _client["client"]
@@ -200,6 +224,22 @@ def forget_addresses():
 
 def log(message, level=xbmc.LOGINFO):
     xbmc.log("[%s] %s" % (ID, message), level)
+
+
+class Errors:
+    """Logs what goes wrong in a thread that has to go on; an error that comes with every look only now and then."""
+
+    EVERY = 30  # seconds before the same one is logged again
+
+    def __init__(self, name):
+        self.name, self.logged = name, {}
+
+    def note(self, text=None):
+        """`text`, else the error that is being handled."""
+        text, now = text or traceback.format_exc(), time.monotonic()
+        if now - self.logged.get(text, -self.EVERY) >= self.EVERY:
+            self.logged[text] = now
+            log("%s: %s" % (self.name, text), xbmc.LOGERROR)
 
 
 TOAST = "kodeck.toast"  # home window properties: a note Kodeck's windows show for a while; .error, .long, .id

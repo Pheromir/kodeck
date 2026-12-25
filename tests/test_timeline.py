@@ -209,3 +209,28 @@ class ChatFeedTest(unittest.TestCase):
         self.assertFalse(self.feed.needs(509, 510))
         self.assertTrue(self.feed.needs(509, 520))
         self.assertTrue(self.feed.needs(509))  # it ended: the rest as for a saved one
+
+    def test_jumps_back_keep_the_chat_full(self):
+        # they stay in what was fetched, but near its start: the player's chat was all but empty then
+        self.chat = [message(t) for t in range(4000)]
+        for back in range(0, 100, 10):
+            self.feed.update(3000 - back)
+            self.assertEqual(len(self.feed.shown(3000 - back, 28)), 28, "%d s back" % back)
+        self.assertLess(len(self.calls), 8)  # and not one fetch for every jump
+
+    def test_at_the_chats_beginning_nothing_more_is_asked_for(self):
+        self.feed.update(50)
+        self.feed.update(10)
+        self.assertEqual((self.calls, len(self.feed.shown(10, 28))), ([(50, 140, 40)], 3))
+
+    def test_a_busy_live_chat_has_no_holes(self):
+        # the video is further than what one fetch gives: what is between isn't here yet
+        self.chat = [message(n / 25.0) for n in range(25 * 2000)]
+        fetch = self.feed.fetch
+        self.feed.fetch = lambda start, end, earlier: fetch(start, end, earlier)[:self.feed.LIMIT]
+        self.feed.update(1000, 1200)
+        secs = self.feed.end + 85
+        for _ in range(10):
+            self.feed.update(secs, 1200)
+        here = {m["at"] for m in self.feed.messages}
+        self.assertEqual([m["at"] for m in self.chat if self.feed.start <= m["at"] <= secs and m["at"] not in here], [])

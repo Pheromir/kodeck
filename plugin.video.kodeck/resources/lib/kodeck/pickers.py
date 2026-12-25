@@ -1,20 +1,16 @@
 """Kodeck's own boxes in place of Kodi's dialogs: a message or question, a list to choose from, a dropdown and a
 keyboard."""
 
-import time
-
 import xbmcgui
 
 from . import entry, kodi
 from . import layout as L
 
-CLOSE_ACTIONS = (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK)
 ACTION_BACKSPACE = 110
 REMOTE_DIGITS = range(58, 68)  # a remote's number keys, 0 to 9
 CANCEL, DONE = "cancel", "done"
 # what the buttons of L.KEYBOARD_BUTTONS do
 BAR = dict(zip((control_id for control_id, _ in L.KEYBOARD_BUTTONS), (entry.SPACE, entry.DELETE, entry.CLEAR, CANCEL, DONE)))
-REDRAW_FRAME = 0.05
 
 
 class Message(xbmcgui.WindowXMLDialog):
@@ -31,7 +27,7 @@ class Message(xbmcgui.WindowXMLDialog):
         self.close()
 
     def onAction(self, action):
-        if action.getId() in CLOSE_ACTIONS:
+        if action.getId() in kodi.BACK:
             self.close()
 
 
@@ -58,7 +54,7 @@ class Chooser(xbmcgui.WindowXMLDialog):
             self.close()
 
     def onAction(self, action):
-        if action.getId() in CLOSE_ACTIONS:
+        if action.getId() in kodi.BACK:
             self.close()
 
 
@@ -71,10 +67,10 @@ class Dropdown(xbmcgui.WindowXMLDialog):
     def onInit(self):
         options = self.getControl(L.CHOICE_LIST)
         options.reset()
-        for index, text in enumerate(self.labels):
-            item = xbmcgui.ListItem(text, offscreen=True)
+        listed = [xbmcgui.ListItem(text, offscreen=True) for text in self.labels]
+        for index, item in enumerate(listed):
             item.setProperty("current", "true" if index == self.current else "")
-            options.addItem(item)
+        options.addItems(listed)
         self.setProperty("kodeck.rows", str(len(self.labels)))
         left, row_top, row_height = self.anchor
         height = len(self.labels) * L.CHOICE_ROW + 2 * L.CHOICE_PADDING
@@ -90,7 +86,7 @@ class Dropdown(xbmcgui.WindowXMLDialog):
             self.close()
 
     def onAction(self, action):
-        if action.getId() in CLOSE_ACTIONS:
+        if action.getId() in kodi.BACK:
             self.close()
 
 
@@ -105,12 +101,8 @@ class Keyboard(xbmcgui.WindowXMLDialog):
         self.setFocusId(L.KEYBOARD_KEYS)
 
     def show_text(self):
-        """Kodi would draw the changed text only with the next key; the clear cover over it, hidden for a frame, has
-        it drawn now (see gui.Window.redraw)."""
         self.getControl(L.KEYBOARD_FIELD).setLabel(entry.shown(self.text))
-        self.setProperty("kodeck.redraw", "1")
-        time.sleep(REDRAW_FRAME)
-        self.setProperty("kodeck.redraw", "")
+        kodi.redraw(self)
 
     def press(self, key):
         self.text = entry.typed(self.text, key)
@@ -129,7 +121,7 @@ class Keyboard(xbmcgui.WindowXMLDialog):
 
     def onAction(self, action):
         action_id = action.getId()
-        if action_id in CLOSE_ACTIONS:
+        if action_id in kodi.BACK:
             self.close()
         elif action_id == ACTION_BACKSPACE:
             self.press(entry.DELETE)

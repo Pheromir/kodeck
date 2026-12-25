@@ -3,6 +3,7 @@ import tempfile
 import threading
 import time
 import unittest
+from xml.etree import ElementTree
 
 from . import kodi_stubs
 
@@ -28,6 +29,11 @@ def recording(history_id, **state):
 def saved(history_id):
     return {"id": history_id, "login": "vexa", "title": "Stream %d" % history_id, "status": "done", "started_at": 1000,
             "ended_at": 2000, "missing": 0, "position": None, "watched_at": None}
+
+
+class Action:
+    def __init__(self, action_id):
+        self.getId = lambda: action_id
 
 
 class Pictures:
@@ -232,6 +238,148 @@ class RunningTiles(unittest.TestCase):
         self.window.open_page("starred")  # opened anew: its first page
         self.assertEqual(grid.size(), 50)
 
+    def library(self, count=130):
+        """The library, with recordings numbered down from 999."""
+        def history(handler):
+            query = dict(part.split("=") for part in handler.path.split("?")[1].split("&"))
+            top = int(query.get("before", 1000))
+            return 200, [saved(n) for n in range(top - 1, max(top - 1 - int(query["limit"]), 999 - count), -1)]
+        self.stub.routes[("GET", "/api/history")] = history
+        self.window.page, self.window.rows, self.window.closing = "library", [], threading.Event()
+
+    def test_loading_more_leaves_the_selected_tile(self):
+        self.library()
+        self.window.load()
+        self.focus(L.GRID, 44)
+        self.window.onAction(Action(gui.xbmcgui.ACTION_MOVE_DOWN))
+        self.assertEqual((self.window.getControl(L.GRID).size(), self.window.position(L.GRID)), (100, 44))
+
+    def test_what_starts_or_ends_leaves_the_selected_tile(self):
+        self.focus(NOW_ROW, 1)
+        self.window.sync_running([recording(1), recording(2), recording(3)])
+        self.assertEqual(self.window.position(NOW_ROW), 1)
+        self.window.sync_running([recording(1), recording(3)])  # the selected one ended: the one in its place
+        self.assertEqual((self.window.position(NOW_ROW), self.window.focused_entry()["id"]), (1, 3))
+        self.window.sync_running([recording(1)])
+        self.assertEqual(self.window.position(NOW_ROW), 0)
+
+    def home_answers(self, running=(), continued=(5,), latest=(5, 6)):
+        self.stub.routes[("GET", "/api/recordings")] = (200, [recording(n) for n in running])
+        self.stub.routes[("GET", "/api/continue")] = (200, [saved(n) for n in continued])
+        self.stub.routes[("GET", "/api/history")] = (200, [saved(n) for n in latest])
+        self.window.closing = threading.Event()
+
+    def test_the_focus_leaves_a_row_before_it_goes(self):
+        # Kodi hides a row without tiles, and would open the sidebar with the focus it takes from it
+        self.home_answers(running=(1,))
+        self.window.refresh()
+        self.focus(NOW_ROW, 0)
+        self.home_answers()
+        emptied, reset = [], self.row.reset
+        self.row.reset = lambda: (emptied.append(self.window.getFocusId()), reset())
+        self.window.refresh()
+        self.assertEqual((emptied, self.window.getFocusId(), self.window.rows),
+                         ([L.ROW_LISTS[1]], L.ROW_LISTS[1], list(L.ROW_LISTS[1:])))
+
+    def test_moving_about_while_the_page_is_loaded_again_counts(self):
+        self.library()
+        self.window.load()
+        self.focus(L.GRID, 2)
+        history = self.stub.routes[("GET", "/api/history")]
+
+        def meanwhile(handler):
+            self.focus(L.GRID, 7)
+            return history(handler)
+        self.stub.routes[("GET", "/api/history")] = meanwhile
+        self.window.refresh()
+        self.assertEqual((self.window.position(L.GRID), self.window.getFocusId()), (7, L.GRID))
+
+    def test_the_sidebar_keeps_the_focus_after_playback(self):
+        self.library()
+        self.window.load()
+        self.window.ready, self.window.played_from = True, L.GRID
+        self.window.refresh = lambda delay=0: None  # it comes after a moment
+        self.window.onInit()
+        self.assertEqual(self.window.getFocusId(), L.GRID)  # Kodi had focused the sidebar as the window came back
+        self.window.setFocusId(L.SIDEBAR_LIST)
+        del self.window.refresh
+        self.window.refresh()
+        self.assertEqual(self.window.getFocusId(), L.SIDEBAR_LIST)
+
+    def test_the_selected_recording_is_followed_where_it_went(self):
+        # what was watched just now comes first in Continue watching
+        self.home_answers(continued=(5, 6, 7))
+        self.window.refresh()
+        self.focus(L.ROW_LISTS[1], 2)
+        self.home_answers(continued=(7, 5, 6))
+        self.window.refresh()
+        self.assertEqual((self.window.position(L.ROW_LISTS[1]), self.window.focused_entry()["id"]), (0, 7))
+
+    def test_a_message_has_the_page_to_itself(self):
+        # Home couldn't be loaded: its rows of before stood behind the text
+        self.window.setFocusId(L.SIDEBAR_LIST)
+        self.window.open_page("home")
+        self.assertTrue(self.window.getProperty("kodeck.empty"))
+        self.assertEqual(self.window.getFocusId(), L.SIDEBAR_LIST)
+        tree = ElementTree.parse(os.path.join(kodi_stubs.PLUGIN, "resources/skins/default/1080i/script-kodeck-main.xml"))
+        controls = {int(c.get("id")): c for c in tree.iter("control") if c.get("id")}
+        for control_id in L.ROW_GROUPS + (L.GRID, L.CHANNELS):
+            self.assertIn("String.IsEmpty(Window.Property(kodeck.empty))",
+                          " ".join(v.text for v in controls[control_id].findall("visible")), control_id)
+        # it can be read beside the open sidebar too, whose shade is over the page: there it is drawn once more, over that
+        drawn = [c for c in tree.getroot().find("controls") if (c.findtext("label") or "").count("kodeck.empty")]
+        shade = next(c for c in tree.getroot().find("controls") if c.find("texture") is not None and
+                     c.find("texture").get("colordiffuse") == "B0000000")
+        order = list(tree.getroot().find("controls"))
+        self.assertEqual([order.index(c) > order.index(shade) for c in drawn], [False, True])
+        self.assertGreaterEqual(int(drawn[1].findtext("left")), L.SIDEBAR_OPEN)
+        # and once the page is there again, so are they
+        self.home_answers()
+        self.window.refresh()
+        self.assertEqual(self.window.getProperty("kodeck.empty"), "")
+
+    def test_a_page_that_takes_a_while_says_so(self):
+        self.addCleanup(setattr, gui, "HINT_AFTER", gui.HINT_AFTER)
+        gui.HINT_AFTER = 0.1
+        said = []
+
+        def slow(handler):
+            said.append(self.window.getProperty("kodeck.empty"))
+            time.sleep(0.4)
+            said.append(self.window.getProperty("kodeck.empty"))
+            return 200, [saved(5)]
+        self.stub.routes[("GET", "/api/continue")] = slow
+        self.window.open_page("continue")
+        self.assertEqual(said, ["", "Loading …"])
+        self.assertEqual(self.window.getProperty("kodeck.empty"), "")
+        self.stub.routes[("GET", "/api/continue")] = (200, [saved(5)])
+        self.window.open_page("continue")
+        time.sleep(0.2)
+        self.assertEqual(self.window.getProperty("kodeck.empty"), "")  # a quick one doesn't, nor afterwards
+
+    def test_homes_other_rows_follow_too(self):
+        self.home_answers(running=(1, 2))
+        self.window.refresh()
+        self.focus(L.ROW_LISTS[2], 1)
+        kept, untouched = self.window.focused_entry()["id"], self.window.getControl(L.ROW_LISTS[1]).getListItem(0)
+        self.assertFalse(self.window.sync_home([saved(5)], [saved(9), saved(5), saved(6)]))  # one was saved just now
+        self.assertEqual(([e["id"] for e in self.window.entries[L.ROW_LISTS[2]]], self.window.focused_entry()["id"]),
+                         ([9, 5, 6], kept))
+        self.assertIs(self.window.getControl(L.ROW_LISTS[1]).getListItem(0), untouched)
+        self.assertTrue(self.window.sync_home([], [saved(9)]))  # a row goes: the page is laid out anew
+        self.window.page = "library"
+        self.assertFalse(self.window.sync_home([], []))  # another page by now
+
+    def test_a_page_is_loaded_again_once_the_device_woke_up(self):
+        states, refreshed = gui.States(self.window), []
+        self.window.refresh = refreshed.append
+        states.look_after_sleep()
+        self.assertEqual(refreshed, [])
+        states.looked_at -= 3600  # the clock went on, this thread didn't
+        states.look_after_sleep()
+        states.look_after_sleep()
+        self.assertEqual(refreshed, [gui.NETWORK_BACK])
+
     def test_a_page_that_comes_after_the_window_closed_is_left_alone(self):
         self.window.closing = threading.Event()
 
@@ -252,6 +400,32 @@ class RunningTiles(unittest.TestCase):
         self.window.open_page("starred")  # the server has no such answer
         self.assertEqual(self.window.getControl(L.GRID).size(), 0)
         self.assertTrue(self.window.getProperty("kodeck.empty"))
+
+    def test_kodis_home_key_ends_the_window(self):
+        # Kodi forgets the way back to it: it would go on behind Kodi's home, and ask Tapedeck, one more with each time
+        preview = gui.Preview(self.window)
+        preview.start()
+        self.addCleanup(preview.stopped.set)
+        self.kodi.window_id = 10004  # Kodi's settings, say: Back leads from there to it
+        self.assertFalse(self.window.closed.wait(1.0))
+        self.kodi.conditions["Player.HasVideo"] = True  # Kodi's own player may go on behind its home
+        self.kodi.window_id = 10000
+        self.assertTrue(self.window.closed.wait(4))
+
+    def test_a_window_that_ends_late_leaves_the_next_ones_pictures(self):
+        first, second = gui.States(self.window), gui.States(self.window)
+        for states in (first, second):
+            states.start()
+            self.addCleanup(states.stopped.set)
+        end = time.monotonic() + 3
+        while not os.path.isdir(second.folder) and time.monotonic() < end:
+            time.sleep(0.02)
+        path = os.path.join(second.folder, "1-1.jpg")
+        with open(path, "wb") as f:
+            f.write(b"picture")
+        first.stopped.set()
+        first.join(5)
+        self.assertTrue(os.path.exists(path))
 
     def test_the_latest_pictures_are_fetched_to_local_files(self):
         states = gui.States(self.window)

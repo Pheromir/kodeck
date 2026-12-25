@@ -41,6 +41,9 @@ class Window:
         self.shown = []
         self.properties = {}
 
+    def left_behind(self):
+        return False
+
     def focused_tile(self):
         return self.tile
 

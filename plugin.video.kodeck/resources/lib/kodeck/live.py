@@ -14,6 +14,7 @@ LIVE_AT = 8  # seconds before the end of what is recorded that a running recordi
 HOLD_BEFORE = 6  # seconds before the end of what was recorded where playback pauses while the recording doesn't grow
 STALLED_AFTER = 20  # seconds without a new segment after which a recording counts as not growing
 SNAPSHOT_END = 20  # seconds before a snapshot's end where playback goes on in the live playlist
+RESTART_FOR = 10  # seconds playing anew may take; longer, and it counts as failed
 
 
 class Live:
@@ -25,7 +26,7 @@ class Live:
         self.snapshot = snapshot  # played as it was when it started, to reach its earlier parts
         self.start_at = start_at  # where to go once it plays: the live playlist starts where the recording is now
         self.opened_at = clock()
-        self.restarting = False
+        self.restarting, self.restarted_at = False, 0.0
         self.held = False
 
     @property
@@ -44,7 +45,7 @@ class Live:
     def seek(self, secs):
         """Plays the recording anew for a place the playing form can't reach: the live playlist only its last part,
         a snapshot only what there was when it began. True when it did, or does already."""
-        if self.restarting:
+        if self.starts_anew():
             return True
         if not self.snapshot and secs < self.proxy.last_part.get(self.history_id, 0.0) - 1:
             self.restart(secs, True)
@@ -57,13 +58,23 @@ class Live:
     def restart(self, secs, snapshot):
         """Plays the recording anew, live (from `secs`, or where it is now) or as a snapshot from `secs`; the service
         then opens the player over it again."""
-        self.restarting = True
+        self.restarting, self.restarted_at = True, self.clock()
+        kodi.home().clearProperty(kodi.PLAY_FAILED)
         kodi.log("Running recording %d: %s from %s" % (self.history_id, "snapshot" if snapshot else "live", secs))
         playback.start(self.window.entry, secs, snapshot)
 
+    def starts_anew(self):
+        """Whether the recording is about to play anew. Not any more where that failed (Tapedeck didn't answer just
+        then): what played goes on, and so does the player."""
+        if self.restarting and (kodi.home().getProperty(kodi.PLAY_FAILED)
+                                or self.clock() - self.restarted_at >= RESTART_FOR):
+            kodi.log("Running recording %d: it didn't play anew" % self.history_id, xbmc.LOGWARNING)
+            self.restarting = False
+        return self.restarting
+
     def follow(self, position):
         """What a tick does for a running recording. The position, or None while it starts anew or seeks."""
-        if self.restarting:
+        if self.starts_anew():
             return None
         if self.start_at is not None and self.clock() - self.opened_at >= START_AFTER:
             start_at, self.start_at = self.start_at, None
@@ -82,8 +93,8 @@ class Live:
     def hold(self, position):
         """At the end of what was recorded while the recording doesn't grow (its stream is away, and Tapedeck waits
         a while for it to come back), Kodi would wait for more and hang: playback pauses before, says why over the
-        picture, and goes on once there is more. inputstream.adaptive keeps asking for the playlist while paused, so the service sees it
-        grow. A playlist that has its end ends playback as usual."""
+        picture, and goes on once there is more. inputstream.adaptive keeps asking for the playlist while paused, so the
+        service sees it grow. A playlist that has its end ends playback as usual."""
         end = self.length()
         if not end:
             return

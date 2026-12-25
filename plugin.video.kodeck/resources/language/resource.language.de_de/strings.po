@@ -188,10 +188,6 @@ msgctxt "#30303"
 msgid "Tapedeck answered with an error: %s"
 msgstr "Tapedeck hat mit einem Fehler geantwortet: %s"
 
-msgctxt "#30304"
-msgid "Viewers may not do this."
-msgstr "Zuschauer dürfen das nicht."
-
 msgctxt "#30400"
 msgid "LIVE"
 msgstr "LIVE"
@@ -247,6 +243,10 @@ msgstr "Gerade nimmt nichts auf."
 msgctxt "#30026"
 msgid "Nothing found for \"%s\"."
 msgstr "Nichts gefunden für „%s“."
+
+msgctxt "#30027"
+msgid "Loading …"
+msgstr "Lädt …"
 
 msgctxt "#30030"
 msgid "Play"

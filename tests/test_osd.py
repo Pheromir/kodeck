@@ -120,6 +120,41 @@ class OsdTest(unittest.TestCase):
         self.dialog.onAction(Action(osd.LEFT))
         self.assertEqual(self.kodi.player["seeks"][-1], 100.0)
 
+    def test_pressed_in_a_row_each_one_jumps(self):
+        # the controls that a jump shows for a moment weren't asked for: the next press moved their cursor, which waits for OK
+        for _ in range(3):
+            self.dialog.onAction(Action(osd.RIGHT))
+        self.assertEqual((self.kodi.player["seeks"], self.prop("kodeck.seeking")), ([110.0, 120.0, 130.0], ""))
+        self.dialog.onAction(Action(osd.LEFT))
+        self.assertEqual(self.kodi.player["seeks"][-1], 120.0)
+        self.dialog.onAction(Action(osd.UP))  # now they are asked for
+        self.dialog.onAction(Action(osd.RIGHT))
+        self.assertEqual((self.kodi.player["seeks"][-1], self.prop("kodeck.seeking")), (120.0, "1"))
+
+    def test_a_jump_counts_from_where_the_last_one_went(self):
+        # Kodi says for a moment yet where it was before
+        self.addCleanup(setattr, osd.xbmc.Player, "getTime", osd.xbmc.Player.getTime)
+        osd.xbmc.Player.getTime = lambda player: 100.0
+        for _ in range(3):
+            self.dialog.onAction(Action(osd.RIGHT))
+        self.assertEqual(self.kodi.player["seeks"], [110.0, 120.0, 130.0])
+        self.dialog.jumped_at -= 5
+        self.dialog.onAction(Action(osd.RIGHT))
+        self.assertEqual(self.kodi.player["seeks"][-1], 110.0)
+
+    def test_a_cursor_left_alone_goes(self):
+        self.addCleanup(setattr, osd, "FORGET_SEEK", osd.FORGET_SEEK)
+        osd.FORGET_SEEK = 0.4
+        self.dialog.onClick(L.OSD_SEEKBAR)
+        self.kodi.conditions["Player.Paused"] = True  # one who paused looks at the frames, and takes their time
+        self.assertTrue(wait_for(lambda: self.dialog.paused))
+        self.dialog.onAction(Action(osd.RIGHT))
+        time.sleep(0.8)
+        self.assertEqual(self.prop("kodeck.seeking"), "1")
+        self.kodi.conditions["Player.Paused"] = False
+        self.assertTrue(wait_for(lambda: self.prop("kodeck.seeking") == ""))
+        self.assertEqual(self.kodi.player["seeks"], [])
+
     def test_seeking_on_the_track(self):
         self.dialog.onClick(L.OSD_SEEKBAR)  # OK shows the controls
         self.assertEqual(self.prop("kodeck.osd"), "1")
@@ -353,6 +388,24 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(self.kodi.player["seeks"], [])
         dialog.seek(2000)  # nothing more while it starts anew
         self.assertEqual(len(self.played), 1)
+
+    def test_a_start_anew_that_fails_leaves_the_player_as_it_was(self):
+        # Tapedeck didn't answer just then: what played goes on, and its player showed nothing and took no seek any more
+        self.addCleanup(setattr, live, "RESTART_FOR", live.RESTART_FOR)
+        for told in (True, False):
+            live.RESTART_FOR = 60 if told else 0.5
+            dialog = self.open()
+            dialog.seek(600)
+            self.kodi.player["time"] = 2000.0
+            time.sleep(0.4)
+            self.assertNotEqual(dialog.getProperty("kodeck.position"), "33:20")
+            if told:
+                self.kodi.window[osd.kodi.PLAY_FAILED] = "1"  # as the plugin says that didn't get what plays
+            self.assertTrue(wait_for(lambda: dialog.getProperty("kodeck.position") == "33:20"), told)
+            dialog.seek(2500)
+            self.assertEqual(self.kodi.player["seeks"][-1], 2500)
+            self.kodi.player.update(time=3500.0, seeks=[])
+            dialog.finish()
 
     def test_seeking_in_the_last_part_stays_live(self):
         self.open().seek(2500)

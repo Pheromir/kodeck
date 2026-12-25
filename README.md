@@ -14,7 +14,7 @@ Kodeck is a Kodi add-on for Tapedeck, a server that records Twitch, YouTube, Kic
 - Where you stop watching is saved in Tapedeck, and the browser shows it under Continue watching.
 - Messages, questions, lists to choose from and short notes are Kodeck's own boxes. Kodi's show only where Kodi brings them itself: its video, audio and subtitle settings, installing InputStream Adaptive, the volume, the moment a video takes to start, and in Kodi's list view.
 - **Kodi's list view** in the settings shows the same as plain Kodi lists instead, for skins and widgets.
-- Titles, names and chat are drawn in the skin's own fonts, as everything in Kodi is. What those lack (emoji, mostly) Kodi would draw as empty boxes: Kodeck reads the skin's font and leaves such characters out.
+- Titles, names and chat are drawn in the skin's own fonts, as everything in Kodi is. What those lack (emoji, mostly) Kodi would draw as empty boxes: Kodeck reads the skin's font and leaves such characters out, and shows letters, digits and signs in a decorative shape (𝓐, 🅰, ➊, ❗) as ordinary ones.
 
 ## What you need
 

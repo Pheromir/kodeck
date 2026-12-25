@@ -2,6 +2,7 @@
 
 import re
 import time
+import unicodedata
 
 LIVE_THUMB_SECS = 60  # Tapedeck renews a running recording's thumbnail every 30 s; Kodi caches by address
 
@@ -15,23 +16,60 @@ PLACEHOLDERS = re.compile(r"\$(?=[A-Z]+\[)")
 # A tag of Kodi's with a blank in it, cut there: a chat message is put together from its words
 OPEN_TAG = re.compile(r"\[(?=/?(?:COLOR|TABS)$)", re.I)
 
-# Without the skin's font to ask: what fonts for text usually lack. Emoji and pictographs, their flags and modifiers
-PICTURES = re.compile("[\u2600-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff]")
+# Without the skin's font to ask: what fonts for text usually lack. Emoji and pictographs, their flags and modifiers, and
+# the bold, script and other letters of mathematics
+PICTURES = re.compile("[\u2600-\u27bf\u2b00-\u2bff\U0001d400-\U0001d7ff\U0001f000-\U0001faff]")
 # What joins or styles the characters beside it and shows as a box on its own: joiners, variation selectors, skin tones
 INVISIBLE = re.compile("[\u200b-\u200d\u2060\ufe00-\ufe0f\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f]")
+# The ordinary letter in the name of one in another shape: on black, a small capital, with an accent, a stroke or a hook.
+# Not in that of one written above another: it is no letter of the text
+LETTER = re.compile(r"(?<!COMBINING )LATIN (?:(SMALL) |CAPITAL )?LETTER (?:[A-Z]{2,} )*([A-Z])(?: WITH .+)?$")
+# Signs and words in another shape, which Unicode has no ordinary ones noted for
+SIGNS = {"❗": "!", "❕": "!", "❓": "?", "❔": "?", "❛": "'", "❜": "'", "❝": '"', "❞": '"', "➕": "+", "➖": "-",
+         "⁄": "/", "〜": "~", "🆎": "AB", "🆑": "CL", "🆒": "COOL", "🆓": "FREE", "🆔": "ID", "🆕": "NEW", "🆖": "NG",
+         "🆗": "OK", "🆘": "SOS", "🆙": "UP!", "🆚": "VS"}
+KINDS = {"Pd": "-", "Ps": "[", "Pe": "]", "Pi": '"', "Pf": '"'}  # for any other dash, bracket or quotation mark
 showable = None  # whether the skin's fonts have a character (by code point); set by kodi.py, which can read them
+
+
+def ordinary(character):
+    """The ordinary letters, digits or signs a character is another shape of, as titles are decorated with them ("𝓐",
+    "Ａ", "🅰", "➊", "❗"), "" for one that is none."""
+    letters = unicodedata.normalize("NFKC", character)
+    if letters != character:
+        return " " + letters if "⁄" in letters else letters  # one and a half isn't eleven halves
+    letter = LETTER.search(unicodedata.name(character, ""))
+    if letter:
+        return letter.group(2).lower() if letter.group(1) else letter.group(2)
+    kind = unicodedata.category(character)
+    if kind in ("Nd", "No"):  # a Chinese word may have a number too, but isn't written as one
+        number = unicodedata.numeric(character)
+        if number == int(number):
+            return "%d" % number
+    return SIGNS.get(character) or KINDS.get(kind, "")
+
+
+def drawn(character):
+    """What the skin's font can draw of a character: itself, else what it is another shape of, else nothing."""
+    if character < "\u0080" or showable(ord(character)):
+        return character
+    shown = [drawn(c) for c in ordinary(character)]  # "ᶸ" is a raised "ᴜ", and that a small "U"
+    return "".join(shown) if all(shown) else ""
 
 
 def plain(text):
     """A text someone else wrote (a streamer's title, a channel's name, a chat message) for one of Kodi's labels:
-    on one line, without the characters the skin's font lacks, which Kodi draws as empty boxes (emoji, mostly), and
-    without Kodi's formatting tags and what it would fill in (other brackets stay, as in "[EN] Speedruns")."""
+    on one line, without the characters the skin's font lacks, which Kodi draws as empty boxes (emoji, mostly; letters,
+    digits and signs of another shape become ordinary ones), and without Kodi's formatting tags and what it would fill
+    in (other brackets stay, as in "[EN] Speedruns"). Nothing where the font has none of its letters."""
     text = (text or "").replace("\r", " ").replace("\n", " ")
     shown = INVISIBLE.sub("", text)
     if showable is not None:
-        shown = "".join(c for c in shown if c < "\u0080" or showable(ord(c)))
+        shown = "".join(map(drawn, shown))
     else:
-        shown = PICTURES.sub("", shown)
+        shown = PICTURES.sub(lambda found: ordinary(found.group()), shown)
+    if any(map(str.isalnum, text)) and not any(map(str.isalnum, shown)):
+        return ""  # what stood around its letters says nothing without them
     # last, as what went may have stood in the middle of one; again, as "[[B]B]" would leave a tag behind
     previous = None
     while previous != shown:

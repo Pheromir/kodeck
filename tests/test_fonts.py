@@ -102,9 +102,54 @@ class PlainTest(unittest.TestCase):
         self.assertEqual(items.plain("Goal: ride 💦🔥 – später ♡ 中文 ok"), "Goal: ride – später ok")
         self.assertEqual(items.plain("👩‍👩‍👧 family ❤️"), " family ")
 
+    def test_letters_and_digits_of_another_shape_become_ordinary_ones(self):
+        """They are characters of their own, which a font for text lacks: whole words went, and the number of a part."""
+        items.showable = fonts.Font(make_font([(3, 1, table4(LATIN))])).has
+        for text, shown in (("𝓐𝓵𝓵𝓮𝓼 𝗻𝗲𝘂 𝟜", "Alles neu 4"), ("Ｌｉｖｅ！　Ⓛⓘⓥⓔ", "Live! Live"), ("🄻🅸🆅🅴 ᴛᴠ", "LIVE TV"),
+                            ("Teil ➊ ❷ ⓷ ⓭ ⑳", "Teil 1 2 3 13 20"),
+                            # a raised small capital is two steps away; an accent or a stroke the font lacks goes alone
+                            ("ᶸ Ṽ ɕ ɖ Ɖ ɐ", "U V c d D a")):
+            self.assertEqual(items.plain(text), shown)
+
+    def test_signs_and_words_of_another_shape_too(self):
+        items.showable = fonts.Font(make_font([(3, 1, table4(LATIN))])).has
+        for text, shown in (("Neu❗ Was❓ ❝Ja❞ 1 ➕ 1", 'Neu! Was? "Ja" 1 + 1'), ("🆕 A 🆚 B 🆗", "NEW A VS B OK"),
+                            ("【LIVE】Spiel ❨1❩ a‒b", "[LIVE]Spiel [1] a-b")):
+            self.assertEqual(items.plain(text), shown)
+
+    def test_letters_above_others_are_no_letters_of_the_text(self):
+        items.showable = fonts.Font(make_font([(3, 1, table4(LATIN))])).has
+        self.assertEqual(items.plain("L\u0363i\u0368v\u0336e"), "Live")
+
+    def test_a_text_whose_letters_all_went_leaves_nothing(self):
+        """Its signs alone would stand where the channel and the date do for a recording without a title."""
+        items.showable = fonts.Font(make_font([(3, 1, table4(LATIN))])).has
+        self.assertEqual(items.plain("【生放送】ゲーム配信！"), "")
+        self.assertEqual(items.plain("【APEX】行く！"), "[APEX]!")
+        self.assertEqual(items.plain("❗❗ 🔥"), "!! ")  # there were none
+
+    def test_what_the_font_has_keeps_its_shape(self):
+        items.showable = lambda codepoint: True
+        self.assertEqual(items.plain("𝓛ive ➊ ①"), "𝓛ive ➊ ①")
+
+    def test_what_is_no_other_shape_of_something_still_goes(self):
+        items.showable = fonts.Font(make_font([(3, 1, table4(LATIN))])).has
+        # a word of Chinese isn't its number, a flag not its letters
+        self.assertEqual(items.plain("三国 ㊗ 🇩🇪 ok"), " ok")
+
+    def test_a_fraction_doesnt_become_part_of_the_number_before_it(self):
+        items.showable = lambda codepoint: codepoint not in (0xBD, 0x2044)
+        self.assertEqual(items.plain("1½ h"), "1 1/2 h")
+
+    def test_another_shape_brings_no_formatting_in(self):
+        items.showable = fonts.Font(make_font([(3, 1, table4(LATIN))])).has
+        self.assertEqual(items.plain("［B］loud［/B］ ＄INFO［Network.IPAddress］"), "loud INFO[Network.IPAddress]")
+        self.assertEqual(items.words("［COLOR red］x"), ["x"])
+
     def test_guesses_without_a_font(self):
         items.showable = None
         self.assertEqual(items.plain("hot 🔥 stream ★ 中文 ❤️"), "hot stream 中文 ")
+        self.assertEqual(items.plain("𝓛𝓲𝓿𝓮 🅻🅸🆅🅴 ➋ 🔥"), "Live LIVE 2 ")
 
     def test_plain_text_stays_as_it_is(self):
         items.showable = None

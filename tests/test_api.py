@@ -3,14 +3,14 @@ import json
 import socket
 import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from unittest import mock
 from urllib.request import Request
 
 from kodeck import api, connections
 from kodeck.api import ApiError, Client, SameHostRedirect, Unreachable
 
-from .stub_server import StubServer
+from .stub_server import Quiet, StubServer
 
 
 class NormalizeBase(unittest.TestCase):
@@ -50,7 +50,7 @@ class KeptConnections(unittest.TestCase):
 
             def log_message(self, *args):
                 pass
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = Quiet(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
         self.addCleanup(self.server.server_close)

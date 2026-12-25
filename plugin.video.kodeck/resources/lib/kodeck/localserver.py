@@ -175,8 +175,9 @@ class Handler(BaseHTTPRequestHandler):
         size = head.known() if head is not None else None
         if not size or start >= size or head.over and start >= head.here:
             return False
-        with head.reading() as beginning, self.proxy.open(address, "bytes=%d-" % min(size, head.total - 1)) as rest:
-            if beginning is None or not head.matches(rest):
+        behind = min(size, head.total - 1)
+        with head.reading() as beginning, self.proxy.open(address, "bytes=%d-" % behind) as rest:
+            if beginning is None or not head.matches(rest, behind):
                 self.proxy.heads.drop(address, head)
                 return False
             headers = dict(rest.headers.items())
@@ -194,7 +195,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif start < size:
                     # fetching it ended before: from there on it comes from Tapedeck
                     with self.proxy.open(address, "bytes=%d-" % start) as more:
-                        self.copy(more)
+                        if head.matches(more, start):
+                            self.copy(more)
             except (OSError, ApiError, Unreachable):
                 pass  # Kodi hung up, or Tapedeck is away: Kodi asks again from where it is
         return True

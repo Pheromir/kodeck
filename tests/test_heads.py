@@ -5,6 +5,7 @@ import tempfile
 import threading
 import time
 import unittest
+from http.client import IncompleteRead
 from urllib.request import Request, urlopen
 
 from kodeck import heads, localserver, steady
@@ -51,7 +52,7 @@ class HeadsTest(unittest.TestCase):
             if asked:
                 first, last = asked[len("bytes="):].split("-")
                 start, end = int(first), int(last or end)
-            test.stub.headers[(handler.command, handler.path)] = {
+            handler.own = {
                 "Content-Type": "video/mp4", "ETag": test.version,
                 **({"Content-Range": "bytes %d-%d/%d" % (start, end, len(test.file))} if asked else {})}
             time.sleep(test.slow)
@@ -171,7 +172,7 @@ class HeadsTest(unittest.TestCase):
         def broken(handler):
             status, data = whole(handler)
             handler.send_response(status)
-            for name, value in self.stub.headers[("GET", handler.path)].items():
+            for name, value in handler.own.items():
                 handler.send_header(name, value)
             handler.send_header("Content-Length", str(len(data)))
             handler.end_headers()
@@ -193,6 +194,29 @@ class HeadsTest(unittest.TestCase):
         self.heads.open = self.client.open
         self.heads.drop(self.address(), self.heads.get(self.address()))
         self.assertEqual(self.ask(start=0)[2], MP4)
+
+    def test_a_rest_from_elsewhere_isnt_put_after_the_beginning(self):
+        """A proxy before Tapedeck may give the whole file where a part of it was asked for."""
+        part = self.stub.routes[("GET", "/api/history/1/media")]
+        whole_for = [SIZE]
+
+        def careless(handler):
+            status, data = part(handler)
+            if handler.headers.get("Range") in ["bytes=%d-" % at for at in whole_for]:
+                del handler.own["Content-Range"]
+                return 200, self.file
+            return status, data
+        self.stub.routes[("GET", "/api/history/1/media")] = careless
+        self.prepared()
+        self.assertEqual(self.ask(start=0)[2], MP4)
+        # nor after a beginning whose fetching ended early: Kodi asks again from where the answer ends
+        self.prepared()
+        head = self.heads.get(self.address())
+        head.note(here=700000)
+        whole_for[:] = [700000]
+        with self.assertRaises(IncompleteRead) as cut:
+            self.ask(start=1)
+        self.assertEqual(cut.exception.partial, MP4[1:700000])
 
     def test_one_with_its_data_first_is_passed_on(self):
         self.file = box(b"ftyp", 32) + box(b"mdat", 1 << 20) + box(b"moov", 4096)

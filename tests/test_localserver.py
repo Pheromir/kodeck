@@ -163,7 +163,7 @@ class PassingOn(unittest.TestCase):
                 start, end = int(first), int(last or end)
                 if start >= len(VIDEO):
                     return 416, "beyond its end"
-            self.stub.headers[("GET", "/api/history/7/media")] = {
+            handler.own = {
                 "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Set-Cookie": "session=1",
                 **({"Content-Range": "bytes %d-%d/%d" % (start, end, len(VIDEO))} if asked else {})}
             return 206 if asked else 200, VIDEO[start:end + 1]

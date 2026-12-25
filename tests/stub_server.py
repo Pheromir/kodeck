@@ -1,6 +1,14 @@
 import json
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class Quiet(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        """The other side hangs up in several tests: that is no error to look for in their output."""
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
 
 
 class StubServer:
@@ -8,12 +16,15 @@ class StubServer:
 
     def __init__(self, routes):
         self.routes = routes
-        self.headers = {}  # extra answer headers per `(method, path)`
+        self.headers = {}  # extra answer headers per `(method, path)`; a route sets those of one answer as `handler.own`
         self.requests = []
         stub = self
 
         class Handler(BaseHTTPRequestHandler):
+            own = None  # not kept by path: another request for the same one may be answered at the same time
+
             def handle_one(self):
+                self.own = None
                 length = int(self.headers.get("Content-Length") or 0)
                 body = self.rfile.read(length) if length else b""
                 stub.requests.append((self.command, self.path, dict(self.headers), body))
@@ -22,7 +33,7 @@ class StubServer:
                 data = payload if isinstance(payload, bytes) else (
                     json.dumps(payload).encode() if not isinstance(payload, str) else payload.encode())
                 self.send_response(status)
-                for name, value in (stub.headers.get((self.command, self.path.split("?")[0])) or {}).items():
+                for name, value in (self.own or stub.headers.get((self.command, self.path.split("?")[0])) or {}).items():
                     self.send_header(name, value)
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
@@ -33,7 +44,7 @@ class StubServer:
             def log_message(self, *args):
                 pass
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = Quiet(("127.0.0.1", 0), Handler)
         self.base = "http://127.0.0.1:%d" % self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
 

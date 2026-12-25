@@ -13,7 +13,7 @@ import uuid
 from contextlib import contextmanager
 
 from . import files
-from .steady import described
+from .steady import described, span
 
 KEEP = 4  # recordings whose beginning is kept
 MORE = 1 << 20  # bytes kept past the index: the first of the video, which Kodi reads on to
@@ -65,8 +65,10 @@ class Head:
             self.changed.wait_for(lambda: self.size is not None or self.over, PATIENCE)
             return self.size
 
-    def matches(self, answer):
-        return self.total is not None and described(answer) == (self.total, self.version)
+    def matches(self, answer, at):
+        """Whether an answer is of the file this is the beginning of, and begins at `at` as asked: a proxy may give the
+        whole file for a part of it."""
+        return self.total is not None and described(answer) == (self.total, self.version) and span(answer)[0] == at
 
     @contextmanager
     def reading(self):

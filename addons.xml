@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.30" provider-name="Pheromir">
+<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.31" provider-name="Pheromir">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -17,7 +17,8 @@
     <license>MIT</license>
     <source>https://github.com/Pheromir/kodeck</source>
     <website>https://github.com/Pheromir/kodeck</website>
-    <news>v0.3.30: behind a menu of Kodi's the focus ring and the preview stay on their tile, rather than go to the first one
+    <news>v0.3.31: lists keep their place as more is loaded and as recordings start or end; the Home key ends Kodeck; playback goes on where a transfer broke off, and starts where a kept file is gone; Left and Right pressed again keep jumping; the chat is full after jumps back; a page says that it is loading, or why it can't
+v0.3.30: behind a menu of Kodi's the focus ring and the preview stay on their tile, rather than go to the first one
 v0.3.29: Kodi no longer hangs when Kodeck was open as the device woke up; a page just opened always gets the focus
 v0.3.28: stopping a running recording no longer holds Kodi up for 20 seconds or more
 v0.3.27: long recordings start sooner: their file's index is fetched as their page opens, and kept for the last four; Kodi no longer hangs as it ends when Kodeck's window closed while a page was loading; fewer and quicker requests

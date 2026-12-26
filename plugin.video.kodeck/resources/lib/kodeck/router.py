@@ -55,8 +55,8 @@ def open_window(handle):
     while True:
         try:
             client = connect()
-        except (api.ApiError, api.Unreachable) as e:
-            kodi.log("Opening Kodeck failed: %s" % e, xbmc.LOGERROR)
+        except Exception as e:
+            kodi.failed("Opening Kodeck", e)
             if pickers.confirm("Kodeck", kodi.explain(e), kodi.t(30217), kodi.t(30209)) and link.ask_address():
                 continue
             return
@@ -223,7 +223,11 @@ def run(argv):
         fail(handle, route)
         if link.again(e):
             xbmc.executebuiltin("Container.Refresh")
-    except (api.ApiError, api.Unreachable) as e:
-        kodi.log("%s failed: %s" % (route or "root", e), xbmc.LOGERROR)
+    except playback.NoService:
+        kodi.log("Kodeck's service doesn't run: nothing plays without it", xbmc.LOGERROR)
+        fail(handle, route)
+        kodi.notify(kodi.t(30304), error=True)
+    except Exception as e:
+        kodi.failed(route or "root", e)
         fail(handle, route)
         kodi.notify(kodi.explain(e), error=True)

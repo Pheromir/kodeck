@@ -6,7 +6,6 @@ import xbmc
 import xbmcgui
 
 from . import api, device, items, kodi, pickers, qr
-from .api import ApiError, Unreachable
 from .layout import LINK_ADDRESS as ADDRESS, LINK_CANCEL as CANCEL, LINK_CODE as CODE, LINK_NEW_CODE as NEW_CODE
 from .layout import LINK_STATUS as STATUS
 
@@ -18,30 +17,36 @@ class LinkDialog(xbmcgui.WindowXMLDialog):
 
     def onInit(self):
         self.done = threading.Event()
-        self.attempt = 0
         self.begin()
 
     def begin(self):
-        self.attempt += 1
-        self.setProperty("kodeck.expired", "")
+        """A code, and the wait until it is confirmed, on a thread of their own: the dialog takes keys meanwhile."""
+        self.setProperty("kodeck.expired", "")  # which hides the button for a new code
         self.show_status(kodi.t(30211))
+        self.setFocusId(CANCEL)
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def run(self):
         try:
             self.flow.start()
-        except (ApiError, Unreachable) as e:
-            self.error = kodi.t(30210) if getattr(e, "status", None) == 404 else kodi.explain(e)
-            self.finish()
+        except Exception as e:  # Tapedeck is away, or something else answers at its address
+            if not self.done.is_set():
+                kodi.failed("Asking for a code to link with", e)
+                self.error = kodi.t(30210) if getattr(e, "status", None) == 404 else kodi.explain(e)
+                self.finish()
             return
+        if self.done.is_set():
+            return  # the viewer gave up meanwhile
         self.getControl(CODE).setLabel(self.flow.user_code)
         self.getControl(ADDRESS).setLabel(self.flow.verification_uri)
         picture = qr.write_png(self.flow.verification_uri_complete, kodi.temp_dir(), self.flow.user_code)
         self.setProperty("kodeck.qr", picture)
-        self.setFocusId(CANCEL)
-        threading.Thread(target=self.wait, args=(self.attempt,), daemon=True).start()
+        self.wait()
 
-    def wait(self, attempt):
+    def wait(self):
         monitor = xbmc.Monitor()
         next_poll = time.monotonic() + self.flow.interval
-        while attempt == self.attempt and not self.done.is_set():
+        while not self.done.is_set():
             self.show_status(kodi.t(30204) % items.length_text(self.flow.remaining()))
             if monitor.waitForAbort(1):
                 self.finish()
@@ -50,9 +55,9 @@ class LinkDialog(xbmcgui.WindowXMLDialog):
                 continue
             try:
                 state, token = self.flow.poll()
-            except (ApiError, Unreachable) as e:
+            except Exception as e:
                 # the server restarting or the network dropping for a moment shouldn't end the wait
-                kodi.log("Asking for the device token failed: %s" % e, xbmc.LOGWARNING)
+                kodi.failed("Asking for the device token", e, xbmc.LOGWARNING)
                 state, token = device.PENDING, None
             next_poll = time.monotonic() + self.flow.interval
             if state == device.LINKED:
@@ -129,7 +134,8 @@ def relink():
         if not client.get("/auth/me").get("protected"):
             pickers.tell(kodi.t(30200), kodi.t(30210))
             return
-    except (api.ApiError, api.Unreachable) as e:
+    except Exception as e:
+        kodi.failed("Linking", e)
         pickers.tell(kodi.t(30200), kodi.explain(e))
         return
     link(client)

@@ -1,4 +1,3 @@
-import threading
 import time
 import unittest
 from unittest.mock import Mock, patch
@@ -7,7 +6,7 @@ from . import kodi_stubs
 
 kodi_stubs.install()
 
-from kodeck import gui, items  # noqa: E402
+from kodeck import items, previews  # noqa: E402
 
 TILE = {"clip": 401, "entry": {"id": 7}, "x": 0, "y": 0}
 
@@ -71,14 +70,14 @@ class PreviewTest(unittest.TestCase):
     def setUp(self):
         self.kodi = kodi_stubs.reset()
         for name, value in (("PREVIEW_DELAY", 0.05), ("FRAME_SECS", 0.05), ("Sheets", Sheets)):
-            self.addCleanup(setattr, gui, name, getattr(gui, name))
-            setattr(gui, name, value)
+            self.addCleanup(setattr, previews, name, getattr(previews, name))
+            setattr(previews, name, value)
         for name, value in (("preview_frames", lambda entry, now: [0, 1]), ("sheet_order", lambda frames: [0]),
                             ("frame_cell", lambda frame: (0, 0, frame))):
             self.addCleanup(setattr, items, name, getattr(items, name))
             setattr(items, name, value)
         self.window = Window()
-        self.preview = gui.Preview(self.window)
+        self.preview = previews.Preview(self.window)
         self.addCleanup(self.preview.stopped.set)
 
     def test_only_a_settled_tile_fetches_and_a_missing_sheet_does_not_block_it(self):
@@ -88,15 +87,15 @@ class PreviewTest(unittest.TestCase):
         items.frame_cell = lambda frame: (frame // 100 + 1, 0, 0)
         items.sheet_order = lambda frames: [items.frame_cell(f)[0] for f in frames]
         state = (None, [], 0, 0.0)
-        with patch.object(gui.time, "monotonic", return_value=100) as clock:
+        with patch.object(previews.time, "monotonic", return_value=100) as clock:
             for x in range(10):
                 tile = dict(TILE, x=x)
                 state = self.preview.step(sheets, tile, *state)
             sheets.want.assert_not_called()
-            clock.return_value += gui.PREVIEW_DELAY
+            clock.return_value += previews.PREVIEW_DELAY
             state = self.preview.step(sheets, tile, *state)
             sheets.want.assert_called_once_with(None, tile["entry"], [1, 2])
-            clock.return_value += gui.SHEET_WAIT
+            clock.return_value += previews.SHEET_WAIT
             state = self.preview.step(sheets, tile, *state)
             sheets.ready.return_value = True
             state = self.preview.step(sheets, tile, *state)

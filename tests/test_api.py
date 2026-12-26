@@ -1,4 +1,5 @@
 import gzip
+import io
 import json
 import socket
 import threading
@@ -175,6 +176,35 @@ class ClientAgainstServer(unittest.TestCase):
         self.assertEqual(self.client.get("/history"), [{"id": 4}])
         self.assertEqual(self.stub.requests[-1][2]["Accept-Encoding"], "gzip")
 
+    def test_no_answer_fills_the_memory(self):
+        """What stands in for Tapedeck at a wrong address, or between, could send any amount, or a little that unpacks
+        to gigabytes."""
+        self.stub.routes[("GET", "/api/a")] = (200, b"x" * 5000)
+        self.stub.routes[("GET", "/api/packed")] = (200, gzip.compress(b"x" * 5000))
+        self.stub.headers[("GET", "/api/packed")] = {"Content-Encoding": "gzip"}
+        for most, fits in ((5000, True), (4999, False)):
+            with mock.patch.object(api, "LARGEST", most):
+                for path in ("/a", "/packed"):
+                    if fits:
+                        self.assertEqual(self.client.request("GET", path, raw=True), b"x" * 5000)
+                    else:
+                        with self.assertRaises(Unreachable):
+                            self.client.request("GET", path, raw=True)
+
+    def test_an_answer_that_doesnt_tell_its_length_is_no_exception(self):
+        class Endless(io.BytesIO):
+            headers = {}
+        with mock.patch.object(api, "LARGEST", 5000):
+            self.assertEqual(api.whole(Endless(b"x" * 5000), api.LARGEST), b"x" * 5000)
+            with self.assertRaises(Unreachable):
+                api.whole(Endless(b"x" * 5001), api.LARGEST)
+
+    def test_a_packed_answer_that_breaks_off_isnt_taken_for_whole(self):
+        self.stub.routes[("GET", "/api/packed")] = (200, gzip.compress(bytes(range(256)) * 40)[:-20])
+        self.stub.headers[("GET", "/api/packed")] = {"Content-Encoding": "gzip"}
+        with self.assertRaises(Unreachable):
+            self.client.request("GET", "/packed", raw=True)
+
     def test_the_token_stays_with_its_host(self):
         other = StubServer({("GET", "/elsewhere"): (200, {"ok": True})})
         self.addCleanup(other.close)
@@ -225,21 +255,6 @@ class ClientAgainstServer(unittest.TestCase):
         self.stub.close()
         with self.assertRaises(api.Unreachable):
             self.client.get("/history")
-
-
-class KodiUrls(unittest.TestCase):
-    def test_headers_follow_a_pipe(self):
-        client = api.Client("http://nas:8080", token="abc", user_agent="Kodeck/0.1.0")
-        self.assertEqual(
-            client.kodi_url("/history/7/media"),
-            "http://nas:8080/api/history/7/media|Authorization=Bearer%20abc&User-Agent=Kodeck%2F0.1.0",
-        )
-        self.assertEqual(client.header_string(), "Authorization=Bearer%20abc")
-
-    def test_without_a_token_or_check(self):
-        client = api.Client("https://nas", verify=False, user_agent=None)
-        self.assertEqual(client.kodi_url("/history/7/media"), "https://nas/api/history/7/media|verifypeer=false")
-        self.assertEqual(client.header_string(), "")
 
 
 if __name__ == "__main__":

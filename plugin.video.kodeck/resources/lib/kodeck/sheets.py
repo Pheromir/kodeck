@@ -68,6 +68,8 @@ class Sheets(threading.Thread):
         target = os.path.join(self.folder, "f-%d-%d-%d.jpg" % (entry["id"], entry.get("previews_at") or 0, frame))
         # the player asks from its keys' thread and its ticker alike
         with self.lock:
+            if self.stopped:
+                return None
             if os.path.exists(target):
                 return target
             source = self.path(entry, sheet)
@@ -84,7 +86,7 @@ class Sheets(threading.Thread):
                 box = (column * width, row * height, (column + 1) * width, (row + 1) * height)
                 picture.crop(box).save(target + ".part", "JPEG", quality=88)
                 os.replace(target + ".part", target)
-            except (OSError, ValueError) as e:
+            except (OSError, ValueError, Image.DecompressionBombError) as e:
                 self.unreadable.add(source)
                 kodi.log("Preview sheet %d of %d can't be read: %s" % (sheet, entry["id"], e), xbmc.LOGWARNING)
                 return None
@@ -123,16 +125,16 @@ class Sheets(threading.Thread):
             except (api.ApiError, api.Unreachable) as e:
                 kodi.log("Preview sheet %d of %d: %s" % (sheet, entry["id"], e), xbmc.LOGWARNING)
                 continue
-            if self.stopped:
-                return  # the folder is gone: writing would make it anew
-            if generation != self.generation:
-                continue
-            try:
-                files.write(target, data)
-            except OSError as e:  # the disk is full, say
-                kodi.log("Preview sheet %d of %d: %s" % (sheet, entry["id"], e), xbmc.LOGDEBUG)
-                continue
             with self.lock:
+                if self.stopped:
+                    return  # the folder is gone: writing would make it anew
+                if generation != self.generation:
+                    continue
+                try:
+                    files.write(target, data)
+                except OSError as e:  # the disk is full, say
+                    kodi.log("Preview sheet %d of %d: %s" % (sheet, entry["id"], e), xbmc.LOGDEBUG)
+                    continue
                 self.keep(target)
 
     def keep(self, path):
@@ -145,7 +147,8 @@ class Sheets(threading.Thread):
                 pass
 
     def stop(self):
-        self.stopped = True
-        self.decoded = None, None
+        with self.lock:
+            self.stopped = True
+            self.decoded = None, None
+            shutil.rmtree(self.folder, ignore_errors=True)
         self.wanted.put((None, None, None, None))
-        shutil.rmtree(self.folder, ignore_errors=True)

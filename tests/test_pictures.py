@@ -3,6 +3,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from . import kodi_stubs
 
@@ -52,11 +53,59 @@ class PicturesTest(unittest.TestCase):
         self.assertEqual(put[1], put[0])
         self.assertEqual(len(self.stub.requests), 1)
 
-    def test_a_platforms_picture_stays_its_address(self):
+    def test_a_picture_wanted_twice_is_fetched_and_written_once(self):
+        """The home page has a recording in two of its rows. On Windows, Kodi can't read a file that is just being
+        written a second time."""
+        written, write = [], files.write
+
+        def slow(handler):
+            time.sleep(0.2)
+            return 200, JPEG
+
+        self.stub.routes[("GET", "/api/history/1/thumbnail")] = slow
         put = []
-        self.pictures.show(self.client, "https://cdn.example/p.png", put.append)
-        self.assertEqual(put, ["https://cdn.example/p.png"])
+        with mock.patch.object(files, "write", lambda path, data: (written.append(path), write(path, data))):
+            for _ in range(3):
+                self.pictures.show(self.client, self.address, put.append)
+            self.assertTrue(wait_for(lambda: len(put) == 3))
+        self.assertEqual((len(set(put)), len(written), len(self.stub.requests)), (1, 1, 1))
+
+    def test_one_that_cant_be_had_is_no_ones_and_asked_for_again(self):
+        def slow(handler):
+            time.sleep(0.2)
+            return 500, "busy"
+
+        self.stub.routes[("GET", "/api/history/1/thumbnail")] = slow
+        found = []
+        threads = [threading.Thread(target=lambda: found.append(self.pictures.fetch(self.client, self.address)))
+                   for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(3)
+        self.assertEqual((found, len(self.stub.requests)), ([None, None], 1))
+        self.stub.routes[("GET", "/api/history/1/thumbnail")] = (200, JPEG)
+        self.assertTrue(self.pictures.fetch(self.client, self.address))
+
+    def test_a_platforms_picture_is_a_local_file_as_well(self):
+        """Kodi's database would tell whose pictures were looked at."""
+        put, asked = [], []
+        with mock.patch.object(pictures.public, "fetch", lambda address, *rest: asked.append(address) or PNG):
+            self.pictures.show(self.client, "https://cdn.example/p.png", put.append)
+            self.assertTrue(wait_for(lambda: put))
+        self.assertTrue(put[0].startswith(self.folder) and put[0].endswith(".png"))
+        self.assertEqual(asked, ["https://cdn.example/p.png"])
+        self.assertEqual(self.pictures.here(self.client, "https://cdn.example/p.png"), put[0])
+        self.assertEqual(self.stub.requests, [])  # and Tapedeck has nothing to do with it
+
+    def test_what_isnt_tapedecks_is_asked_over_https_only(self):
+        self.assertIsNone(self.pictures.fetch(self.client, "http://192.168.0.1/p.png"))
+        self.assertIsNone(self.pictures.fetch(self.client, self.client.base + "extra/p.png"))  # begins like Tapedeck's
         self.assertEqual(self.stub.requests, [])
+
+    def test_a_sound_isnt_a_picture_though_it_begins_like_one(self):
+        self.assertEqual(files.extension(b"RIFF\x24\x08\x00\x00WEBPVP8 "), ".webp")
+        self.assertIsNone(files.extension(b"RIFF\x24\x08\x00\x00WAVEfmt "))
 
     def test_the_same_path_of_another_server_is_another_picture(self):
         self.pictures.fetch(self.client, self.address)
@@ -75,10 +124,9 @@ class PicturesTest(unittest.TestCase):
         self.stub.routes[("GET", "/api/history/9/thumbnail")] = slow
         late = self.client.url("/history/9/thumbnail")
         began = time.monotonic()
-        found = self.pictures.fetch_all(self.client, [self.address, late, "https://cdn.example/p.png", None], within=0.5)
+        found = self.pictures.fetch_all(self.client, [self.address, late, None], within=0.5)
         self.assertLess(time.monotonic() - began, 1.2)
         self.assertTrue(found[self.address].endswith(".jpg"))
-        self.assertEqual(found["https://cdn.example/p.png"], "https://cdn.example/p.png")
         self.assertNotIn(late, found)
 
     def test_a_page_left_drops_what_it_still_wanted(self):

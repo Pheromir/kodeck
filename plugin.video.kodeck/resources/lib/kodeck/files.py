@@ -16,6 +16,8 @@ def file_name(address):
 
 def extension(data):
     """The extension for a picture's data; None for what is no picture Kodi shows."""
+    if data.startswith(b"RIFF") and data[8:12] != b"WEBP":
+        return None  # a sound or a film, which begin the same
     return next((e for magic, e in EXTENSIONS.items() if data.startswith(magic)), None)
 
 

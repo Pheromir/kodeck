@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from kodeck import heads, localserver, steady
 from kodeck.api import Client
 
-from .stub_server import StubServer
+from .stub_server import StubServer, refused
 
 
 def box(kind, size):
@@ -218,6 +218,15 @@ class HeadsTest(unittest.TestCase):
             self.ask(start=1)
         self.assertEqual(cut.exception.partial, MP4[1:700000])
 
+    def test_why_one_couldnt_be_fetched_is_told(self):
+        told = []
+        self.heads.note = told.append
+        self.stub.close()
+        head = self.heads.prepare(self.address())
+        self.assertTrue(wait_for(lambda: head.over))
+        self.assertEqual(len(told), 1)
+        self.assertIn("Unreachable", told[0])
+
     def test_one_with_its_data_first_is_passed_on(self):
         self.file = box(b"ftyp", 32) + box(b"mdat", 1 << 20) + box(b"moov", 4096)
         self.assertEqual(self.ask(start=0)[2], self.file)
@@ -231,8 +240,7 @@ class HeadsTest(unittest.TestCase):
     def test_tapedeck_going_away_ends_the_answer(self):
         self.prepared()
         self.stub.close()
-        with self.assertRaises(Exception):
-            self.ask(start=0)
+        self.assertEqual(refused(urlopen, "%s/media/1.mp4" % self.proxy.address, timeout=10), 502)
 
     def test_only_the_last_few_are_kept(self):
         for number in range(1, 8):

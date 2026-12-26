@@ -1,6 +1,7 @@
 import struct
 import unittest
 import zlib
+from unittest import mock
 
 from kodeck import timeline
 
@@ -107,6 +108,18 @@ class TimelinePictureTest(unittest.TestCase):
         self.assertEqual(self.pixel(rows, 20, 21)[3], 0)
         # the bookmark under the track
         self.assertEqual(self.pixel(rows, 90, 28)[:3], timeline.BOOKMARK)
+
+    def test_columns_that_look_the_same_are_drawn_as_one(self):
+        """A running recording's is drawn every half a minute, also by a weak device."""
+        drawn = []
+
+        class Counting(timeline.Canvas):
+            def rect(self, *args):
+                drawn.append(args)
+                super().rect(*args)
+        with mock.patch.object(timeline, "Canvas", Counting):
+            timeline.timeline_png(1680, 40, 8, 20, 3600, {}, {"bucket": 30, "counts": [n % 7 for n in range(120)]}, [])
+        self.assertLess(len(drawn), 250)  # 120 stretches of half a minute, not 1680 columns
 
     def test_nothing_without_a_length(self):
         width, height, rows = read_png(timeline.timeline_png(10, 4, 2, 2, 0, {}, None, []))

@@ -188,6 +188,14 @@ msgctxt "#30303"
 msgid "Tapedeck answered with an error: %s"
 msgstr ""
 
+msgctxt "#30304"
+msgid "Kodeck's service isn't running, and nothing plays without it. Start Kodi again."
+msgstr ""
+
+msgctxt "#30305"
+msgid "Kodeck doesn't understand this answer. Is the address right, and Tapedeck up to date? Kodi's log says more."
+msgstr ""
+
 msgctxt "#30400"
 msgid "LIVE"
 msgstr ""
@@ -553,7 +561,7 @@ msgid "Emotes in the chat"
 msgstr ""
 
 msgctxt "#30136"
-msgid "Which of the chat's emotes are pictures: Twitch's and YouTube's own, and those a channel has on 7TV, BetterTTV and FrankerFaceZ. Their pictures come from those services, which then see this device's address and the channel being watched. None: the chat as text only, the lightest for a weak device."
+msgid "Which of the chat's emotes are pictures: Twitch's, YouTube's and Kick's own, and those a channel has on 7TV, BetterTTV and FrankerFaceZ. Their pictures come from those services, which then see this device's address and the channel being watched. None: the chat as text only, the lightest for a weak device."
 msgstr ""
 
 msgctxt "#30137"
@@ -561,7 +569,7 @@ msgid "All"
 msgstr ""
 
 msgctxt "#30138"
-msgid "Twitch's and YouTube's own"
+msgid "Only Twitch, YouTube, Kick"
 msgstr ""
 
 msgctxt "#30139"
@@ -574,4 +582,8 @@ msgstr ""
 
 msgctxt "#30141"
 msgid "Plays animated emotes. Off: they stand still, which is lighter for a weak device."
+msgstr ""
+
+msgctxt "#30142"
+msgid "Type here with a keyboard or a phone. OK opens Kodi's keyboard."
 msgstr ""

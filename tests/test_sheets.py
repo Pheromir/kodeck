@@ -1,13 +1,15 @@
 import os
 import tempfile
+import threading
 import time
 import unittest
+from unittest import mock
 
 from . import kodi_stubs
 
 kodi_stubs.install()
 
-from kodeck import gui  # noqa: E402
+from kodeck import sheets  # noqa: E402
 from kodeck.api import Client  # noqa: E402
 
 from .stub_server import StubServer  # noqa: E402
@@ -44,7 +46,7 @@ class SheetsTest(unittest.TestCase):
         })
         self.addCleanup(self.stub.close)
         self.folder = os.path.join(tempfile.mkdtemp(prefix="kodeck-sheets-"), "previews")
-        self.sheets = gui.Sheets(self.folder)
+        self.sheets = sheets.Sheets(self.folder)
         self.sheets.start()
         self.addCleanup(self.sheets.stop)
         self.client = Client(self.stub.base, token="tok", user_agent=None)
@@ -55,7 +57,6 @@ class SheetsTest(unittest.TestCase):
             time.sleep(0.02)
 
     def test_a_sheet_is_read_once_for_its_frames(self):
-        from kodeck import sheets
         self.sheets.want(self.client, ENTRY, [4])
         self.wait_for(4)
         read, original = [], sheets.Image.open
@@ -66,7 +67,7 @@ class SheetsTest(unittest.TestCase):
         self.assertEqual(len(read), 1)
 
     def test_one_that_ends_leaves_the_next_ones_sheets(self):
-        after = gui.Sheets(self.folder)  # the next player opens before the last one has ended
+        after = sheets.Sheets(self.folder)  # the next player opens before the last one has ended
         after.start()
         self.addCleanup(after.stop)
         self.sheets.stop()
@@ -99,7 +100,6 @@ class SheetsTest(unittest.TestCase):
 
     def test_only_the_sheets_used_last_are_kept(self):
         # a window may stay open for weeks, on a device that sleeps rather than goes off
-        from kodeck import sheets
         self.addCleanup(setattr, sheets, "KEEP_SHEETS", sheets.KEEP_SHEETS)
         sheets.KEEP_SHEETS = 2
         self.sheets.want(self.client, ENTRY, [4, 1])
@@ -114,6 +114,21 @@ class SheetsTest(unittest.TestCase):
         self.wait_for(1)
         self.sheets.stop()
         self.assertFalse(os.path.exists(self.sheets.folder))
+
+    def test_one_just_being_written_doesnt_bring_the_folder_back(self):
+        write, writing = sheets.files.write, threading.Event()
+
+        def slowly(path, data):
+            writing.set()
+            time.sleep(0.2)
+            write(path, data)
+        with mock.patch.object(sheets.files, "write", slowly):
+            self.sheets.want(self.client, ENTRY, [1])
+            self.assertTrue(writing.wait(5))
+            self.sheets.stop()
+            self.sheets.join(5)
+        self.assertFalse(os.path.exists(self.sheets.folder))
+        self.assertIsNone(self.sheets.frame_path(ENTRY, 5))
 
     def test_cuts_a_frame_out_of_its_sheet(self):
         from PIL import Image
@@ -132,6 +147,14 @@ class SheetsTest(unittest.TestCase):
         self.sheets.want(self.client, ENTRY, [1])
         self.wait_for(1)
         self.assertIsNone(self.sheets.frame_path(ENTRY, 5))
+
+    def test_nor_does_one_too_large_to_be_a_sheet(self):
+        from PIL import Image
+        self.sheets.want(self.client, ENTRY, [4])
+        self.wait_for(4)
+        with mock.patch.object(Image, "MAX_IMAGE_PIXELS", 1000):
+            self.assertIsNone(self.sheets.frame_path(ENTRY, 345))
+        self.assertIsNone(self.sheets.frame_path(ENTRY, 346))  # it isn't tried again for each of its frames
 
 
 if __name__ == "__main__":

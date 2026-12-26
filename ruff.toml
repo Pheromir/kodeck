@@ -1,0 +1,6 @@
+# Errors, not taste: names that don't exist, what is imported or set and never used, and the usual slips
+target-version = "py38"  # Kodi's own Python on Windows
+extend-exclude = ["plugin.video.kodeck/resources/lib/segno"]  # somebody else's
+
+[lint]
+select = ["E4", "E7", "E9", "F", "B"]

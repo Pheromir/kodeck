@@ -8,14 +8,15 @@ import time
 
 import xbmc
 
-from . import files, heads, kodi, localserver, osd, pictures, steady
+from . import emotes, files, heads, kodi, localserver, osd, pictures, session, steady
 from .api import ApiError, Unreachable
 from .worker import Worker
 
 REPORT_EVERY = 30
 TIDY_EVERY = files.DAY
-# what the address of a recording that plays has in it: the service's (see localserver.py), else Tapedeck's
-PLAYED = ("/media/%d.mp4", "/live/%d.m3u8", "/snapshot/%d.m3u8", "/stream/%d.m3u8", "/history/%d/")
+SETTINGS_FOR = 2.0  # seconds a request takes the settings as they were: a running recording has thousands an hour
+# what the address of a recording that plays has in it (see localserver.py)
+PLAYED = ("/media/%d.mp4", "/live/%d.m3u8", "/snapshot/%d.m3u8", "/stream/%d.m3u8")
 
 
 class Tracker(xbmc.Player):
@@ -50,8 +51,8 @@ class Tracker(xbmc.Player):
         if not any(name % started["id"] in playing for name in PLAYED):
             return
         if kodi.setting_bool("own_player"):
-            self.session = osd.Session(started["id"], start_at=started.get("from"),
-                                       snapshot=bool(started.get("snapshot")))
+            self.session = session.Session(started["id"], start_at=started.get("from"),
+                                           snapshot=bool(started.get("snapshot")))
             self.session.start()
         # a running recording has no place to come back to yet
         if started["live"]:
@@ -111,10 +112,11 @@ class Tracker(xbmc.Player):
 
 def tidy(beginnings):
     """What is in the add-on's folder for a while only: nobody asks for it after a day (subtitles, the player's
-    pictures left by a Kodi that ended meanwhile), Tapedeck's pictures and recordings' `beginnings` (heads.Heads) after
-    thirty."""
+    pictures left by a Kodi that ended meanwhile), Tapedeck's pictures, the chat's emotes and recordings' `beginnings`
+    (heads.Heads) after thirty."""
     files.tidy(kodi.temp_dir(), files.DAY)
     pictures.tidy(os.path.join(kodi.temp_dir(), "pictures"))
+    emotes.forget_old(os.path.join(kodi.temp_dir(), "emotes"))
     beginnings.forget_old(pictures.KEEP_FOR)
 
 
@@ -130,22 +132,24 @@ def housekeeping(beginnings, first=True):
 
 
 def start_proxy():
-    """What Kodi plays, at an address the plugin finds in a home window property: `(the server, what it reads from)`."""
+    """What Kodi plays, at an address the plugin finds (kodi.service_address): `(the server, what it reads from)`."""
 
     def fetch(history_id):
-        return kodi.client().request("GET", "/history/%d/live.m3u8" % history_id, raw=True).decode("utf-8")
+        client = kodi.client(SETTINGS_FOR)
+        return client.request("GET", "/history/%d/live.m3u8" % history_id, raw=True).decode("utf-8")
 
     def base(history_id):
-        return kodi.client().url("/history/%d/" % history_id)
+        return kodi.client(SETTINGS_FOR).url("/history/%d/" % history_id)
 
     def ask(address, asked_range, deadline=None):
-        return kodi.client().open(address, asked_range, deadline)
+        return kodi.client(SETTINGS_FOR).open(address, asked_range, deadline)
 
     source = steady.Source(ask, lambda text: kodi.log(text, xbmc.LOGWARNING))
-    beginnings = heads.Heads(os.path.join(kodi.temp_dir(), "heads"), source.open)
+    beginnings = heads.Heads(os.path.join(kodi.temp_dir(), "heads"), source.open,
+                             lambda text: kodi.log(text, xbmc.LOGDEBUG))
     proxy = localserver.Proxy(fetch, base, source.open, heads=beginnings)
     osd.PROXY = proxy
-    kodi.home().setProperty(kodi.PROXY, proxy.address)
+    kodi.note_service(proxy.port, proxy.secret)
     return proxy, source
 
 
@@ -172,5 +176,5 @@ def run():
     finally:
         source.stop()
         kodi.clear_toast()
-        kodi.home().clearProperty(kodi.PROXY)  # what no longer answers must not be asked to play
+        kodi.forget_service()
         proxy.close()

@@ -10,32 +10,23 @@ properties (see layout.spot)."""
 import json
 import os
 import time
-from urllib.request import Request, urlopen
 
 import xbmc
 
-from . import api, chatlines, emotes, kodi, timeline
+from . import api, chatlines, emotes, kodi, public, timeline
 from . import layout as L
 from .worker import Worker
 
 SHOWN = 40  # messages looked at for what fits
 RETRY = 30  # seconds before the chat is asked for again after Tapedeck didn't answer
-LARGEST = 4 << 20  # bytes of an emote's picture or list, at most
-
-
-def fetch(url, accept):
-    """What another service answers (an emote list or picture); raises for what fails."""
-    request = Request(url, headers={"User-Agent": kodi.USER_AGENT, "Accept": accept})
-    with urlopen(request, timeout=10) as answer:
-        return answer.read(LARGEST)
 
 
 def fetch_json(url):
-    return json.loads(fetch(url, "application/json").decode("utf-8"))
+    return json.loads(public.fetch(url, "application/json", public.LIST, public.EMOTES).decode("utf-8"))
 
 
 def fetch_picture(url):
-    return fetch(url, "image/gif,image/png,image/webp;q=0.5,image/*;q=0.1")
+    return public.fetch(url, "image/gif,image/png,image/webp;q=0.5,image/*;q=0.1", public.PICTURE, public.EMOTES)
 
 
 class Board:
@@ -84,7 +75,7 @@ class Board:
         count, pictures = row[1], row[2]
         self.put("kodeck.chat.line%d" % (count % self.ring), line.label)
         used = []
-        for x, width, height, path in line.emotes:
+        for x, _, height, path in line.emotes:
             if pictures:
                 picture = pictures.pop(0)
             elif self.free:

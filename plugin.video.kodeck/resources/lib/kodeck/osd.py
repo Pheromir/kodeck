@@ -25,7 +25,8 @@ import xbmcgui
 from . import api, files, items, kodi, pickers, stills, timeline
 from . import layout as L
 from .chatview import Chat
-from .live import LIVE_AT, Live
+from .live import Live
+from .seeking import FORGET_SEEK, JUMP, JUMP_SETTLES, Seeking
 from .sheets import Sheets
 from .worker import Worker
 
@@ -37,7 +38,6 @@ STEP_FORWARD, STEP_BACK, BIG_STEP_FORWARD, BIG_STEP_BACK = 20, 21, 22, 23
 CHAPTER_FORWARD, CHAPTER_BACK = 97, 98  # chapter or big step
 PLAYER_KEYS = (12, 13, 68, 79, 229)  # pause, stop, osd play/pause, play, play/pause: Kodi does them
 
-JUMP = 10
 HIDE_AFTER = 4.0
 PEEK = 2.5  # how long the controls show after a jump made without them
 TICK = 0.25
@@ -46,15 +46,12 @@ HELD_REFRESH = 10  # how often the recording's state is read while playback wait
 PROXY = None  # what serves running recordings' playlists (localserver.Proxy), which know where their parts begin
 AWAY = 1.0  # seconds another window is in front before the player stops (or comes back over Kodi's video)
 FULLSCREEN_VIDEO = 12005
-SEEK_PRESS_GAP = 0.7  # presses closer than this count as one held key, which seeks further
-FORGET_SEEK = 10  # seconds the timeline's cursor waits for OK, unless paused
-JUMP_SETTLES = 1.0  # seconds after a jump for which Kodi may say yet where it was before
 
 # Kodi's own dialogs for what plays, as its fullscreen video opens them
 SETTINGS = (("osdvideosettings", 30527), ("osdaudiosettings", 30528), ("osdsubtitlesettings", 30510))
 
 
-class Controls:
+class Controls(Seeking):
     """What both looks do; a subclass says which window it is and where its parts are."""
 
     client = None
@@ -391,100 +388,6 @@ class Controls:
         self.set("kodeck.chat", "1" if self.chat_on else "")
         self.chat.redraw()
 
-    # -- seeking
-
-    def seek(self, secs):
-        """Goes to a place in the video, or as far as it can; where that is, None where it doesn't go."""
-        if self.length > 0:
-            # not to the very end: playback would end there, or wait for what a running recording hasn't got yet
-            last = self.length - (LIVE_AT if self.running is not None and not self.running.snapshot else 2)
-            if secs > last:
-                if self.player.getTime() >= last:
-                    return None  # there already: going to `last` would go back
-                secs = last
-        secs = max(0.0, secs)
-        if self.running is not None and self.running.seek(secs):
-            return None
-        self.player.seekTime(secs)
-        return secs
-
-    def go_live(self):
-        if self.running is not None:
-            self.running.go_live()
-        self.glimpse()
-
-    def jump(self, delta):
-        now = time.monotonic()
-        # one after another, each counts from where the last one went
-        at = self.jumped_to if now - self.jumped_at < JUMP_SETTLES else self.player.getTime()
-        gone = self.seek(at + delta)
-        if gone is not None:
-            self.jumped_to, self.jumped_at = gone, now
-        self.glimpse()
-
-    def step(self, points, direction):
-        target = timeline.step_to(points, self.player.getTime(), direction)
-        if target is not None:
-            self.seek(target)
-        self.glimpse()
-
-    def chapters(self, direction):
-        self.step([c["start"] for c in self.entry.get("chapters") or []], direction)
-
-    def move_seek(self, direction):
-        now = time.monotonic()
-        # presses close together seek further, unless the settings keep every step the same
-        if self.accelerate and now - self.last_press < SEEK_PRESS_GAP:
-            self.presses += 1
-        else:
-            self.presses = 0
-        self.last_press = now
-        if self.seeking is None:
-            self.seeking = self.player.getTime()
-        self.seeking = max(0.0, min(self.length - 2, self.seeking + direction * timeline.seek_step(self.presses)))
-        frame = self.frame
-        x = frame.at(self.seeking / (self.length or 1.0))
-        self.set("kodeck.at.cursor", L.spot(x - frame.x))
-        left = max(frame.x, min(frame.x + frame.width - L.OSD_PREVIEW[0], x - L.OSD_PREVIEW[0] // 2))
-        self.set("kodeck.at.preview", L.spot(left))
-        self.set("kodeck.seeking", "1")
-        self.set("kodeck.seektime", items.length_text(self.seeking))
-        chapter = timeline.span_at(self.entry.get("chapters"), self.seeking)
-        self.set("kodeck.seekchapter", items.plain((chapter or {}).get("title")))
-        self.show_preview()
-
-    def show_preview(self):
-        seeking = self.seeking  # the keys' thread ends a seek while the ticker is here
-        if seeking is None:
-            return
-        sheets = self.entry.get("previews") or 0
-        frame = int(seeking // items.FRAME_SECS)
-        if not sheets or frame >= sheets * items.SHEET_FRAMES:
-            self.set("kodeck.previewready", "")
-            return
-        sheet = items.frame_cell(frame)[0]
-        if sheet != self.preview_sheet:
-            self.preview_sheet = sheet
-            wanted = [sheet] + [s for s in (sheet + 1, sheet - 1) if 1 <= s <= sheets]
-            self.sheets.want(self.client, self.entry, wanted)
-        if frame == self.preview_frame or not self.sheets.ready(self.entry, sheet):
-            return
-        self.preview_frame = frame  # also when its sheet can't be read: it isn't tried again with every tick
-        path = self.sheets.frame_path(self.entry, frame)
-        if not path:
-            self.set("kodeck.previewready", "")
-            return
-        self.set("kodeck.frame", path)
-        self.set("kodeck.previewready", "1")
-
-    def end_seek(self, apply):
-        if self.seeking is not None and apply:
-            self.seek(self.seeking)
-        self.seeking = None
-        self.preview_frame = None
-        self.set("kodeck.seeking", "")
-        self.set("kodeck.previewready", "")
-
     # -- keys and buttons
 
     def onAction(self, action):
@@ -638,75 +541,3 @@ class Theater(Controls, xbmcgui.WindowXML):
     XML = "script-kodeck-theater.xml"
     theater = True
     frame = L.THEATER
-
-
-class Session(threading.Thread):
-    """Shows the controls over one recording's playback, from when Kodi shows the video until playback stops."""
-
-    WAIT_FOR_VIDEO = 10  # seconds
-    ASK_FOR_VIDEO = 2
-
-    def __init__(self, history_id, start_at=None, snapshot=False):
-        super().__init__(daemon=True)
-        self.history_id = history_id
-        self.start_at, self.snapshot = start_at, snapshot
-        self.cancelled = threading.Event()
-        self.dialog = None
-
-    def run(self):
-        client = kodi.client()
-        try:
-            entry = kodi.handed_over(self.history_id) or client.get("/history/%d" % self.history_id)
-        except (api.ApiError, api.Unreachable) as e:
-            kodi.log("No controls for %d: %s" % (self.history_id, e), xbmc.LOGWARNING)
-            return
-        # Kodi turns to its fullscreen video a moment after playback starts; a window opened before would be replaced
-        # by it
-        if not self.wait_for_video():
-            return
-        try:
-            heat = client.get("/history/%d/heatmap" % self.history_id) or {}
-        except (api.ApiError, api.Unreachable):
-            heat = None  # the player asks again
-        chat = has_chat(heat)
-        # theater mode is for the chat: without one, the video over the whole screen (the setting stays)
-        theater = chat and kodi.setting_bool("theater")
-        while not self.cancelled.is_set():
-            look = Theater if theater else Osd
-            self.dialog = look(look.XML, kodi.PATH, "default", "1080i")
-            self.dialog.client, self.dialog.entry, self.dialog.has_chat = client, entry, chat
-            self.dialog.heat = heat
-            self.dialog.start_at, self.dialog.snapshot, self.start_at = self.start_at, self.snapshot, None
-            if self.cancelled.is_set():
-                return
-            self.dialog.doModal()
-            self.dialog.finish()
-            switch, reopen, chat = self.dialog.switch, self.dialog.reopen, self.dialog.has_chat
-            entry, heat = self.dialog.entry, self.dialog.heat
-            self.dialog = None
-            if not (switch or reopen) or not xbmc.Player().isPlayingVideo():
-                return
-            if switch:
-                theater = not theater
-                kodi.set_setting("theater", "true" if theater else "false")
-
-    def wait_for_video(self):
-        waited, asked = 0.0, False
-        while not xbmc.getCondVisibility("Window.IsActive(fullscreenvideo)"):
-            if self.cancelled.wait(0.1):
-                return False
-            waited += 0.1
-            if not asked and waited >= self.ASK_FOR_VIDEO and xbmc.Player().isPlayingVideo():
-                # a recording started anew from the player (going back to an earlier part, or live) plays behind
-                # the menus Kodi went back to: Kodi turns to its fullscreen video only for a start from a menu
-                xbmc.executebuiltin("ActivateWindow(fullscreenvideo)")
-                asked = True
-            if waited >= self.WAIT_FOR_VIDEO:
-                return False
-        return not self.cancelled.is_set()
-
-    def close(self):
-        self.cancelled.set()
-        dialog = self.dialog
-        if dialog is not None:
-            dialog.close()

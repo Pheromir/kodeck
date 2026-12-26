@@ -1,19 +1,47 @@
 import threading
 import unittest
+from pathlib import Path
+from xml.etree import ElementTree
 
 from . import kodi_stubs
 
 kodi_stubs.install()
 
-from kodeck import gui, kodi, pickers, settings_page  # noqa: E402
+from kodeck import gui, kodi, pickers, po, settings_page  # noqa: E402
 from kodeck import layout as L  # noqa: E402
 
+RESOURCES = Path(__file__).resolve().parent.parent / "plugin.video.kodeck" / "resources"
 TEXTS = {30123: "General", 30124: "Language", 30126: "Kodi's language", 30127: "English", 30128: "Deutsch",
          30129: "On", 30130: "Off", 30117: "Show the chat while playing"}
 
 
 def t(string_id):
     return TEXTS.get(string_id, "#%d" % string_id)
+
+
+class Room(unittest.TestCase):
+    """Kodi cuts off what doesn't fit its place."""
+
+    WIDE = 15  # a character of these texts, on average, in font13 (Kodi's own font, 30 high)
+
+    @staticmethod
+    def room(xml, control_id):
+        """How wide the text on a list's rows may be."""
+        tree = ElementTree.parse(RESOURCES / "skins" / "default" / "1080i" / xml)
+        shown = next(control for control in tree.iter("control") if control.get("id") == str(control_id))
+        return next(int(control.findtext("width")) for control in shown.find("itemlayout").iter("control")
+                    if control.findtext("font") == "font13")
+
+    def test_every_setting_and_choice_fits_in_both_languages(self):
+        row, choice = self.room("script-kodeck-main.xml", L.SETTINGS), self.room("script-kodeck-choice.xml", L.CHOICE_LIST)
+        for name in ("resource.language.en_gb", "resource.language.de_de"):
+            texts = po.read(RESOURCES / "language" / name / "strings.po")
+            for entry in settings_page.entries():
+                with self.subTest(name, entry=entry["id"]):
+                    self.assertLessEqual(len(texts[entry["label"]]) * self.WIDE, row, texts[entry["label"]])
+                    for value, label in entry.get("options", ()):
+                        text = settings_page.option_text(label, value, texts.get)
+                        self.assertLessEqual(len(text) * self.WIDE, choice, text)
 
 
 class Rows(unittest.TestCase):
@@ -39,11 +67,9 @@ class Rows(unittest.TestCase):
 
     def test_every_setting_of_kodis_dialog_is_on_the_page(self):
         import re
-        from pathlib import Path
-        xml = (Path(__file__).resolve().parent.parent / "plugin.video.kodeck" / "resources" / "settings.xml").read_text(
-            encoding="utf-8")
+        xml = (RESOURCES / "settings.xml").read_text(encoding="utf-8")
         listed = {e["id"] for e in settings_page.entries()}
-        self.assertEqual(set(re.findall(r'<setting id="([^"]+)"', xml)) - listed, {"token", "token_server"})
+        self.assertEqual(set(re.findall(r'<setting id="([^"]+)"', xml)) - listed, {"token", "token_server", "keys_on_screen"})
 
     def test_animated_emotes_need_emotes_and_kodecks_player(self):
         def off(**values):

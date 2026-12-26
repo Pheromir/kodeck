@@ -1,15 +1,16 @@
-import gzip
 import http.client
 import json
 import ssl
 import zlib
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener, getproxies
 
 from .connections import Connections, remaining
 
 TIMEOUT = 20
+LARGEST = 32 << 20  # bytes of an answer that is taken whole: the playlist of a week's recording has 14 million
+CHUNK = 1 << 16
 
 
 class ApiError(Exception):
@@ -105,15 +106,6 @@ class Client:
     def headers(self):
         return {"Authorization": "Bearer " + self.token} if self.token else {}
 
-    def kodi_url(self, path, **params):
-        """The address with Kodi's `|Name=value` header suffix, which Kodi's own HTTP client reads. For what Kodi
-        plays only: it keeps the addresses of pictures (see pictures.py)."""
-        return with_kodi_headers(self.url(path, **params), self.headers(), self.verify, self.user_agent)
-
-    def header_string(self):
-        """Headers as inputstream.adaptive's `*_headers` properties take them."""
-        return urlencode(self.headers(), quote_via=quote)
-
     def request(self, method, path, body=None, raw=False, **params):
         # gzip: a long list or a running recording's playlist, asked for again and again, is a fifth of its size
         headers = dict(self.headers(), Accept="application/json", **{"Accept-Encoding": "gzip"})
@@ -196,23 +188,39 @@ class Client:
         return self.request("DELETE", path)
 
 
+def whole(answer, most):
+    """All of an answer; Unreachable where that is more than `most` bytes. What stands in for Tapedeck at a wrong address,
+    or between, could fill the device's memory else."""
+    told = answer.headers.get("Content-Length") or ""
+    parts, size = [], 0
+    if told.isdigit():
+        if int(told) <= most:
+            return answer.read()
+        size = int(told)
+    while size <= most:
+        part = answer.read(CHUNK)
+        if not part:
+            return b"".join(parts)
+        parts.append(part)
+        size += len(part)
+    raise Unreachable("the answer is larger than %d MB" % (most >> 20))
+
+
 def _decoded(answer):
-    content = answer.read()
-    if (answer.headers.get("Content-Encoding") or "").lower() == "gzip":
-        try:
-            content = gzip.decompress(content)
-        except (OSError, EOFError, zlib.error):
-            raise Unreachable("the answer's compression is broken") from None
+    """An answer's content, unpacked: a few kilobytes may be gigabytes then."""
+    content = whole(answer, LARGEST)
+    if (answer.headers.get("Content-Encoding") or "").lower() != "gzip":
+        return content
+    unpacked = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    try:
+        content = unpacked.decompress(content, LARGEST + 1)
+    except zlib.error:
+        raise Unreachable("the answer's compression is broken") from None
+    if len(content) > LARGEST:
+        raise Unreachable("the answer is larger than %d MB" % (LARGEST >> 20))
+    if not unpacked.eof:
+        raise Unreachable("the answer breaks off")
     return content
-
-
-def with_kodi_headers(url, headers, verify=True, user_agent=None):
-    options = dict(headers)
-    if user_agent:
-        options["User-Agent"] = user_agent
-    if not verify:
-        options["verifypeer"] = "false"
-    return url + "|" + urlencode(options, quote_via=quote) if options else url
 
 
 def _error(status, content):

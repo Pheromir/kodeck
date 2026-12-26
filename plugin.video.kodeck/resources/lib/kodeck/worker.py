@@ -5,6 +5,26 @@ import queue
 import threading
 
 
+def side_by_side(jobs, most=4):
+    """Runs the jobs on up to `most` threads and waits for all of them: each asks Tapedeck, which is mostly waiting."""
+    left = queue.Queue()
+    for job in jobs:
+        left.put(job)
+
+    def work():
+        while True:
+            try:
+                job = left.get_nowait()
+            except queue.Empty:
+                return
+            job()
+    threads = [threading.Thread(target=work, daemon=True) for _ in range(min(most, left.qsize()))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+
 class Worker(threading.Thread):
     def __init__(self, failed):
         """`failed(key, error)` is told of a job that raised."""

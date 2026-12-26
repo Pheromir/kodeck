@@ -26,6 +26,25 @@ class Po(unittest.TestCase):
         self.assertEqual(sorted(english), sorted(german))
         self.assertEqual((english[30021], german[30021]), ("Now", "Jetzt"))
 
+    def test_whose_emotes_the_platforms_own_are_is_told(self):
+        """The setting says who gets to see this device's address."""
+        for name in ("resource.language.en_gb", "resource.language.de_de"):
+            texts = po.read(ROOT / "plugin.video.kodeck" / "resources" / "language" / name / "strings.po")
+            for string_id in (30136, 30138):
+                for platform in ("Twitch", "YouTube", "Kick"):
+                    self.assertIn(platform, texts[string_id])
+
+    def test_a_translation_is_of_the_text_there_is(self):
+        """Kodi compares the sources in its own settings dialog, and shows the English one where they differ; and a
+        placeholder too few or too many is an error as the text is filled in."""
+        english, german = ({int(i): (source, text) for i, source, text in po.ENTRY.findall(
+            (ROOT / "plugin.video.kodeck" / "resources" / "language" / name / "strings.po").read_text(encoding="utf-8"))}
+            for name in ("resource.language.en_gb", "resource.language.de_de"))
+        for string_id, (source, text) in german.items():
+            self.assertEqual(source, english[string_id][0], string_id)
+            self.assertTrue(text, string_id)
+            self.assertEqual(re.findall(r"%[a-z]", text), re.findall(r"%[a-z]", source), string_id)
+
 
 class Language(unittest.TestCase):
     def setUp(self):

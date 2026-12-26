@@ -1,14 +1,13 @@
 import socket
 import unittest
 from http.client import IncompleteRead
-from urllib.error import HTTPError
 from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 
 from kodeck import localserver
 from kodeck.api import Client
 
-from .stub_server import StubServer
+from .stub_server import StubServer, refused
 
 PLAYLIST = """#EXTM3U
 #EXT-X-VERSION:9
@@ -48,10 +47,17 @@ class RewriteTest(unittest.TestCase):
 
     def test_addresses_inside_a_line(self):
         # an fMP4 recording's first bytes, and an address that is whole already
-        text = '#EXT-X-MAP:URI="init.mp4",BYTERANGE="9@0"\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:2,\nhttps://cdn/1.ts\n'
+        text = '#EXT-X-MAP:URI="init.mp4",BYTERANGE="9@0"\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:2,\nhttps://deck/api/history/7/1.ts\n'
         self.assertEqual(localserver.rewrite(text, "https://deck/api/history/7/", LOCAL, "live")[0].splitlines(), [
             '#EXT-X-MAP:URI="http://127.0.0.1:1/s/segment/7/init.mp4",BYTERANGE="9@0"', "#EXT-X-KEY:METHOD=NONE", "#EXTINF:2,",
-            "https://cdn/1.ts"])
+            LOCAL + "1.ts"])
+
+    def test_nothing_leads_kodi_elsewhere(self):
+        for address in ("https://cdn.example/1.ts", "//cdn.example/1.ts", "http://192.168.0.1/1.ts", "/api/history/8/1.ts"):
+            with self.assertRaises(ValueError, msg=address):
+                localserver.rewrite("#EXTINF:2,\n%s\n" % address, BASE, LOCAL, "live")
+            with self.assertRaises(ValueError, msg=address):
+                localserver.rewrite('#EXT-X-MAP:URI="%s"\n' % address, BASE, LOCAL, "live")
 
     def test_as_tapedeck_has_it_for_kodis_own_reader(self):
         text, _ = localserver.rewrite(PLAYLIST, BASE, LOCAL, "stream")
@@ -61,12 +67,16 @@ class RewriteTest(unittest.TestCase):
         self.assertNotIn("ENDLIST", text)
 
     def test_addresses_of_every_kind(self):
-        # most are a name below the playlist, which is quick to put; the others go where they lead
+        # most are a name below the playlist, which is quick to put; the others too, where they lead there
         for address in ("a.ts", "segments/p1/seg1.ts?v=2", "./a.ts", "../7/a.ts", "../8/a.ts", "/api/history/7/a.ts", "/other.ts",
                         "//cdn.example/a.ts", "?part=1", "a/../b.ts", "a/./b.ts", "a//b.ts", "a/", "ä.ts", "https://cdn.example/a.ts", BASE + "a.ts", "a:b.ts"):
             whole = urljoin(BASE, address)
-            wanted = LOCAL + whole[len(BASE):] if whole.startswith(BASE) else whole
-            self.assertEqual(localserver.rewrite("#EXTINF:2,\n%s\n" % address, BASE, LOCAL, "live")[0].splitlines()[1], wanted)
+            playlist = "#EXTINF:2,\n%s\n" % address
+            if whole.startswith(BASE):
+                self.assertEqual(localserver.rewrite(playlist, BASE, LOCAL, "live")[0].splitlines()[1], LOCAL + whole[len(BASE):])
+            else:
+                with self.assertRaises(ValueError, msg=address):
+                    localserver.rewrite(playlist, BASE, LOCAL, "live")
 
     def test_an_ended_one_keeps_its_end_once(self):
         text, last_part = localserver.rewrite(PLAYLIST.replace("#EXT-X-DISCONTINUITY\n", "") + "#EXT-X-ENDLIST\n", BASE, LOCAL, "snapshot")
@@ -116,21 +126,25 @@ class ProxyTest(unittest.TestCase):
         self.proxy.ended.add(7)
         self.assertFalse(self.proxy.stalled(7, 20))  # it ended: Kodi ends playback itself
 
+    def test_only_the_last_few_are_kept_in_mind(self):
+        for history_id in range(20, 60):
+            self.proxy.playlist("live", history_id)
+        for known in (self.proxy.length, self.proxy.last_part, self.proxy.grown_at):
+            self.assertEqual(list(known), list(range(60 - localserver.KEPT, 60)))
+        self.proxy.fetch = lambda history_id: PLAYLIST + "#EXT-X-ENDLIST\n"
+        for history_id in range(60, 100):
+            self.proxy.playlist("live", history_id)
+        self.assertEqual(self.proxy.ended, set(range(100 - localserver.KEPT, 100)))
+
     def test_errors(self):
         for path, status in (("/live/9.m3u8", 502), ("/other/7.m3u8", 404), ("/live/x.m3u8", 404)):
-            with self.assertRaises(Exception) as caught:
-                urlopen(self.proxy.address + path)
-            self.assertEqual(caught.exception.code, status)
+            self.assertEqual(refused(urlopen, self.proxy.address + path), status)
 
     def test_only_with_the_secret(self):
         for address in ("http://127.0.0.1:%d/live/7.m3u8" % self.proxy.port,
                         "http://127.0.0.1:%d/wrong/live/7.m3u8" % self.proxy.port):
-            with self.assertRaises(Exception) as caught:
-                urlopen(address)
-            self.assertEqual(caught.exception.code, 404)
-        with self.assertRaises(Exception) as caught:
-            urlopen(Request("http://127.0.0.1:%d/wrong/live/7.m3u8" % self.proxy.port, method="HEAD"))
-        self.assertEqual(caught.exception.code, 404)
+            for method in ("GET", "HEAD"):
+                self.assertEqual(refused(urlopen, Request(address, method=method)), 404)
         self.assertEqual(self.fetched, [])
 
     def test_a_path_with_other_characters_is_not_found(self):
@@ -140,9 +154,8 @@ class ProxyTest(unittest.TestCase):
 
     def test_only_for_this_host(self):
         # a page elsewhere reaching 127.0.0.1 through a name of its own (DNS rebinding) names that host
-        with self.assertRaises(Exception) as caught:
-            urlopen(Request(self.proxy.address + "/live/7.m3u8", headers={"Host": "evil.example:%d" % self.proxy.port}))
-        self.assertEqual(caught.exception.code, 404)
+        request = Request(self.proxy.address + "/live/7.m3u8", headers={"Host": "evil.example:%d" % self.proxy.port})
+        self.assertEqual(refused(urlopen, request), 404)
         self.assertEqual(self.fetched, [])
 
 
@@ -201,10 +214,7 @@ class PassingOn(unittest.TestCase):
     def test_tapedecks_refusals_stay_what_they_are(self):
         for path, headers, status in (("/media/8.mp4", {}, 401), ("/media/9.mp4", {}, 404),
                                       ("/media/7.mp4", {"Range": "bytes=%d-" % len(VIDEO)}, 416)):
-            with self.assertRaises(HTTPError) as caught:
-                self.ask(path, **headers)
-            self.assertEqual(caught.exception.code, status)
-            caught.exception.close()
+            self.assertEqual(refused(self.ask, path, **headers), status)
 
     def test_segments_come_the_same_way(self):
         with self.ask("/live/7.m3u8") as answer:
@@ -215,12 +225,10 @@ class PassingOn(unittest.TestCase):
         self.assertEqual(self.stub.requests[-1][2]["Authorization"], "Bearer tok")
 
     def test_nothing_but_the_recordings_own_files(self):
-        for path in ("/segment/7/../../auth/devices", "/segment/7/..%2f..%2fauth/devices", "/segment/7/%2e%2e/%2e%2e/auth/devices",
+        for path in ("/segment/7/%252e%252e/%252e%252e/auth/devices", "/segment/7/a%2525/b.ts",  # a proxy may decode once more
+                     "/segment/7/../../auth/devices", "/segment/7/..%2f..%2fauth/devices", "/segment/7/%2e%2e/%2e%2e/auth/devices",
                      "/segment/7/", "/segment/7/a//b", "/segment/7/..%5c..%5cauth", "/media/7.mp4/more", "/auth/devices"):
-            with self.assertRaises(HTTPError) as caught:
-                self.ask(path)
-            self.assertEqual(caught.exception.code, 404, path)
-            caught.exception.close()
+            self.assertEqual(refused(self.ask, path), 404, path)
         self.assertEqual(self.stub.requests, [])
 
     def test_kodi_leaving_in_the_middle(self):

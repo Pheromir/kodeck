@@ -1,6 +1,8 @@
 import glob
 import os
 import re
+import sys
+import threading
 import time
 import unittest
 
@@ -45,6 +47,28 @@ class Toasts(unittest.TestCase):
         kodi.notify("two")
         time.sleep(0.2)
         self.assertEqual(self.shown(), ("two", ""))
+
+    def test_several_at_once_leave_one_timer(self):
+        """The window's, the player's and the workers' threads tell something."""
+        self.kodi.conditions[kodi.TOASTING] = True
+        before, ready = threading.active_count(), threading.Barrier(12)
+        interval = sys.getswitchinterval()
+        self.addCleanup(sys.setswitchinterval, interval)
+        sys.setswitchinterval(1e-6)
+
+        def tell(number):
+            ready.wait()
+            for _ in range(20):
+                kodi.notify("from %d" % number)
+        threads = [threading.Thread(target=tell, args=(n,)) for n in range(12)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        until = time.monotonic() + 2
+        while threading.active_count() > before + 1 and time.monotonic() < until:
+            time.sleep(0.01)
+        self.assertEqual(threading.active_count(), before + 1)
 
     def test_kodecks_own_while_its_window_is_about_to_open(self):
         kodi.own_toasts = True

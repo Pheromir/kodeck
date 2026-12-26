@@ -92,7 +92,7 @@ class Head:
         f.seek(at)
         while at < self.size:
             with self.changed:
-                self.changed.wait_for(lambda: self.here > at or self.over, PATIENCE)
+                self.changed.wait_for(lambda at=at: self.here > at or self.over, PATIENCE)
                 there = self.here - at
             data = f.read(min(CHUNK, there)) if there > 0 else b""
             if not data:
@@ -102,10 +102,11 @@ class Head:
 
 
 class Heads:
-    """Those in `folder`, by the recordings' addresses; `open(address, range)` asks Tapedeck (see api.Client.open)."""
+    """Those in `folder`, by the recordings' addresses; `open(address, range)` asks Tapedeck (see api.Client.open),
+    `note(text)` is told why one couldn't be fetched."""
 
-    def __init__(self, folder, open):
-        self.folder, self.open = folder, open
+    def __init__(self, folder, open, note=lambda text: None):
+        self.folder, self.open, self.note = folder, open, note
         self.known = {}  # address: Head, the one used last at the end
         self.lock = threading.Lock()
         self.closed = False
@@ -181,8 +182,8 @@ class Heads:
             os.makedirs(self.folder, exist_ok=True)
             if shutil.disk_usage(self.folder).free > ROOM:
                 self.load(address, head)
-        except Exception:  # Tapedeck is away, the disk is full: Kodi then gets it from Tapedeck as it plays
-            pass
+        except Exception as e:  # Tapedeck is away, the disk is full: Kodi then gets it from Tapedeck as it plays
+            self.note("A recording's beginning wasn't fetched: %s: %s" % (type(e).__name__, e))
         head.note(over=True)
         self.tidy()
 

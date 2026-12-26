@@ -140,16 +140,24 @@ def timeline_png(width, heat_height, track_height, marks_height, length, entry, 
     peak = max(counts) if counts else 0
     if peak:
         lit = [(x(h["from"]), x(h["to"]) + 1) for h in heat.get("highlights") or []]
-        for column in range(width):
+
+        def look(column):
+            """A column's top and colour; None where there is no message."""
             first = int(column * length / width // bucket)
             last = max(first, int((column + 1) * length / width // bucket))
             value = max(counts[first:last + 1] or [0])
             if not value:
-                continue
+                return None
             # a square root, so the usual chat shows beside its busiest moments
             top = track - 2 - max(2, int((heat_height - 6) * (value / peak) ** 0.5))
-            color = ACCENT + (230,) if any(a <= column < b for a, b in lit) else (255, 255, 255, 110)
-            canvas.rect(column, top, column + 1, track - 2, color)
+            return top, ACCENT + (230,) if any(a <= column < b for a, b in lit) else (255, 255, 255, 110)
+        start, shown = 0, None  # those side by side that look the same are drawn as one
+        for column in range(width + 1):
+            looks = look(column) if column < width else None
+            if looks != shown:
+                if shown:
+                    canvas.rect(start, shown[0], column, track - 2, shown[1])
+                start, shown = column, looks
     for chapter in (entry.get("chapters") or [])[1:]:
         cut = x(chapter["start"])
         canvas.rect(cut - 1, track, cut + 2, track + track_height, CUT + (255,))

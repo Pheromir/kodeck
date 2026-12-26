@@ -197,7 +197,7 @@ def thumbnail_path(entry, now):
 
 
 def picture(client, url):
-    """The address of a channel's picture: Tapedeck's own (`/api/…`, which pictures.py fetches) or the platform's."""
+    """The address of a channel's picture (see pictures.py): Tapedeck's own (`/api/…`) or the platform's."""
     if not url:
         return None
     return client.base + url if url.startswith("/") else url

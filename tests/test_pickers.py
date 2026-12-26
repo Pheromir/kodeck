@@ -1,3 +1,4 @@
+import time
 import unittest
 
 from . import kodi_stubs
@@ -9,19 +10,32 @@ from kodeck import layout as L  # noqa: E402
 
 
 class Action:
-    def __init__(self, action_id):
-        self.action_id = action_id
+    def __init__(self, action_id, button_code=0):
+        self.action_id, self.button_code = action_id, button_code
 
     def getId(self):
         return self.action_id
 
+    def getButtonCode(self):
+        return self.button_code
+
 
 class Entry(unittest.TestCase):
     def test_keys_fill_the_rows(self):
-        self.assertTrue(all(len(row) == entry.COLUMNS for row in entry.KEY_ROWS))
-        self.assertEqual(len(entry.KEYS), len(set(entry.KEYS)))
-        for needed in ":/.-_@?=":
-            self.assertIn(needed, entry.KEYS)
+        for language in entry.LETTERS:
+            typed = [entry.keys(language, layer) for layer in (entry.SMALL, entry.CAPITALS, entry.MORE)]
+            for keys in typed:
+                self.assertEqual((len(keys), len(set(keys))), (entry.COLUMNS * entry.ROWS,) * 2)
+                self.assertTrue(all(len(key) == 1 for key in keys))
+            for needed in ":/.-_@?=&%+~[]TAPEDECKtapedeck0123456789":  # an address: a path in capitals, IPv6, a query
+                self.assertTrue(any(needed in keys for keys in typed), (language, needed))
+
+    def test_the_letters_are_where_a_language_has_them(self):
+        self.assertEqual("".join(entry.keys("de")[12:23]), "qwertzuiopü")
+        self.assertEqual("".join(entry.keys("en")[12:22]), "qwertyuiop")
+        self.assertEqual("".join(entry.keys("de", entry.CAPITALS)[12:23]), "QWERTZUIOPÜ")
+        self.assertIn("ß", entry.keys("de", entry.CAPITALS))
+        self.assertEqual(entry.keys("fr"), entry.keys("en"))
 
     def test_typing(self):
         text = entry.typed("https:", "/")
@@ -30,16 +44,6 @@ class Entry(unittest.TestCase):
         self.assertEqual(entry.typed("a", entry.SPACE), "a ")
         self.assertEqual(entry.typed("abc", entry.CLEAR), "")
         self.assertEqual(entry.typed("", entry.DELETE), "")
-
-    def test_a_long_text_shows_its_end(self):
-        self.assertEqual(entry.shown("abc"), "abc" + entry.CURSOR)
-        long = "x" * 80 + "end"
-        self.assertEqual(entry.shown(long, 10), "…" + "x" * 6 + "end" + entry.CURSOR)
-
-    def test_buttons_and_the_keys_over_them(self):
-        self.assertEqual([entry.button_under(c, 5) for c in range(12)], [0, 0, 0, 1, 1, 2, 2, 2, 3, 3, 4, 4])
-        self.assertEqual([entry.column_over(b, 5) for b in range(5)], [1, 3, 6, 8, 10])
-        self.assertTrue(all(entry.button_under(entry.column_over(b, 5), 5) == b for b in range(5)))
 
     def test_a_dropdown_opens_below_its_row_or_above(self):
         self.assertEqual(entry.dropdown_top(300, 80, 200), 380)
@@ -110,26 +114,41 @@ class Chooser(unittest.TestCase):
 
 class Keyboard(unittest.TestCase):
     def setUp(self):
-        kodi_stubs.reset()
-        self.keyboard = pickers.Keyboard("script-kodeck-keyboard.xml", "", "default", "1080i")
-        self.keyboard.heading, self.keyboard.text = "Address", "https://"
-        self.keyboard.onInit()
+        self.kodi = kodi_stubs.reset()
+        self.kodi.settings.update(keys_on_screen="true", language="de")
+        self.open()
 
-    def field(self):
-        return self.keyboard.getControl(L.KEYBOARD_FIELD).label
+    def open(self, text="https://"):
+        self.keyboard = pickers.Keyboard("script-kodeck-keyboard.xml", "", "default", "1080i")
+        self.keyboard.heading, self.keyboard.text = "Address", text
+        self.keyboard.onInit()
+        self.addCleanup(self.keyboard.leave)
+        self.field = self.keyboard.getControl(L.KEYBOARD_FIELD)
 
     def press_key(self, key):
-        self.keyboard.onClick(L.KEYBOARD_KEYS + entry.KEYS.index(key))
+        self.keyboard.onClick(L.KEYBOARD_KEYS + self.keyboard.keys.index(key))
 
     def press_button(self, what):
         self.keyboard.onClick(next(control_id for control_id, does in pickers.BAR.items() if does == what))
 
+    def type(self, text):
+        """What a real keyboard does: Kodi puts it into the field and says that it changed."""
+        for letter in text:
+            self.field.text += letter
+            self.keyboard.onClick(L.KEYBOARD_FIELD)
+
+    def kodis_opens(self):
+        self.kodi.conditions["Window.IsActive(virtualkeyboard)"] = True
+        until = time.monotonic() + 3
+        while self.keyboard.kodis is None and time.monotonic() < until:
+            time.sleep(0.01)
+
     def test_keys_type_and_done_gives_the_text(self):
         self.assertEqual(self.keyboard.getControl(L.KEYBOARD_HEADING).label, "Address")
-        self.assertEqual(self.keyboard.getFocusId(), L.KEYBOARD_KEYS)
+        self.assertEqual((self.keyboard.getFocusId(), self.field.text), (L.KEYBOARD_KEYS, "https://"))
         for key in "nas:8":
             self.press_key(key)
-        self.assertEqual(self.field(), entry.shown("https://nas:8"))
+        self.assertEqual(self.field.text, "https://nas:8")
         self.assertEqual(self.keyboard.getProperty("kodeck.redraw"), "")  # hidden for a frame only
         self.press_button(entry.DELETE)
         self.keyboard.onAction(Action(pickers.REMOTE_DIGITS[0] + 5))
@@ -137,9 +156,29 @@ class Keyboard(unittest.TestCase):
         self.assertEqual(self.keyboard.result, "https://nas:5")
         self.assertTrue(self.keyboard.closed.is_set())
 
+    def test_capitals_and_signs(self):
+        self.press_button(entry.CLEAR)
+        drawn = []
+        self.addCleanup(setattr, pickers.kodi, "redraw", pickers.kodi.redraw)
+        pickers.kodi.redraw = drawn.append
+
+        def shown():
+            return self.keyboard.getProperty("kodeck.key.17"), self.keyboard.getProperty("kodeck.layer")
+        self.assertEqual(shown(), ("z", "ABC"))
+        self.press_button(pickers.LAYER)
+        self.assertEqual((shown(), drawn), (("Z", "[#]"), [self.keyboard]))  # Kodi would show them with the next key only
+        self.press_key("T")
+        self.press_button(pickers.LAYER)
+        self.assertEqual(self.keyboard.getProperty("kodeck.layer"), "abc")
+        for key in "[]%":
+            self.press_key(key)
+        self.press_button(pickers.LAYER)
+        self.press_key("a")
+        self.assertEqual(self.field.text, "T[]%a")
+
     def test_clear_and_cancel(self):
         self.press_button(entry.CLEAR)
-        self.assertEqual(self.field(), entry.shown(""))
+        self.assertEqual(self.field.text, "")
         self.press_button(pickers.CANCEL)
         self.assertIsNone(self.keyboard.result)
         self.assertTrue(self.keyboard.closed.is_set())
@@ -149,9 +188,61 @@ class Keyboard(unittest.TestCase):
         self.assertIsNone(self.keyboard.result)
         self.assertTrue(self.keyboard.closed.is_set())
 
+    def test_a_real_keyboards_backspace_deletes(self):
+        """To Kodi's menus it means Back."""
+        self.open("ab")
+        for left in ("a", ""):
+            self.keyboard.onAction(Action(92, pickers.BACKSPACE_KEY))
+            self.assertEqual((self.field.text, self.keyboard.closed.is_set()), (left, False))
+        self.keyboard.onAction(Action(92, pickers.BACKSPACE_KEY))  # nothing left to delete
+        self.assertTrue(self.keyboard.closed.is_set())
+
+    def test_a_real_keyboard_types_into_the_field_and_enter_is_done(self):
+        self.keyboard.setFocusId(L.KEYBOARD_FIELD)
+        self.type("nas:80")
+        for ignored in (pickers.REMOTE_DIGITS[0] + 8, pickers.ACTION_BACKSPACE):  # Kodi had the field do it
+            self.keyboard.onAction(Action(ignored))
+        self.assertEqual(self.field.text, "https://nas:80")
+        self.kodis_opens()  # as it does for Enter: it goes at once
+        until = time.monotonic() + 3
+        while not self.kodi.builtins and time.monotonic() < until:
+            time.sleep(0.01)
+        self.assertEqual(self.kodi.builtins[0], "Dialog.Close(virtualkeyboard,true)")
+        self.kodi.conditions.clear()
+        self.keyboard.onAction(Action(pickers.SELECT))
+        self.assertEqual((self.keyboard.result, self.keyboard.closed.is_set()), ("https://nas:80", True))
+
+    def test_ok_on_the_field_opens_kodis_own(self):
+        self.keyboard.setFocusId(L.KEYBOARD_FIELD)
+        self.kodis_opens()
+        self.kodi.conditions.clear()
+        self.keyboard.onAction(Action(pickers.SELECT))  # left without a change: still here
+        self.assertFalse(self.keyboard.closed.is_set())
+        self.kodis_opens()
+        self.assertEqual(self.kodi.builtins, [])  # it stays, as nobody typed into the field
+        self.kodi.conditions.clear()
+        self.field.text = "http://[fd00::1]"
+        self.keyboard.onClick(L.KEYBOARD_FIELD)
+        self.keyboard.onAction(Action(pickers.SELECT))
+        self.assertEqual((self.keyboard.result, self.keyboard.closed.is_set()), ("http://[fd00::1]", True))
+
+    def test_opens_where_text_was_typed_the_last_time(self):
+        self.keyboard.setFocusId(L.KEYBOARD_FIELD)
+        self.type("nas")
+        self.press_button(pickers.DONE)
+        self.assertEqual(self.kodi.settings["keys_on_screen"], "false")
+        self.open()
+        self.assertEqual(self.keyboard.getFocusId(), L.KEYBOARD_FIELD)
+        self.press_key("n")
+        self.press_button(pickers.DONE)
+        self.assertEqual(self.kodi.settings["keys_on_screen"], "true")
+        self.open()
+        self.press_button(pickers.DONE)  # nothing was typed: that says nothing
+        self.assertEqual(self.kodi.settings["keys_on_screen"], "true")
+
 
 class Skin(unittest.TestCase):
-    def test_the_keys_lead_to_the_buttons_and_back(self):
+    def test_the_keys_lead_to_the_field_and_the_buttons_and_back(self):
         import re
         import sys
         from pathlib import Path
@@ -159,15 +250,18 @@ class Skin(unittest.TestCase):
         import make_skin
         xml = make_skin.keyboard_window()
         ways = {int(i): dict(re.findall(r"<(on\w+)>(\d+)<", body))
-                for i, body in re.findall(r'<control type="button" id="(\d+)">(.*?)</control>', xml)}
-        self.assertEqual(len(ways), len(entry.KEYS) + len(L.KEYBOARD_BUTTONS))
-        m = L.KEYBOARD_KEYS + entry.KEYS.index("m")
-        buttons = [control_id for control_id, _ in L.KEYBOARD_BUTTONS]
-        self.assertEqual(int(ways[m]["ondown"]), buttons[2])  # the last row's 7th key: Clear under it
-        self.assertEqual(int(ways[buttons[4]]["onup"]), L.KEYBOARD_KEYS + entry.KEYS.index("?"))
+                for i, body in re.findall(r'<control type="(?:button|edit)" id="(\d+)">(.*?)</control>', xml)}
+        self.assertEqual(len(ways), entry.COLUMNS * entry.ROWS + len(L.KEYBOARD_BUTTONS) + 1)
+        last = L.KEYBOARD_KEYS + (entry.ROWS - 1) * entry.COLUMNS
+        buttons = [button[0] for button in L.KEYBOARD_BUTTONS]
+        self.assertEqual([buttons.index(int(ways[last + column]["ondown"])) for column in range(entry.COLUMNS)],
+                         [0, 1, 1, 2, 2, 2, 3, 3, 4, 4, 5, 5])
+        for control_id in buttons:  # up and down again leads back
+            self.assertEqual(int(ways[int(ways[control_id]["onup"])]["ondown"]), control_id)
+        self.assertEqual({ways[L.KEYBOARD_KEYS + column]["onup"] for column in range(entry.COLUMNS)}, {str(L.KEYBOARD_FIELD)})
+        self.assertEqual(int(ways[L.KEYBOARD_FIELD]["ondown"]), L.KEYBOARD_KEYS)
         self.assertEqual(int(ways[L.KEYBOARD_KEYS]["ondown"]), L.KEYBOARD_KEYS + entry.COLUMNS)
         self.assertNotIn("onleft", ways[L.KEYBOARD_KEYS])
-        self.assertIn("<label>[COLOR FFFFFFFF]1[/COLOR]</label>", xml)  # not Kodi's text #1
 
 
 class Dropdown(unittest.TestCase):

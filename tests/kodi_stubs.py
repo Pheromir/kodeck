@@ -208,8 +208,11 @@ class Control:
     """Without what Kodi's have too but Kodeck must not use (see layout.spot): setPosition, getSelectedPosition …"""
 
     def __init__(self):
-        self.label = ""
+        self.label = self.text = ""
         self.items, self.selected, self.percent = [], 0, 0.0
+
+    def setText(self, text):
+        self.text = text
 
     def setLabel(self, label):
         self.label = label
@@ -446,8 +449,11 @@ def _builtin(command, wait=False):
 def _info_label(label):
     if label == "System.FriendlyName":
         return "LibreELEC"
-    asked = re.match(r"Container\((\d+)\)\.(CurrentItem|Position|Column|Row)$", label)
     in_front = next((window for window in reversed(state.windows) if not window.closed.is_set()), None)
+    field = re.match(r"Control\.GetLabel\((\d+)\)\.index\(1\)$", label)
+    if field:
+        return in_front.getControl(int(field.group(1))).text if in_front else ""
+    asked = re.match(r"Container\((\d+)\)\.(CurrentItem|Position|Column|Row)$", label)
     if state.kodi_dialog != 9999 or not asked or in_front is None or int(asked.group(1)) not in in_front.controls:
         return ""  # Kodi answers for what is in front only
     if asked.group(2) == "CurrentItem":
@@ -464,7 +470,7 @@ def _translate(path):
     for prefix, folder in state.paths.items():
         if path.startswith(prefix):
             return os.path.join(folder, path[len(prefix):])
-    return os.path.join(state.temp, path.replace("special://temp/", ""))
+    return os.path.join(state.temp, path.replace("special://temp/", "").replace("special://", ""))
 
 
 def install():

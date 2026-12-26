@@ -1,13 +1,15 @@
 import json
 import os
+import threading
 import time
 import unittest
+from unittest import mock
 
 from . import kodi_stubs
 
 kodi_stubs.install()
 
-from kodeck import kodi, progress, router  # noqa: E402
+from kodeck import kodi, link, playback, progress, router  # noqa: E402
 
 from .stub_server import StubServer  # noqa: E402
 
@@ -33,6 +35,7 @@ class RouterTest(unittest.TestCase):
         self.stub = StubServer(dict(self.routes))
         self.addCleanup(self.stub.close)
         self.kodi.settings.update(server_url=self.stub.base, token="tok")
+        kodi.note_service(5, "s3cret")
 
     def run_route(self, route, query=""):
         router.run(["plugin://plugin.video.kodeck/" + route, "1", query])
@@ -118,11 +121,11 @@ class Playing(RouterTest):
         ("GET", "/api/history/11"): (200, entry(11, status="recording", ended_at=None)),
     }
 
-    def test_a_saved_recording_plays_its_file_with_the_token(self):
+    def test_a_saved_recording_plays_its_file_through_the_service(self):
         self.run_route("play", "?id=4")
         succeeded, item = self.kodi.resolved[0]
         self.assertTrue(succeeded)
-        self.assertEqual(item.path, self.stub.base + "/api/history/4/media|Authorization=Bearer%20tok&User-Agent=Kodeck%2F0.1.0")
+        self.assertEqual(item.path, "http://127.0.0.1:5/s3cret/media/4.mp4")
         self.assertEqual(item.mime, "video/mp4")
         with open(item.subtitles[0], "rb") as f:
             self.assertTrue(f.read().startswith(b"WEBVTT"))
@@ -130,8 +133,8 @@ class Playing(RouterTest):
         self.assertTrue(os.path.exists(item.art["thumb"]))
 
     def test_kodi_doesnt_get_the_token_from_what_it_plays(self):
-        # its remote interface tells the address, the properties and the pictures of what plays
-        self.kodi.window[kodi.PROXY] = "http://127.0.0.1:5/s3cret"
+        # its remote interface tells the address, the properties and the pictures of what plays, and what is on a window
+        self.assertNotIn("s3cret", json.dumps(self.kodi.window))
         self.kodi.conditions["System.AddonIsEnabled(inputstream.adaptive)"] = True
         for query in ("?id=4", "?id=11", "?id=11&snapshot=1"):
             self.run_route("play", query)
@@ -143,6 +146,27 @@ class Playing(RouterTest):
             "media/4.mp4", "live/11.m3u8", "snapshot/11.m3u8", "stream/11.m3u8")])
         for item in found:
             self.assertNotIn("tok", json.dumps([item.path, item.properties, item.art, item.subtitles]))
+
+    def test_without_the_service_nothing_plays(self):
+        """Kodi would need the token, and writes the address it plays into its log once that is to tell everything."""
+        kodi.forget_service()
+        self.kodi.conditions["System.AddonIsEnabled(inputstream.adaptive)"] = True
+        with mock.patch.object(playback, "SERVICE_WITHIN", 0.1):
+            for number, query in enumerate(("?id=4", "?id=11"), 1):
+                self.run_route("play", query)
+                succeeded, item = self.kodi.resolved[-1]
+                self.assertFalse(succeeded)
+                self.assertNotIn("tok", json.dumps([item.path, item.properties]))
+                self.assertEqual(len(self.kodi.notifications), number)
+        self.assertEqual(self.kodi.window[kodi.PLAY_FAILED], "1")
+
+    def test_one_started_with_kodi_waits_for_the_service(self):
+        kodi.forget_service()
+        timer = threading.Timer(0.3, kodi.note_service, (6, "late"))
+        timer.start()
+        self.addCleanup(timer.join)
+        self.run_route("play", "?id=4")
+        self.assertEqual(self.kodi.resolved[0][1].path, "http://127.0.0.1:6/late/media/4.mp4")
 
     def test_the_pages_data_is_passed_on_to_the_player(self):
         kodi.hand_over(entry(4, title="From its page"))
@@ -168,9 +192,8 @@ class Playing(RouterTest):
         self.kodi.conditions["System.AddonIsEnabled(inputstream.adaptive)"] = True
         self.run_route("play", "?id=11")
         item = self.kodi.resolved[0][1]
-        self.assertEqual(item.path, self.stub.base + "/api/history/11/live.m3u8")
+        self.assertEqual(item.path, "http://127.0.0.1:5/s3cret/live/11.m3u8")
         self.assertEqual(item.properties["inputstream"], "inputstream.adaptive")
-        self.assertEqual(item.properties["inputstream.adaptive.stream_headers"], "Authorization=Bearer%20tok")
 
     def test_turns_it_on_when_it_is_off_and_the_viewer_agrees(self):
         # only it lets one pause a running recording and go back in it
@@ -201,14 +224,20 @@ class Playing(RouterTest):
         self.run_route("play", "?id=abc")
         self.assertEqual(self.kodi.resolved[0][0], False)
 
+    def test_a_recording_kodeck_doesnt_understand(self):
+        self.stub.routes[("GET", "/api/history/4")] = (200, {"hello": "world"})
+        self.run_route("play", "?id=4")
+        self.assertEqual((self.kodi.resolved[0][0], self.kodi.window[kodi.PLAY_FAILED]), (False, "1"))
+        self.assertIn("Is the address right", self.kodi.notifications[0])
+
     def test_an_address_kodeck_doesnt_know(self):
         self.run_route("nowhere")
         self.assertEqual(self.kodi.ended, [False])
 
-    def test_without_it_the_headers_follow_the_pipe(self):
+    def test_without_it_kodis_own_reader_plays_it(self):
         self.run_route("play", "?id=11")
         item = self.kodi.resolved[0][1]
-        self.assertTrue(item.path.startswith(self.stub.base + "/api/history/11/live.m3u8|Authorization=Bearer%20tok"))
+        self.assertEqual(item.path, "http://127.0.0.1:5/s3cret/stream/11.m3u8")
         self.assertNotIn("inputstream", item.properties)
 
 
@@ -272,6 +301,50 @@ class Linking(RouterTest):
         self.run_route("")
         self.assertEqual(len(opened), 1)
 
+    def test_the_dialog_takes_keys_while_its_code_is_on_the_way(self):
+        code = self.stub.routes[("POST", "/api/auth/device")]
+
+        def slow(handler):
+            time.sleep(0.6)
+            return code
+        self.stub.routes[("POST", "/api/auth/device")] = slow
+        dialog = link.LinkDialog("script-kodeck-link.xml", "", "default", "1080i")
+        dialog.flow = router.device.Flow(kodi.client(), "Kodi")
+        began = time.monotonic()
+        dialog.onInit()
+        self.assertLess(time.monotonic() - began, 0.4)
+        self.assertEqual(dialog.getFocusId(), link.CANCEL)
+        dialog.onClick(link.CANCEL)
+        self.assertTrue(dialog.closed.is_set())
+        time.sleep(1.0)  # its answer comes now: the dialog is gone, and nothing is asked any more
+        self.assertEqual((dialog.getControl(link.CODE).label, self.sent("POST", "/api/auth/device/token")), ("", []))
+
+    def test_another_service_at_the_address(self):
+        """It answers, but not as Tapedeck does."""
+        self.kodi.settings["token"] = ""
+        self.stub.routes[("POST", "/api/auth/device")] = (200, {"ok": True})
+        self.run_route("")
+        self.assertIn("Is the address right", self.kodi.oks[0])
+        self.stub.routes[("GET", "/api/auth/me")] = (200, ["something", "else"])
+        self.run_route("history")
+        self.assertIn("Is the address right", self.kodi.notifications[-1])
+        self.kodi.settings["classic_view"] = "false"
+        self.kodi.answers.append(False)
+        self.run_route("")
+        self.assertIn("Is the address right", self.kodi.questions[-1])
+        self.run_route("link")
+        self.assertIn("Is the address right", self.kodi.oks[-1])
+        self.assertEqual(len([m for _, m in self.kodi.log if "Traceback" in m]), 4)  # the log says where
+
+    def test_a_token_that_never_comes_right_is_waited_for(self):
+        self.stub.routes[("POST", "/api/auth/device/token")] = lambda handler: (200, {"ok": True})
+        self.kodi.dialog_timeout = 1.0
+        self.kodi.settings["token"] = ""
+        with mock.patch.object(router.device.Flow, "interval", 0, create=True):
+            self.run_route("")
+        self.assertFalse(self.kodi.dialog.closed.is_set())  # still there for another try
+        self.kodi.dialog.finish()
+
     def test_an_open_server_needs_no_link(self):
         self.kodi.settings["token"] = ""
         self.stub.routes[("GET", "/api/auth/me")] = (200, {"protected": False, "role": "admin"})
@@ -313,10 +386,10 @@ class Linking(RouterTest):
 class Progress(RouterTest):
     routes = {("PUT", "/api/history/4/progress"): (204, b"")}
 
-    def tracker(self, live=False, playing="/api/history/4/media|Authorization=x"):
+    def tracker(self, live=False, playing="/media/4.mp4"):
         self.kodi.window["kodeck.playing"] = json.dumps({"id": 4, "live": live})
         tracker = progress.Tracker()
-        tracker.playing_file = self.stub.base + playing
+        tracker.playing_file = "http://127.0.0.1:5/s3cret" + playing
         tracker.onAVStarted()
         return tracker
 

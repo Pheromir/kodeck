@@ -2,6 +2,7 @@ import json
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError
 
 
 class Quiet(ThreadingHTTPServer):
@@ -9,6 +10,16 @@ class Quiet(ThreadingHTTPServer):
         """The other side hangs up in several tests: that is no error to look for in their output."""
         if not isinstance(sys.exc_info()[1], ConnectionError):
             super().handle_error(request, client_address)
+
+
+def refused(ask, *args, **kwargs):
+    """The status with which what `ask` asks for is refused."""
+    try:
+        ask(*args, **kwargs).close()
+    except HTTPError as e:
+        with e:
+            return e.code
+    raise AssertionError("it was answered")
 
 
 class StubServer:

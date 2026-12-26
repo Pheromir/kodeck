@@ -1,6 +1,7 @@
 import os
 import struct
 import unittest
+from unittest import mock
 
 from . import kodi_stubs
 
@@ -34,6 +35,11 @@ class Lists(unittest.TestCase):
         self.assertEqual(kick[-1], "https://7tv.io/v3/users/kick/55")
         self.assertFalse(any("betterttv.net/3/cached/users" in url or "/room/" in url for url in kick))
         self.assertEqual(len(emotes.sources("youtube", None)), 3)  # the global ones only
+
+    def test_an_id_stays_an_id_in_an_address(self):
+        self.assertIn("https://7tv.io/v3/users/twitch/7%2F..%3Fa%23", [url for url, _ in emotes.sources("twitch", "7/..?a#")])
+        self.assertEqual(emotes.twitch("../x?", False).url, "https://static-cdn.jtvnw.net/emoticons/v2/..%2Fx%3F/static/dark/2.0")
+        self.assertEqual(emotes.bttv([{"code": "x", "id": "a/b"}], False)["x"].url, "https://cdn.betterttv.net/emote/a%2Fb/2x.png")
 
     def test_7tv_gif_when_animated_else_still(self):
         found = emotes.seventv(SEVEN, True)
@@ -84,6 +90,9 @@ class Pictures(unittest.TestCase):
         self.assertEqual(emotes.picture_size(vp8x), (112, 56))
         jpeg = b"\xff\xd8" + b"\xff\xe0\x00\x04ab" + b"\xff\xc0\x00\x11\x08" + struct.pack(">HH", 30, 40) + b"\0" * 8
         self.assertEqual(emotes.picture_size(jpeg), (40, 30))
+        filled = jpeg[:2] + b"\xff\xff" + jpeg[2:8] + b"\xff" + jpeg[8:]  # a marker may have any number of these before it
+        self.assertEqual(emotes.picture_size(filled), (40, 30))
+        self.assertIsNone(emotes.picture_size(b"\xff\xd8" + b"\xff" * 50))
         self.assertIsNone(emotes.picture_size(b"<html>"))
 
 
@@ -98,7 +107,6 @@ class Loading(unittest.TestCase):
         """As Kodi started anew: nothing in memory, what is on disk stays."""
         emotes.Emotes.LISTS.clear()
         emotes.Emotes.PICTURES.clear()
-        emotes.Emotes.tidied = False
 
     def make(self, which=emotes.ALL, answers=None, pictures=None):
         answers = answers if answers is not None else {}
@@ -189,14 +197,35 @@ class Loading(unittest.TestCase):
 
     def test_what_nobody_used_for_long_goes(self):
         folder = os.path.join(self.state.temp, "e")
-        os.makedirs(folder)
-        old, new = os.path.join(folder, "old.png"), os.path.join(folder, "new.png")
-        for path in (old, new):
-            with open(path, "wb") as f:
-                f.write(PNG)
-        os.utime(old, (1, 1))
-        self.make(emotes.PLATFORM).load_sets()
-        self.assertEqual(os.listdir(folder), ["new.png"])
+        lists = os.path.join(folder, "lists")
+        os.makedirs(lists)
+        for place in (folder, lists):
+            for name in ("old", "new"):
+                with open(os.path.join(place, name), "wb") as f:
+                    f.write(PNG)
+            os.utime(os.path.join(place, "old"), (1, 1))
+        emotes.forget_old(folder)
+        self.assertEqual((sorted(os.listdir(folder)), os.listdir(lists)), (["lists", "new"], ["new"]))
+
+    def test_memory_keeps_what_was_used_last(self):
+        """Kodi runs for weeks on a device that sleeps rather than goes off: a thousand emotes a channel."""
+        with mock.patch.object(emotes, "KEEP_LISTS", 4), mock.patch.object(emotes, "KEEP_PICTURES", 5):
+            for number in range(20):
+                found = self.make()
+                found.user_id = str(number)
+                found.load_sets()
+            self.assertEqual(len(found.LISTS), 4)
+            self.assertIn(("https://7tv.io/v3/users/twitch/19", True), found.LISTS)
+            pictures = {emotes.TWITCH % (n, "default"): PNG for n in range(20)}
+            shown = self.make(emotes.PLATFORM, pictures=pictures)
+            for number in range(20):
+                shown.want([{"text": "Kappa", "emotes": "%d:0-4" % number}])
+                shown.load_pictures()
+                shown.want([{"text": "Kappa", "emotes": "0:0-4"}])
+                shown.kept_picture(emotes.TWITCH % (0, "default"))  # another player shows it again and again
+            self.assertEqual(len(shown.PICTURES), 5)
+            self.assertIn(emotes.TWITCH % (0, "default"), shown.PICTURES)
+            self.assertEqual(len(shown.ready), 20)  # what this chat shows, it has
 
 
 if __name__ == "__main__":

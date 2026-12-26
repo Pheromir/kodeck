@@ -32,19 +32,21 @@ SETTINGS_HELP = 60  # the gap between the list and the help beside it
 SETTINGS_REDRAW = 521  # a clear cover over the settings, hidden for a frame to have them drawn again
 
 # Kodeck's own dropdown (a choice in the settings) and keyboard (an address, a search)
-CHOICE_WIDTH = 460
+CHOICE_WIDTH = 520
 CHOICE_ROW = 72
 CHOICE_PADDING = 8
 CHOICE_MOST = 10  # options the dropdown's list has room for; Kodi doesn't lay a list out again for a new height
 KEY = (96, 80)  # a key of the keyboard
-KEYBOARD = (334, 197, 1252, 686)  # its panel: left, top, width, height
+KEYBOARD = (334, 187, 1252, 706)  # its panel: left, top, width, height
 KEYBOARD_BUTTON_GAP = 14
 # The dialogs' ids stay clear of the window's: Kodi answers the window's Control.HasFocus(id) for the dialog in front
 CHOICE_LIST = 1210
 KEYBOARD_HEADING, KEYBOARD_FIELD = 1111, 1112
-KEYBOARD_KEYS = 1000  # the first key's button; the others follow, key by key (kodeck/entry.KEYS)
-# the buttons under the keys: id, text (Space, Delete, Clear, Cancel, Done)
-KEYBOARD_BUTTONS = ((1101, 30131), (1102, 30132), (1103, 30133), (1104, 30209), (1105, 30134))
+KEYBOARD_KEYS = 1000  # the first key's button; the others follow, key by key (kodeck/entry.keys)
+# the buttons under the keys: id, text (Space, Delete, Clear, Cancel, Done) and width; first the one for capitals and
+# signs, whose text the window sets
+KEYBOARD_BUTTONS = ((1106, None, 112), (1101, 30131, 194), (1102, 30132, 194), (1103, 30133, 194), (1104, 30209, 194),
+                    (1105, 30134, 194))
 # Kodeck's own box for a message or a question, and its list to choose from
 MESSAGE = (920, 360)  # its panel: width and height, in the middle of the screen
 MESSAGE_YES, MESSAGE_NO = 1311, 1312

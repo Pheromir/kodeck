@@ -9,7 +9,7 @@ from . import kodi_stubs
 
 kodi_stubs.install()
 
-from kodeck import gui, items  # noqa: E402
+from kodeck import gui, items, previews, running  # noqa: E402
 from kodeck import layout as L  # noqa: E402
 from kodeck.api import Client  # noqa: E402
 
@@ -108,7 +108,7 @@ class RunningTiles(unittest.TestCase):
         self.window.open_page("settings")
         self.assertEqual(self.window.getProperty("kodeck.focuslive"), "")
         self.window.fill(L.GRID, [items.from_recording(recording(3))])
-        states = gui.States(self.window)
+        states = running.States(self.window)
         for self.window.page in ("channels", "settings"):
             self.assertFalse(self.window.watches_running())
             self.assertEqual(states.pictures(), {})
@@ -239,9 +239,9 @@ class RunningTiles(unittest.TestCase):
         self.assertEqual(set(shown), {"Control.IsVisible(%d)" % L.GRID})
 
     def test_the_looks_go_on_after_an_error(self):
-        self.addCleanup(setattr, gui, "STATES_SECS", gui.STATES_SECS)
-        gui.STATES_SECS = 0
-        states, looks = gui.States(self.window), []
+        self.addCleanup(setattr, running, "STATES_SECS", running.STATES_SECS)
+        running.STATES_SECS = 0
+        states, looks = running.States(self.window), []
 
         def ask():
             looks.append(1)
@@ -370,6 +370,43 @@ class RunningTiles(unittest.TestCase):
         self.window.refresh()
         self.assertEqual((self.window.position(L.ROW_LISTS[1]), self.window.focused_entry()["id"]), (0, 7))
 
+    def test_the_latest_pictures_come_side_by_side(self):
+        """One after another, the last of several would be there half a minute later on a slow network."""
+        def slow(handler):
+            time.sleep(0.25)
+            return 200, b"picture"
+        for n in range(1, 6):
+            self.stub.routes[("GET", "/api/history/%d/thumbnail" % n)] = slow
+        self.stub.routes[("GET", "/api/history/3/thumbnail")] = (404, "none yet")
+        self.window.fill(NOW_ROW, [items.from_recording(recording(n)) for n in range(1, 6)])
+        states = running.States(self.window)
+        self.window.live_pictures[1] = "before.jpg"
+        began = time.monotonic()
+        fetched = states.pictures()
+        self.assertLess(time.monotonic() - began, 0.7)
+        self.assertEqual(sorted(fetched), [1, 2, 4, 5])
+        self.assertEqual((self.window.live_pictures, states.replaced), (fetched, ["before.jpg"]))
+        self.assertEqual(len(set(fetched.values())), 4)
+        states.stopped.set()
+        self.assertEqual(states.pictures(), {})
+
+    def test_a_page_says_so_where_the_answer_isnt_tapedecks(self):
+        """Another server at its address, or a Tapedeck of another time."""
+        self.stub.routes[("GET", "/api/history")] = (200, {"hello": "world"})
+        self.window.open_page("library")
+        self.assertIn("Is the address right", self.window.getProperty("kodeck.empty"))
+        self.assertTrue(self.window.failed)
+        self.assertIn("Traceback", self.kodi.log[-1][1])
+        self.window.refresh()  # behind what it shows: that stays
+        self.assertIn("Is the address right", self.window.getProperty("kodeck.empty"))
+        self.stub.routes[("GET", "/api/history")] = (200, [saved(4), saved(5)])
+        self.window.refresh()
+        self.assertEqual((self.window.getProperty("kodeck.empty"), self.window.getControl(L.GRID).size()), ("", 2))
+        self.stub.routes[("GET", "/api/history")] = (200, [saved(6), {"hello": "world"}])
+        self.window.refresh()
+        self.assertEqual((self.window.getProperty("kodeck.empty"), self.window.getControl(L.GRID).size()), ("", 2))
+        self.assertEqual([e["id"] for e in self.window.entries[L.GRID]], [4, 5])
+
     def test_a_message_has_the_page_to_itself(self):
         # Home couldn't be loaded: its rows of before stood behind the text
         self.window.setFocusId(L.SIDEBAR_LIST)
@@ -426,14 +463,14 @@ class RunningTiles(unittest.TestCase):
         self.assertFalse(self.window.sync_home([], []))  # another page by now
 
     def test_a_page_is_loaded_again_once_the_device_woke_up(self):
-        states, refreshed = gui.States(self.window), []
+        states, refreshed = running.States(self.window), []
         self.window.refresh = refreshed.append
         states.look_after_sleep()
         self.assertEqual(refreshed, [])
         states.looked_at -= 3600  # the clock went on, this thread didn't
         states.look_after_sleep()
         states.look_after_sleep()
-        self.assertEqual(refreshed, [gui.NETWORK_BACK])
+        self.assertEqual(refreshed, [running.NETWORK_BACK])
 
     def test_a_page_that_comes_after_the_window_closed_is_left_alone(self):
         self.window.closing = threading.Event()
@@ -458,7 +495,7 @@ class RunningTiles(unittest.TestCase):
 
     def test_kodis_home_key_ends_the_window(self):
         # Kodi forgets the way back to it: it would go on behind Kodi's home, and ask Tapedeck, one more with each time
-        preview = gui.Preview(self.window)
+        preview = previews.Preview(self.window)
         preview.start()
         self.addCleanup(preview.stopped.set)
         self.kodi.window_id = 10004  # Kodi's settings, say: Back leads from there to it
@@ -468,7 +505,7 @@ class RunningTiles(unittest.TestCase):
         self.assertTrue(self.window.closed.wait(4))
 
     def test_a_window_that_ends_late_leaves_the_next_ones_pictures(self):
-        first, second = gui.States(self.window), gui.States(self.window)
+        first, second = running.States(self.window), running.States(self.window)
         for states in (first, second):
             states.start()
             self.addCleanup(states.stopped.set)
@@ -483,7 +520,7 @@ class RunningTiles(unittest.TestCase):
         self.assertTrue(os.path.exists(path))
 
     def test_the_latest_pictures_are_fetched_to_local_files(self):
-        states = gui.States(self.window)
+        states = running.States(self.window)
         states.folder = tempfile.mkdtemp(prefix="kodeck-live-")
         first = states.pictures()
         self.assertEqual(sorted(first), [1, 2])

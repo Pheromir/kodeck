@@ -1,4 +1,6 @@
+import glob
 import os
+import re
 import struct
 import tempfile
 import unittest
@@ -79,7 +81,7 @@ class FontTest(unittest.TestCase):
         self.assertEqual([font.has(c) for c in (0x400, 0x401, 0x402, 0x403)], [True, False, True, False])
 
     def test_a_file_that_is_no_font(self):
-        with self.assertRaises(Exception):
+        with self.assertRaises((KeyError, struct.error)):
             fonts.Font(b"not a font at all, but long enough to be read as one")
 
     def test_fontset(self):
@@ -90,6 +92,17 @@ class FontTest(unittest.TestCase):
         self.assertEqual(fonts.fontset(text, "Arial"), {"font13": ("arial.ttf", 28.0, 1.0)})
         default = fonts.fontset(text, "Gone")  # a fontset the skin doesn't have: its first
         self.assertEqual(default, {"font13": ("a.ttf", 30.0, 1.0), "font45_title": ("b.ttf", 45.0, 1.1)})
+
+
+class WindowsFonts(unittest.TestCase):
+    def test_kodeck_knows_each_the_windows_name(self):
+        """What the skin's font lacks is left out of a text by what these tell, and a name some skins don't have is drawn
+        much smaller."""
+        used = set()
+        for path in glob.glob(os.path.join(kodi_stubs.PLUGIN, "resources", "skins", "default", "1080i", "*.xml")):
+            with open(path, encoding="utf-8") as f:
+                used |= set(re.findall("<font>([^<]*)</font>", f.read()))
+        self.assertEqual(used - set(kodi.SkinText.NAMES), set())
 
 
 class PlainTest(unittest.TestCase):

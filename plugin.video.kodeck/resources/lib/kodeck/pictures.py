@@ -1,19 +1,26 @@
-"""Tapedeck's pictures (thumbnails, channels' pictures) as local files. Kodi keeps the address of every picture it loads
-in its database and hands it out through its remote interface, and the address it would need for these has the device's
-token in it: so Kodeck fetches them itself, and Kodi gets to see the file only. Nothing here imports Kodi."""
+"""Pictures (thumbnails, channels' pictures) as local files. Kodi keeps the address of every picture it loads in its
+database and hands it out through its remote interface: that of one of Tapedeck's would have the device's token in it,
+that of a channel's at its platform tells what is watched here. So Kodeck fetches them itself, and Kodi gets to see the
+file only. Nothing here imports Kodi."""
 
 import os
 import queue
 import threading
 import time
 
-from . import files
+from . import files, public
 from .api import ApiError, Unreachable
 
 THREADS = 4
 TIMEOUT = 10
 KEEP_FOR = 30 * files.DAY  # how long a picture nobody looked at is kept
 LIVE = "live"  # the folder for running recordings' pictures, each good for a minute: kept for a day
+
+
+class Fetch(threading.Event):
+    """A picture on its way, for all who want it."""
+
+    found = None
 
 
 class Pictures:
@@ -25,28 +32,46 @@ class Pictures:
         self.wanted = queue.Queue()
         self.page = 0  # counts the pages: what an earlier one still wanted is left out
         self.threads = []
+        self.under_way = {}  # address: its Fetch
         self.stopped = False
         self.lock = threading.Lock()
 
     def here(self, client, address, live=False):
-        """What Kodi can show at once: the local file, or a platform's own address, which needs no token; None for a
-        picture of Tapedeck's that isn't here."""
-        if not address.startswith(client.base + "/"):
-            return address
+        """The local file, which Kodi can show at once; None for a picture that isn't here."""
         return files.kept(self.place(live), address)
 
     def place(self, live):
         return os.path.join(self.folder, LIVE) if live else self.folder
 
     def fetch(self, client, address, live=False, timeout=TIMEOUT):
-        """The picture as `here` gives it, fetched first where it has to be; None when it can't be had."""
-        found = self.here(client, address, live)
-        if found is None:
-            try:
-                found = files.keep(self.place(live), address, client.picture(address, timeout))
-            except (ApiError, Unreachable, OSError, ValueError):
-                return None
-        return found
+        """The picture as `here` gives it, fetched first where it has to be; None when it can't be had. One that is on
+        its way already is waited for: the home page has a recording in two of its rows, and on Windows Kodi can't read
+        a file while it is written a second time."""
+        with self.lock:
+            fetch = self.under_way.get(address)
+            first = fetch is None
+            if first:
+                fetch = self.under_way[address] = Fetch()
+        if not first:
+            fetch.wait(timeout)
+            return fetch.found
+        try:
+            fetch.found = self.here(client, address, live) or self.get(client, address, live, timeout)
+            return fetch.found
+        finally:
+            with self.lock:
+                del self.under_way[address]
+            fetch.set()
+
+    def get(self, client, address, live, timeout):
+        try:
+            if address.startswith(client.base + "/"):
+                data = client.picture(address, timeout)
+            else:
+                data = public.fetch(address, "image/*", public.PICTURE)
+            return files.keep(self.place(live), address, data)
+        except (ApiError, Unreachable, OSError, ValueError):
+            return None
 
     def show(self, client, address, put, lasting=False, live=False):
         """Calls `put(path)` with the picture: now when it is here, else from a thread once it was fetched, unless

@@ -5,6 +5,8 @@ Run after changing either; the XML files are committed as written here.
 
 import sys
 from pathlib import Path
+from xml.etree import ElementTree
+from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin.video.kodeck"
@@ -35,18 +37,18 @@ def s(string_id):
 def image(left, top, width, height, texture, color=None, extra=""):
     diffuse = ' colordiffuse="%s"' % color if color else ""
     return ('<control type="image"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
-            '<texture%s>%s</texture>%s</control>' % (left, top, width, height, diffuse, texture, extra))
+            '<texture%s>%s</texture>%s</control>' % (left, top, width, height, diffuse, escape(texture), extra))
 
 
 def label(left, top, width, height, text, font, color=TEXT, extra="", control_id=None):
     ident = ' id="%d"' % control_id if control_id else ""
     return ('<control type="label"%s><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
             '<font>%s</font><textcolor>%s</textcolor><label>%s</label>%s</control>'
-            % (ident, left, top, width, height, font, color, text, extra))
+            % (ident, left, top, width, height, font, color, escape(text), extra))
 
 
 def visible(condition):
-    return "<visible>%s</visible>" % condition
+    return "<visible>%s</visible>" % escape(condition)
 
 
 def slides(name, *steps):
@@ -803,18 +805,22 @@ def choice_window():
     ])
 
 
+def nearest(middle, controls):
+    """The id of the one of `controls` (id, middle) over or under a place."""
+    return min(controls, key=lambda control: abs(control[1] - middle))[0]
+
+
 def keyboard_window():
-    """Kodeck's keyboard (kodeck/pickers.py): a heading, the text typed so far, the keys of kodeck/entry.py and a row
-    of buttons under them. Every key is a button of its own, with its way to each side written here, so that Kodi
-    moves the focus itself: down from the last row to the button under the key, up from a button to the key over it."""
+    """Kodeck's keyboard (kodeck/pickers.py): a heading, the text field, the keys of kodeck/entry.py and a row of buttons
+    under them. Every key is a button of its own, with its way to each side written here, so that Kodi moves the focus
+    itself: up from the first row to the field, down from the last one to the button under the key, up from a button to
+    the key over it."""
     left, top, width, height = L.KEYBOARD
     inner = width - 100
     key_w, key_h = L.KEY
-    columns, rows = entry.COLUMNS, len(entry.KEY_ROWS)
-    keys_top = 216
+    columns, rows = entry.COLUMNS, entry.ROWS
+    keys_top = 236
     bar_top = keys_top + rows * key_h + 24
-    ids = [control_id for control_id, _ in L.KEYBOARD_BUTTONS]
-    button_w = (inner - (len(ids) - 1) * L.KEYBOARD_BUTTON_GAP) // len(ids)
 
     def button(control_id, x, y, w, h, text, ways):
         return ('<control type="button" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
@@ -824,40 +830,51 @@ def keyboard_window():
                 '</control>' % (control_id, x, y, w, h, TEXT, TEXT, ACCENT, text,
                                 "".join("<%s>%d</%s>" % (way, target, way) for way, target in ways if target)))
 
+    bar, x = [], 50  # (id, its text, left, width)
+    for control_id, string_id, button_w in L.KEYBOARD_BUTTONS:
+        bar.append((control_id, s(string_id) if string_id else "$INFO[Window.Property(kodeck.layer)]", x, button_w))
+        x += button_w + L.KEYBOARD_BUTTON_GAP
+    middles = [(control_id, x + button_w / 2) for control_id, _, x, button_w in bar]
+    last_row = [(L.KEYBOARD_KEYS + (rows - 1) * columns + column, 50 + (column + 0.5) * key_w) for column in range(columns)]
+
     controls = []
-    for index, key in enumerate(entry.KEYS):
+    for index in range(rows * columns):
         row, column = divmod(index, columns)
         key_id = L.KEYBOARD_KEYS + index
         ways = [("onleft", key_id - 1 if column else None), ("onright", key_id + 1 if column < columns - 1 else None),
-                ("onup", key_id - columns if row else None),
-                ("ondown", key_id + columns if row < rows - 1 else ids[entry.button_under(column, len(ids))])]
-        # Kodi takes a number for the id of one of its texts
-        text = "[COLOR %s]%s[/COLOR]" % (TEXT, key) if key.isdigit() else key
+                ("onup", key_id - columns if row else L.KEYBOARD_FIELD),
+                ("ondown", key_id + columns if row < rows - 1 else nearest(50 + (column + 0.5) * key_w, middles))]
         controls.append(button(key_id, 50 + column * key_w + 4, keys_top + row * key_h + 4, key_w - 8, key_h - 8,
-                               text, ways))
-    for index, (control_id, string_id) in enumerate(L.KEYBOARD_BUTTONS):
-        over = L.KEYBOARD_KEYS + (rows - 1) * columns + entry.column_over(index, len(ids))
-        ways = [("onleft", ids[index - 1] if index else None), ("onright", ids[index + 1] if index < len(ids) - 1 else None),
-                ("onup", over)]
-        controls.append(button(control_id, 50 + index * (button_w + L.KEYBOARD_BUTTON_GAP), bar_top, button_w, 76,
-                               s(string_id), ways))
+                               "$INFO[Window.Property(kodeck.key.%d)]" % index, ways))
+    for index, (control_id, text, x, button_w) in enumerate(bar):
+        ways = [("onleft", bar[index - 1][0] if index else None), ("onright", bar[index + 1][0] if index < len(bar) - 1 else None),
+                ("onup", nearest(x + button_w / 2, last_row))]
+        controls.append(button(control_id, x, bar_top, button_w, 76, text, ways))
+    in_field = visible("Control.HasFocus(%d)" % L.KEYBOARD_FIELD)
     return dialog(L.KEYBOARD_KEYS, [
         image(0, 0, 1920, 1080, "kodeck-white.png", "C0000000"),
         '<control type="group"><left>%d</left><top>%d</top>' % (left, top),
         pill(0, 0, width, height, "FF1C1D21"),
         label(50, 36, inner, 50, "", "font30_title", TEXT, control_id=L.KEYBOARD_HEADING),
-        pill(50, 106, inner, 80, "FF111215"),
-        label(78, 106, inner - 56, 80, "", "font13", TEXT, "<aligny>center</aligny>", L.KEYBOARD_FIELD),
+        pill(46, 102, inner + 8, 88, ACCENT, in_field),
+        '<control type="edit" id="%d"><left>50</left><top>106</top><width>%d</width><height>80</height>'
+        '<font>font13</font><textcolor>%s</textcolor><focusedcolor>%s</focusedcolor><textoffsetx>28</textoffsetx>'
+        '<aligny>center</aligny><texturefocus border="20" colordiffuse="FF111215">kodeck-pill.png</texturefocus>'
+        '<texturenofocus border="20" colordiffuse="FF111215">kodeck-pill.png</texturenofocus><label></label>'
+        '<ondown>%d</ondown></control>' % (L.KEYBOARD_FIELD, inner, TEXT, TEXT, L.KEYBOARD_KEYS),
+        label(78, 194, inner - 56, 32, s(30142), "font10", MUTED, "<aligny>center</aligny>" + in_field),
         *controls,
-        # a clear cover over the text, hidden for a frame after a key so that Kodi draws it again (see
-        # kodi.redraw)
-        image(50, 106, inner, 80, "kodeck-white.png", "00FFFFFF", REDRAWN),
+        # a clear cover over all of it, hidden for a frame after a key so that Kodi draws the text and the keys again
+        # (see kodi.redraw)
+        image(0, 0, width, height, "kodeck-white.png", "00FFFFFF", REDRAWN),
         '</control>',
     ])
 
 
 def link_window():
-    """Linking the device (kodeck/link.py): the code and the address to confirm it at, and both as a QR code."""
+    """Linking the device (kodeck/link.py): the code and the address to confirm it at, and both as a QR code, whose
+    place stays empty until it is there."""
+    here = visible("!String.IsEmpty(Window.Property(kodeck.qr))")
     return dialog(L.LINK_CANCEL, [
         image(0, 0, 1920, 1080, "kodeck-white.png", "C0000000"),
         '<control type="group"><left>310</left><top>230</top>',
@@ -866,22 +883,25 @@ def link_window():
         label(60, 140, 700, 40, s(30201), "font13", LINK_TEXT),
         label(60, 185, 740, 50, "", "font30_title", "FFC4B5FD", control_id=L.LINK_ADDRESS),
         label(60, 260, 700, 40, s(30202), "font13", LINK_TEXT),
-        label(60, 305, 700, 90, "", "font45", TEXT, control_id=L.LINK_CODE),
+        label(60, 305, 700, 90, "", "font45_title", TEXT, control_id=L.LINK_CODE),
         label(60, 430, 740, 40, "", "font12", LINK_TEXT, control_id=L.LINK_STATUS),
         pill_button(L.LINK_NEW_CODE, 344, 506, 260, 68, s(30208),
                     "<onleft>%d</onleft>%s" % (L.LINK_CANCEL, visible("!String.IsEmpty(Window.Property(kodeck.expired))"))),
         pill_button(L.LINK_CANCEL, 60, 506, 260, 68, s(30209), "<onright>%d</onright>" % L.LINK_NEW_CODE),
         # twice, as Kodi draws a dialog's pictures a little see-through: the code needs its white
-        pill(840, 60, 420, 420, TEXT) * 2,
+        pill(840, 60, 420, 420, TEXT, here) * 2,
         image(856, 76, 388, 388, "$INFO[Window.Property(kodeck.qr)]", extra="<aspectratio>keep</aspectratio>"),
-        label(840, 500, 420, 40, s(30203), "font12", LINK_TEXT, "<align>center</align>"),
+        label(840, 500, 420, 40, s(30203), "font12", LINK_TEXT, "<align>center</align>" + here),
         '</control>',
     ])
 
 
-if __name__ == "__main__":
-    out = PLUGIN / "resources" / "skins" / "default" / "1080i"
-    for name, xml in (
+OUT = PLUGIN / "resources" / "skins" / "default" / "1080i"
+
+
+def windows():
+    """Each window's XML by its file's name."""
+    return {"script-kodeck-%s.xml" % name: xml for name, xml in (
         ("main", main_window()),
         ("detail", detail_window()),
         ("osd", osd_window(False)),
@@ -891,5 +911,12 @@ if __name__ == "__main__":
         ("link", link_window()),
         ("message", message_window()),
         ("chooser", chooser_window()),
-    ):
-        (out / ("script-kodeck-%s.xml" % name)).write_bytes(xml.encode("utf-8"))  # LF as it is, on Windows too
+    )}
+
+
+if __name__ == "__main__":
+    written = windows()
+    for xml in written.values():
+        ElementTree.fromstring(xml.encode("utf-8"))  # what is wrong with one is told here: Kodi only shows nothing
+    for name, xml in written.items():
+        (OUT / name).write_bytes(xml.encode("utf-8"))  # LF as it is, on Windows too

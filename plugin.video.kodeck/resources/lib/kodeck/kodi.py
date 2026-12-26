@@ -24,7 +24,7 @@ VERSION = ADDON.getAddonInfo("version")
 USER_AGENT = "Kodeck/" + VERSION
 PLAYING = "kodeck.playing"  # home window property: what the plugin just started, for the service
 PLAY_FAILED = "kodeck.failed"  # home window property: the plugin didn't get what is to play; for the player waiting for it
-PROXY = "kodeck.proxy"  # home window property: the address the service serves what plays at
+PROXY = "kodeck.proxy"  # home window property: the port the service serves what plays at (see note_service)
 
 # The keys the windows ask for, by Kodi's action ids
 BACK = (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK)
@@ -154,21 +154,66 @@ def forget_token():
     set_setting("token_server", "")
 
 
-_client = {"settings": None, "client": None}
+_client = {"settings": None, "client": None, "looked": 0.0}
+_client_lock = threading.Lock()
 
 
-def client():
-    """The client for the settings there are; the same one until they change, as it keeps its connections."""
-    now = _settings()
-    wanted = (now.getSetting("server_url"), token(now), now.getSettingBool("verify_tls"))
-    if _client["settings"] != wanted:
-        _client.update(settings=wanted, client=api.Client(*wanted, user_agent=USER_AGENT))
-    return _client["client"]
+def client(max_age=0.0):
+    """The client for the settings there are; the same one until they change, as it keeps its connections. With `max_age`
+    for the settings of so many seconds ago: Kodi reads them from its files each time."""
+    with _client_lock:
+        if _client["client"] is None or time.monotonic() - _client["looked"] >= max_age:
+            now = _settings()
+            wanted = (now.getSetting("server_url"), token(now), now.getSettingBool("verify_tls"))
+            if _client["settings"] != wanted:
+                _client.update(settings=wanted, client=api.Client(*wanted, user_agent=USER_AGENT))
+            _client["looked"] = time.monotonic()
+        return _client["client"]
 
 
 def unlinked_client():
     """One without the device's token, for linking it anew."""
     return api.Client(setting("server_url"), None, setting_bool("verify_tls"), USER_AGENT)
+
+
+def secret_file():
+    return xbmcvfs.translatePath("special://profile/addon_data/%s/service" % ID)
+
+
+def note_service(port, secret):
+    """Leaves where the service serves what plays for the plugin and the windows. Kodi's remote interface tells what is on
+    a window: there is the port only, and the secret in the address is in a file, beside the settings with the token."""
+    path = secret_file()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="ascii") as f:
+        f.write("%d %s" % (port, secret))
+    home().setProperty(PROXY, str(port))
+
+
+def service_address(within=0.0):
+    """Where the service serves what plays, once it does `within` seconds; "" while it doesn't."""
+    until = time.monotonic() + within
+    while True:
+        port = home().getProperty(PROXY)
+        if port:
+            try:
+                with open(secret_file(), encoding="ascii") as f:
+                    kept_port, secret = f.read().split()
+                if kept_port == port:
+                    return "http://127.0.0.1:%s/%s" % (port, secret)
+            except (OSError, ValueError):
+                pass  # it is just being written
+        if time.monotonic() >= until or xbmc.Monitor().waitForAbort(0.1):
+            return ""
+
+
+def forget_service():
+    """What no longer answers must not be asked to play."""
+    home().clearProperty(PROXY)
+    try:
+        os.remove(secret_file())
+    except OSError:
+        pass
 
 
 HANDED_OVER = "kodeck.entry"  # home window property: a recording's `/history/{id}`, for who needs it next
@@ -226,6 +271,12 @@ def log(message, level=xbmc.LOGINFO):
     xbmc.log("[%s] %s" % (ID, message), level)
 
 
+def failed(what, error, level=xbmc.LOGERROR):
+    """Logs that something failed; an error nobody foresaw with the place it came from, while it is handled."""
+    foreseen = isinstance(error, (api.ApiError, api.Unreachable))
+    log("%s failed: %s" % (what, error if foreseen else traceback.format_exc()), level)
+
+
 class Errors:
     """Logs what goes wrong in a thread that has to go on; an error that comes with every look only now and then."""
 
@@ -237,7 +288,8 @@ class Errors:
     def note(self, text=None):
         """`text`, else the error that is being handled."""
         text, now = text or traceback.format_exc(), time.monotonic()
-        if now - self.logged.get(text, -self.EVERY) >= self.EVERY:
+        self.logged = {known: at for known, at in self.logged.items() if now - at < self.EVERY}
+        if text not in self.logged:
             self.logged[text] = now
             log("%s: %s" % (self.name, text), xbmc.LOGERROR)
 
@@ -247,6 +299,7 @@ TOAST_FOR = 5.0  # seconds
 TOASTING = " | ".join("Window.IsVisible(script-kodeck-%s.xml)" % name for name in ("main", "osd", "theater", "detail"))
 own_toasts = False  # whether Kodeck's window is about to open, and shows what is told meanwhile
 _toast = {"timer": None}
+_toast_lock = threading.Lock()  # any thread may tell something
 
 
 def notify(message, error=False):
@@ -257,28 +310,31 @@ def notify(message, error=False):
         xbmcgui.Dialog().notification("Kodeck", message, icon, int(TOAST_FOR * 1000), False)
         return
     window, number = home(), uuid.uuid4().hex
-    window.setProperty(TOAST + ".id", number)
-    window.setProperty(TOAST + ".error", "true" if error else "")
-    window.setProperty(TOAST + ".long", "true" if len(message) > L.TOAST_SHORT else "")
-    window.setProperty(TOAST, message)
-    if _toast["timer"] is not None:
-        _toast["timer"].cancel()
 
     def over():
         # the player's service and the window each have their own: one tells nothing of the other's away
         if home().getProperty(TOAST + ".id") == number:
             home().clearProperty(TOAST)
-    _toast["timer"] = threading.Timer(TOAST_FOR, over)
-    _toast["timer"].daemon = True
-    _toast["timer"].start()
+    timer = threading.Timer(TOAST_FOR, over)
+    timer.daemon = True
+    with _toast_lock:
+        window.setProperty(TOAST + ".id", number)
+        window.setProperty(TOAST + ".error", "true" if error else "")
+        window.setProperty(TOAST + ".long", "true" if len(message) > L.TOAST_SHORT else "")
+        window.setProperty(TOAST, message)
+        if _toast["timer"] is not None:
+            _toast["timer"].cancel()
+        _toast["timer"] = timer
+        timer.start()
 
 
 def clear_toast():
     """Takes the note away as Kodeck's window closes: Kodi waits for the add-on's threads."""
-    if _toast["timer"] is not None:
-        _toast["timer"].cancel()
-        _toast["timer"] = None
-        home().clearProperty(TOAST)
+    with _toast_lock:
+        if _toast["timer"] is not None:
+            _toast["timer"].cancel()
+            _toast["timer"] = None
+            home().clearProperty(TOAST)
 
 
 def temp_dir():
@@ -368,10 +424,13 @@ if TEXT.files:
 
 
 def explain(error):
+    """What an error means to the viewer."""
     if isinstance(error, api.Unreachable):
         return t(30300) % error
     if isinstance(error, api.Unauthorized):
         return t(30302)
     if isinstance(error, api.Forbidden):
         return t(30301)
-    return t(30303) % error.message
+    if isinstance(error, api.ApiError):
+        return t(30303) % error.message
+    return t(30305)  # an answer that isn't as Tapedeck's are

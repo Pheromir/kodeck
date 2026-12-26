@@ -18,7 +18,7 @@ a seek across a discontinuity brings Kodi down. So there are:
   going back to an earlier part.
 - stream: as Tapedeck has it, for Kodi's own HLS reader where inputstream.adaptive is missing.
 
-It is there for this Kodi only: the address has a secret no other program on the machine knows, and a request must name
+It is there for this Kodi only: the address has a secret no other program on the machine is told, and a request must name
 127.0.0.1 as its host, so a web page can't reach it through a name that resolves there. Nothing here imports Kodi."""
 
 import http.client
@@ -41,6 +41,7 @@ TYPES.update(media="video/mp4", segment="video/mp2t", ahead="text/plain")
 FROM = re.compile(r"bytes=(\d+)-")  # a request for all from there on, as Kodi's are
 PASSED_ON = ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag")
 CHUNK = 1 << 17  # bytes passed on at a time
+KEPT = 8  # running recordings whose playlists' state is kept in mind: one plays at a time
 
 
 def duration(line):
@@ -54,12 +55,14 @@ def duration(line):
 def rewrite(text, base, local, form):
     """`(playlist, last_part)`: Tapedeck's playlist in one of the three forms, and where its last part begins in the
     video, in seconds. The addresses below `base` (the recording's at Tapedeck) become the same below `local` (the
-    service's), both ending in `/`; others stay."""
+    service's), both ending in `/`; ValueError for any other, as Kodi would ask whoever it names."""
     def served(address):
         if PLAIN.fullmatch(address):
             return local + address  # as most are, thousands of them in a long recording's
         whole = urljoin(base, address)
-        return local + whole[len(base):] if whole.startswith(base) else whole
+        if not whole.startswith(base):
+            raise ValueError("the playlist leads elsewhere: %s" % whole[:200])
+        return local + whole[len(base):]
 
     out, position, last_part, ended = [], 0.0, 0.0, False
     for line in text.splitlines():
@@ -90,8 +93,10 @@ def playlist_length(playlist):
 
 
 def stays_below(path):
-    """Whether a segment's path leads nowhere but further down from its recording."""
-    return all(part not in ("", ".", "..") for part in unquote(path).replace("\\", "/").split("/"))
+    """Whether a segment's path leads nowhere but further down from its recording, also where a proxy before Tapedeck
+    decodes it once more."""
+    plain = unquote(path)
+    return unquote(plain) == plain and all(part not in ("", ".", "..") for part in plain.replace("\\", "/").split("/"))
 
 
 class Server(ThreadingHTTPServer):
@@ -243,6 +248,7 @@ class Proxy:
         self.length = {}  # how long each recording's playlist is, in seconds of the video
         self.grown_at = {}  # when it last grew (clock)
         self.ended = set()  # recordings whose playlist has its end: nothing more will come
+        self.lock = threading.Lock()  # for changing these four: each request has a thread of its own
         self.server = Server(("127.0.0.1", 0), type("ProxyHandler", (Handler,), {"proxy": self}))
         self.port = self.server.server_address[1]
         self.hosts = ("127.0.0.1:%d" % self.port, "localhost:%d" % self.port)
@@ -252,11 +258,22 @@ class Proxy:
     def playlist(self, form, history_id):
         text = self.fetch(history_id)
         playlist, last_part = rewrite(text, self.base(history_id), "%s/segment/%d/" % (self.address, history_id), form)
-        self.last_part[history_id] = last_part
-        self.note_length(history_id, playlist_length(playlist))
-        if "#EXT-X-ENDLIST" in text:
-            self.ended.add(history_id)
+        length = playlist_length(playlist)
+        with self.lock:
+            if history_id not in self.length:
+                self.forget_others()
+            self.last_part[history_id] = last_part
+            self.note_length(history_id, length)
+            if "#EXT-X-ENDLIST" in text:
+                self.ended.add(history_id)
         return playlist
+
+    def forget_others(self):
+        """Makes room for one more recording: a Kodi that runs for weeks plays many."""
+        for known in (self.last_part, self.length, self.grown_at):
+            while len(known) >= KEPT:
+                del known[next(iter(known))]
+        self.ended.intersection_update(self.length)
 
     def note_length(self, history_id, length):
         if length > self.length.get(history_id, -1.0):

@@ -65,6 +65,12 @@
           <visible>false</visible>
           <control type="edit" format="string"/>
         </setting>
+        <setting id="keys_on_screen" type="boolean">
+          <level>4</level>
+          <default>false</default>
+          <visible>false</visible>
+          <control type="toggle"/>
+        </setting>
         <setting id="token_server" type="string">
           <level>4</level>
           <default/>

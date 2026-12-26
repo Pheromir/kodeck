@@ -8,7 +8,7 @@ from . import kodi_stubs
 kodi_stubs.install()
 
 from kodeck import layout as L  # noqa: E402
-from kodeck import chatview, live, osd, progress, timeline  # noqa: E402
+from kodeck import chatview, live, osd, progress, session, timeline  # noqa: E402
 from kodeck.api import Client  # noqa: E402
 
 from .stub_server import StubServer  # noqa: E402
@@ -346,7 +346,7 @@ class LiveTest(unittest.TestCase):
         self.addCleanup(self.stub.close)
         self.kodi.settings.update(server_url=self.stub.base, token="tok")
         self.kodi.player.update(time=3500.0, total=3590.0)
-        self.kodi.window[osd.kodi.PROXY] = "http://127.0.0.1:18999/s3cret"
+        osd.kodi.note_service(18999, "s3cret")
         self.kodi.conditions["System.AddonIsEnabled(inputstream.adaptive)"] = True
         osd.xbmc.Player.playing_file = "http://127.0.0.1:18999/s3cret/live/7.m3u8"
         self.addCleanup(setattr, osd.xbmc.Player, "playing_file", "")
@@ -401,7 +401,7 @@ class LiveTest(unittest.TestCase):
             self.assertNotEqual(dialog.getProperty("kodeck.position"), "33:20")
             if told:
                 self.kodi.window[osd.kodi.PLAY_FAILED] = "1"  # as the plugin says that didn't get what plays
-            self.assertTrue(wait_for(lambda: dialog.getProperty("kodeck.position") == "33:20"), told)
+            self.assertTrue(wait_for(lambda at=dialog: at.getProperty("kodeck.position") == "33:20"), told)
             dialog.seek(2500)
             self.assertEqual(self.kodi.player["seeks"][-1], 2500)
             self.kodi.player.update(time=3500.0, seeks=[])
@@ -505,7 +505,7 @@ class LiveTest(unittest.TestCase):
 
     def test_no_pause_while_it_grows(self):
         self.kodi.player.update(time=3586.0)
-        dialog = self.open()
+        self.open()
         time.sleep(0.8)
         self.assertFalse(self.kodi.player["paused"])
 
@@ -564,7 +564,7 @@ class ServiceTest(unittest.TestCase):
 
     def start(self, live=False):
         tracker = progress.Tracker()
-        tracker.playing_file = self.stub.base + "/api/history/7/media"
+        tracker.playing_file = "http://127.0.0.1:18999/s3cret/media/7.mp4"
         self.kodi.window[progress.kodi.PLAYING] = json.dumps({"id": 7, "live": live})
         tracker.onAVStarted()
         self.addCleanup(tracker.close_controls)
@@ -591,8 +591,8 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(self.kodi.dialog.heat, HEAT)
 
     def test_asks_for_the_fullscreen_video_when_kodi_doesnt_show_it(self):
-        osd.Session.ASK_FOR_VIDEO = 0.2
-        self.addCleanup(setattr, osd.Session, "ASK_FOR_VIDEO", 2)
+        session.Session.ASK_FOR_VIDEO = 0.2
+        self.addCleanup(setattr, session.Session, "ASK_FOR_VIDEO", 2)
         self.start()
         self.assertTrue(wait_for(lambda: "ActivateWindow(fullscreenvideo)" in self.kodi.builtins))
 

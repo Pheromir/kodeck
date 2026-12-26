@@ -1,8 +1,8 @@
 """Emotes in the player's chat, as Tapedeck's web app shows them: the platforms' own (Twitch's by their place in a
-message, YouTube's custom emoji by name) and, where wanted, the third-party ones a channel has on 7TV, BetterTTV and
-FrankerFaceZ (Twitch; 7TV for Kick too), by name. Their pictures are fetched once and kept in a folder: GIFs for
-animated ones, since Kodi plays animated GIFs but neither animated WebP nor APNG, and still pictures where animation
-is off. Nothing here imports Kodi: fetching is handed in."""
+message, YouTube's custom emoji and Kick's emotes by name) and, where wanted, the third-party ones a channel has on
+7TV, BetterTTV and FrankerFaceZ (Twitch; 7TV for Kick too), by name. Their pictures are fetched once and kept in a
+folder: GIFs for animated ones, since Kodi plays animated GIFs but neither animated WebP nor APNG, and still pictures
+where animation is off. Nothing here imports Kodi: fetching is handed in."""
 
 import json
 import os
@@ -10,6 +10,7 @@ import re
 import struct
 import threading
 import time
+from urllib.parse import quote
 
 from .files import EXTENSIONS, extension, file_name, tidy, used, write
 from .items import KODI_TAGS
@@ -18,6 +19,8 @@ ALL, PLATFORM, OFF = "all", "platform", "off"  # the setting chat_emotes: which 
 SETS_FOR = 6 * 3600  # seconds a channel's third-party emotes are kept before they are asked for again
 FAILED_AGAIN = 600  # seconds before a list that failed (a service down) is asked for again
 KEEP_FOR = 30 * 86400  # seconds a picture or list nobody used is kept on disk
+KEEP_LISTS = 30  # lists kept in memory, those used last: a big channel's takes a quarter of a megabyte
+KEEP_PICTURES = 2000  # pictures' paths and sizes kept in memory, half a megabyte
 TWITCH = "https://static-cdn.jtvnw.net/emoticons/v2/%s/%s/dark/2.0"
 WORDS = re.compile(r"(\s+|:[\w-]+:)")  # YouTube's emoji can follow each other without a blank (":a::b:")
 
@@ -53,6 +56,7 @@ def sources(platform, user_id):
     win a name both have, 7TV's last."""
     found = [("https://api.frankerfacez.com/v1/set/global", ffz), ("https://api.betterttv.net/3/cached/emotes/global", bttv),
              ("https://7tv.io/v3/emote-sets/global", seventv)]
+    user_id = quote(str(user_id or ""), safe="")
     if user_id and platform == "twitch":
         found += [("https://api.frankerfacez.com/v1/room/id/%s" % user_id, ffz),
                   ("https://api.betterttv.net/3/cached/users/twitch/%s" % user_id, bttv)]
@@ -88,7 +92,7 @@ def bttv(answer, animated):
     for item in listed:
         if item.get("code") and item.get("id"):
             suffix = "" if item.get("animated") and animated else ".png"
-            emotes[item["code"]] = Emote("https://cdn.betterttv.net/emote/%s/2x%s" % (item["id"], suffix))
+            emotes[item["code"]] = Emote("https://cdn.betterttv.net/emote/%s/2x%s" % (quote(str(item["id"]), safe=""), suffix))
     return emotes
 
 
@@ -106,13 +110,13 @@ def ffz(answer, animated):
 
 
 def twitch(emote_id, animated):
-    return Emote(TWITCH % (emote_id, "default" if animated else "static"))
+    return Emote(TWITCH % (quote(emote_id, safe=""), "default" if animated else "static"))
 
 
 def pieces(message, named, animated):
     """The message's text in pieces: `(text, None)` for words and blanks, `(name, Emote)` for an emote; Twitch's own by
-    the places its `emotes` tag gives ("id:0-4,6-10/id:…", in code points), YouTube's by its `emoji`, others by
-    `named` (a name's Emote)."""
+    the places its `emotes` tag gives ("id:0-4,6-10/id:…", in code points), YouTube's and Kick's by its `emoji`, others
+    by `named` (a name's Emote)."""
     chars = list(message.get("text") or "")
     places = []
     for group in (message.get("emotes") or "").split("/"):
@@ -165,12 +169,29 @@ def picture_size(data):
         while at + 9 < len(data):
             if data[at] != 0xFF:
                 return None
+            if data[at + 1] == 0xFF:
+                at += 1  # a marker may have any number of these before it
+                continue
             marker, length = data[at + 1], struct.unpack(">H", data[at + 2:at + 4])[0]
             if marker in (0xC0, 0xC1, 0xC2):
                 height, width = struct.unpack(">HH", data[at + 5:at + 9])
                 return width, height
             at += 2 + length
     return None
+
+
+def remember(known, key, value, most):
+    """Keeps `value` in a dict of what was used last, `most` of them."""
+    known.pop(key, None)
+    known[key] = value
+    while len(known) > most:
+        del known[next(iter(known))]
+
+
+def forget_old(folder):
+    """Removes the pictures and lists nobody used for KEEP_FOR."""
+    for place in (folder, os.path.join(folder, "lists")):
+        tidy(place, KEEP_FOR)
 
 
 class Emotes:
@@ -180,12 +201,12 @@ class Emotes:
 
     What was fetched once is kept on disk, so that another recording, or Kodi started anew, asks the services only
     for what it hasn't got: a picture for good (its address names its version), a channel's lists for SETS_FOR.
-    What nobody used for KEEP_FOR goes."""
+    What nobody used for KEEP_FOR goes (see forget_old)."""
 
-    LISTS = {}  # (url, animated): (when, emotes, whether it came), for every player while Kodi runs
-    PICTURES = {}  # url: (path, width, height), the same
+    # for every player while Kodi runs, the one used last at the end (see remember)
+    LISTS = {}  # (url, animated): (when, emotes, whether it came)
+    PICTURES = {}  # url: (path, width, height)
     SHARED_LOCK = threading.Lock()
-    tidied = False  # once while Kodi runs
 
     def __init__(self, entry, which, animated, folder, fetch_json, fetch_bytes, clock=time.time):
         self.which, self.animated, self.folder = which, animated, folder
@@ -203,7 +224,6 @@ class Emotes:
     def load_sets(self):
         """The third-party emotes of the recording's channel, where wanted: from memory, else from disk, else asked
         for and kept on both. A list that fails is left out, and asked for again after FAILED_AGAIN."""
-        self.tidy()
         if self.which != ALL:
             return
         named = {}
@@ -220,7 +240,7 @@ class Emotes:
                 except Exception:  # a service that is down, or no such channel there: its names stay words
                     kept = (self.clock(), {}, False)
             with self.SHARED_LOCK:
-                self.LISTS[key] = kept
+                remember(self.LISTS, key, kept, KEEP_LISTS)
             named.update(kept[1])
         self.named = named
         self.lists += 1
@@ -248,15 +268,6 @@ class Emotes:
             }).encode("utf-8"))
         except OSError:
             pass  # kept in memory all the same
-
-    def tidy(self):
-        """Removes the pictures and lists nobody used for KEEP_FOR; once while Kodi runs."""
-        with self.SHARED_LOCK:
-            if Emotes.tidied:
-                return
-            Emotes.tidied = True
-        for folder in (self.folder, os.path.join(self.folder, "lists")):
-            tidy(folder, KEEP_FOR)
 
     def pieces(self, message):
         if self.which == OFF:
@@ -288,7 +299,7 @@ class Emotes:
             try:
                 found = self.kept_picture(url) or self.fetch_picture(url)
                 with self.SHARED_LOCK:
-                    self.PICTURES[url] = found
+                    remember(self.PICTURES, url, found, KEEP_PICTURES)
                 with self.lock:
                     self.ready[url] = found
                     self.generation += 1
@@ -300,6 +311,8 @@ class Emotes:
         """A picture this Kodi has: in memory, or on disk from before (whose time of use is noted, see tidy)."""
         with self.SHARED_LOCK:
             found = self.PICTURES.get(url)
+            if found:
+                remember(self.PICTURES, url, found, KEEP_PICTURES)
         if found and os.path.exists(found[0]):
             return found
         for suffix in EXTENSIONS.values():

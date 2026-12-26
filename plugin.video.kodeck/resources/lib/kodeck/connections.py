@@ -79,19 +79,22 @@ class Connections:
             return http.client.HTTPSConnection(self.host, self.port, timeout=timeout, context=self.context)
         return http.client.HTTPConnection(self.host, self.port, timeout=timeout)
 
-    def get(self, target, headers, timeout):
+    def get(self, target, headers, timeout, deadline=None):
         """The Answer to a GET. A kept connection the server closed just then is no failure: a new one is asked."""
         connection = self.take()
         if connection is not None:
-            connection.sock.settimeout(timeout)
             try:
+                connection.sock.settimeout(remaining(deadline, timeout))
                 return self.ask(connection, target, headers)
             except (ConnectionError, http.client.BadStatusLine):
-                pass
-        connection = self.new(min(CONNECT, timeout))
+                connection.close()
+            except TimeoutError:
+                connection.close()
+                raise
+        connection = self.new(min(CONNECT, remaining(deadline, timeout)))
         try:
             connection.connect()
-            connection.sock.settimeout(timeout)
+            connection.sock.settimeout(remaining(deadline, timeout))
         except BaseException:
             connection.close()
             raise
@@ -104,3 +107,12 @@ class Connections:
         except BaseException:
             connection.close()
             raise
+
+
+def remaining(deadline, timeout):
+    if deadline is None:
+        return timeout
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise TimeoutError("request timed out")
+    return min(timeout, seconds)

@@ -83,6 +83,61 @@ class RunningTiles(unittest.TestCase):
         self.window.fill(NOW_ROW, [])
         self.assertTrue(self.window.sync_running([recording(3)]))
 
+    def test_a_saved_recording_in_the_library_loses_its_live_badge_and_picture(self):
+        self.window.page = "library"
+        self.window.live_pictures[1] = "live.jpg"
+        self.window.fill(L.GRID, [saved(9), items.from_recording(recording(1))])
+        self.focus(L.GRID, 1)
+        self.window.follow_focus(1000)
+        self.stub.routes[("GET", "/api/history/1")] = (503, "not yet")
+        self.assertFalse(self.window.sync_running([]))
+        self.assertTrue(items.is_live(self.window.focused_entry()))
+        self.stub.routes[("GET", "/api/history/1")] = (200, saved(1))
+        self.assertFalse(self.window.sync_running([]))
+        self.window.update_states([])
+        self.assertEqual(self.window.focused_entry(), saved(1))
+        self.assertEqual(self.window.getProperty("kodeck.focuslive"), "")
+        self.window.pictures.wanted[-1][1]("saved.jpg")
+        self.assertEqual(self.window.getControl(L.GRID).getListItem(1).art["thumb"], "saved.jpg")
+        self.assertFalse(self.window.watches_running())
+
+    def test_hidden_lists_do_not_poll_or_fetch_thumbnails(self):
+        self.focus(NOW_ROW, 0)
+        self.window.follow_focus(1000)
+        self.assertEqual(self.window.getProperty("kodeck.focuslive"), "true")
+        self.window.open_page("settings")
+        self.assertEqual(self.window.getProperty("kodeck.focuslive"), "")
+        self.window.fill(L.GRID, [items.from_recording(recording(3))])
+        states = gui.States(self.window)
+        for self.window.page in ("channels", "settings"):
+            self.assertFalse(self.window.watches_running())
+            self.assertEqual(states.pictures(), {})
+        self.assertFalse(self.stub.requests)
+        self.window.page = "home"
+        self.assertEqual(sorted(states.pictures()), [1, 2])
+        self.window.page = "library"
+        self.assertEqual(sorted(states.pictures()), [3])
+
+    def test_a_library_reply_cannot_replace_the_next_pages_tiles(self):
+        self.window.page = "library"
+        self.window.fill(L.GRID, [items.from_recording(recording(1))])
+
+        def meanwhile(handler):
+            self.window.page = "starred"
+            self.window.fill(L.GRID, [saved(9)])
+            return 200, saved(1)
+
+        self.stub.routes[("GET", "/api/history/1")] = meanwhile
+        self.window.sync_running([])
+        self.assertEqual(self.window.entries[L.GRID], [saved(9)])
+
+    def test_home_takes_over_a_new_position_in_the_same_order(self):
+        self.home_answers()
+        self.window.refresh()
+        self.focus(L.ROW_LISTS[1], 0)
+        self.window.sync_home([dict(saved(5), position=345)], [saved(5), saved(6)])
+        self.assertEqual(self.window.focused_entry()["position"], 345)
+
     def test_the_focused_tile_is_left_alone_and_drawn_over(self):
         self.focus(NOW_ROW, 0)
         self.window.follow_focus(1000)

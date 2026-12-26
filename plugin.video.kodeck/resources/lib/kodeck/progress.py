@@ -106,8 +106,7 @@ class Tracker(xbmc.Player):
         self.onPlayBackStopped()
 
     def onPlayBackError(self):
-        self.close_controls()
-        self.reset()
+        self.onPlayBackStopped()
 
 
 def tidy(beginnings):
@@ -139,8 +138,8 @@ def start_proxy():
     def base(history_id):
         return kodi.client().url("/history/%d/" % history_id)
 
-    def ask(address, asked_range):
-        return kodi.client().open(address, asked_range)
+    def ask(address, asked_range, deadline=None):
+        return kodi.client().open(address, asked_range, deadline)
 
     source = steady.Source(ask, lambda text: kodi.log(text, xbmc.LOGWARNING))
     beginnings = heads.Heads(os.path.join(kodi.temp_dir(), "heads"), source.open)

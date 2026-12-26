@@ -490,6 +490,8 @@ class Controls:
     def onAction(self, action):
         action_id = action.getId()
         if action_id in PLAYER_KEYS:
+            if self.running is not None:
+                self.running.paused_here = False  # the viewer took over while the stream was away
             self.show_osd()
             return
         if action_id in (CHAPTER_FORWARD, BIG_STEP_FORWARD):
@@ -529,13 +531,15 @@ class Controls:
             elif self.seeking is not None:
                 self.end_seek(True)
             else:
-                kodi.play_pause()
+                self.press("playpause")
         elif control_id == L.OSD_BUTTONS:
             self.show_osd()
             self.press(list(self.buttons)[max(0, kodi.selected(L.OSD_BUTTONS))])
 
     def press(self, name):
         if name == "playpause":
+            if self.running is not None:
+                self.running.paused_here = False
             kodi.play_pause()
         elif name == "live":
             self.go_live()

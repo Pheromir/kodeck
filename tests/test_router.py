@@ -333,6 +333,19 @@ class Progress(RouterTest):
         self.assertEqual([json.loads(r[3]) for r in self.sent("PUT", "/api/history/4/progress")], [{"position": 123.5}])
         self.assertNotIn("kodeck.playing", self.kodi.window)
 
+    def test_a_playback_error_sends_only_a_known_position_and_only_once(self):
+        tracker = self.tracker()
+        tracker.onPlayBackError()
+        self.sent_all(tracker)
+        self.assertFalse(self.sent("PUT", "/api/history/4/progress"))
+        tracker = self.tracker()
+        tracker.time = 123.4
+        tracker.sample()
+        tracker.onPlayBackError()
+        tracker.onPlayBackStopped()
+        self.sent_all(tracker)
+        self.assertEqual([json.loads(r[3]) for r in self.sent("PUT", "/api/history/4/progress")], [{"position": 123.4}])
+
     def test_a_stop_before_the_first_look_keeps_the_place(self):
         # where playback is isn't known yet: 0 would overwrite where the viewer was
         tracker = self.tracker()

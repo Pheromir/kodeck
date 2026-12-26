@@ -15,12 +15,15 @@ class Server:
 
     def __init__(self):
         self.breaks, self.version, self.ranges, self.status = None, '"one"', [], 206
+        self.header_delay = self.body_delay = 0
         server = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 asked = self.headers.get("Range")
                 server.ranges.append(asked)
+                if len(server.ranges) > 1:
+                    time.sleep(server.header_delay)
                 if server.status >= 400:
                     self.send_error(server.status)
                     return
@@ -35,6 +38,8 @@ class Server:
                 self.send_header("ETag", server.version)
                 self.end_headers()
                 data = FILE[start:end + 1]
+                if len(server.ranges) > 1:
+                    time.sleep(server.body_delay)
                 self.wfile.write(data if server.breaks is None else data[:server.breaks])
 
             def log_message(self, *args):
@@ -95,7 +100,7 @@ class SteadyTest(unittest.TestCase):
         began = time.monotonic()
         self.assertEqual(self.read("bytes=0-"), b"")
         self.assertLess(time.monotonic() - began, 3)
-        self.assertLess(len(self.server.ranges), 5)
+        self.assertLessEqual(len(self.server.ranges), 3)  # initial request, retries at 0 and 0.5 but not 1.5
         self.assertIn("given up", self.notes[-1])
 
     def test_a_server_away_for_a_moment_is_waited_for(self):
@@ -106,6 +111,16 @@ class SteadyTest(unittest.TestCase):
                 self.server.status = 503
                 threading.Timer(0.7, setattr, (self.server, "status", 206)).start()
         self.assertEqual(self.read("bytes=0-", away), FILE)
+
+    def test_retry_deadline_includes_waiting_for_headers_and_first_byte(self):
+        self.addCleanup(setattr, steady, "PATIENCE", steady.PATIENCE)
+        steady.PATIENCE = 0.5
+        self.server.breaks = 0
+        self.server.header_delay = self.server.body_delay = 0.4
+        began = time.monotonic()
+        self.assertEqual(self.read(), b"")
+        self.assertLess(time.monotonic() - began, 0.75)
+        self.assertEqual(len(self.server.ranges), 2)
 
     def test_a_break_after_a_long_pause_goes_on_too(self):
         # Kodi paused, and the proxy ended the answer nobody read meanwhile

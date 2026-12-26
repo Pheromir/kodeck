@@ -7,7 +7,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener, getproxies
 
-from .connections import Connections
+from .connections import Connections, remaining
 
 TIMEOUT = 20
 
@@ -140,12 +140,12 @@ class Client:
             except (OSError, http.client.HTTPException) as e:
                 raise Unreachable(str(e)) from None
 
-    def _open(self, request, timeout):
+    def _open(self, request, timeout, deadline=None):
         """The answer to read from, which the caller closes; the same errors."""
         try:
             if self._connections is not None and request.get_method() == "GET":
                 headers = {name.title(): value for name, value in request.header_items()}
-                answer = self._connections.get(request.selector, headers, timeout)
+                answer = self._connections.get(request.selector, headers, timeout, deadline)
                 if answer.status < 300:
                     return answer
                 if answer.status >= 400:
@@ -156,7 +156,7 @@ class Client:
                             content = b""  # its text broke off: what it says is in its status
                     raise _error(answer.status, content)
                 answer.close()  # led elsewhere: urllib follows, and keeps the token where it belongs
-            return self._opener.open(request, timeout=timeout)
+            return self._opener.open(request, timeout=remaining(deadline, timeout))
         except HTTPError as e:
             with e:
                 try:
@@ -178,10 +178,10 @@ class Client:
         """The data of one of Tapedeck's pictures."""
         return self._send(self._file(address, Accept="image/*"), timeout)[0]
 
-    def open(self, address, asked_range=None):
+    def open(self, address, asked_range=None, deadline=None):
         """One of Tapedeck's files as an answer to read from, which the caller closes: the part a `Range` header asks
         for, or all of it."""
-        return self._open(self._file(address, **({"Range": asked_range} if asked_range else {})), TIMEOUT)
+        return self._open(self._file(address, **({"Range": asked_range} if asked_range else {})), TIMEOUT, deadline)
 
     def get(self, path, **params):
         return self.request("GET", path, **params)

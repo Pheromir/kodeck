@@ -28,6 +28,7 @@ class Live:
         self.opened_at = clock()
         self.restarting, self.restarted_at = False, 0.0
         self.held = False
+        self.paused_here = False
 
     @property
     def history_id(self):
@@ -102,14 +103,16 @@ class Live:
             if self.history_id in self.proxy.ended or end - position > HOLD_BEFORE + 5:
                 self.held = False
                 self.window.set("kodeck.held", "")
-                if xbmc.getCondVisibility("Player.Paused"):
+                if self.paused_here and xbmc.getCondVisibility("Player.Paused"):
                     kodi.play_pause()
+                self.paused_here = False
                 self.window.held_changed(False)
             return
         if end - position <= HOLD_BEFORE and self.proxy.stalled(self.history_id, STALLED_AFTER):
             self.held = True
             self.window.set("kodeck.held", "1")
-            if not xbmc.getCondVisibility("Player.Paused"):
+            self.paused_here = not xbmc.getCondVisibility("Player.Paused")
+            if self.paused_here:
                 kodi.play_pause()
             # the player says why over the picture for as long as it waits (see osd.Osd.held_changed)
             self.window.held_changed(True)

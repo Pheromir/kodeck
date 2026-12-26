@@ -462,6 +462,28 @@ class LiveTest(unittest.TestCase):
         # no frame from Kodi: the message over the paused video
         self.assertEqual(dialog.getProperty("kodeck.heldstill"), "")
 
+    def test_a_manual_pause_survives_a_stall(self):
+        self.kodi.player.update(time=3586, paused=True)
+        self.kodi.conditions["Player.Paused"] = self.stall = True
+        dialog = self.open()
+        self.assertTrue(wait_for(lambda: dialog.running.held))
+        osd.PROXY.length[7] = 3650
+        self.assertTrue(wait_for(lambda: not dialog.running.held))
+        self.assertTrue(self.kodi.player["paused"])
+        self.assertNotIn("PlayerControl(Play)", self.kodi.builtins)
+
+    def test_manual_controls_take_over_from_an_automatic_pause(self):
+        self.kodi.player.update(time=3586)
+        self.stall = True
+        dialog = self.open()
+        self.assertTrue(wait_for(lambda: self.kodi.player["paused"]))
+        dialog.press("playpause")
+        dialog.press("playpause")
+        self.kodi.conditions["Player.Paused"] = True
+        osd.PROXY.length[7] = 3650
+        self.assertTrue(wait_for(lambda: not dialog.running.held))
+        self.assertTrue(self.kodi.player["paused"])
+
     def test_jumping_on_near_the_live_point_never_goes_back(self):
         dialog = self.open()
         self.assertTrue(wait_for(lambda: dialog.length == 3590.0))

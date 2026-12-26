@@ -99,9 +99,13 @@ class Sheets(threading.Thread):
     def ready(self, entry, sheet):
         return os.path.exists(self.path(entry, sheet))
 
+    def cancel(self):
+        """Discard the previous tile's queue even when the new tile has no preview."""
+        self.generation += 1
+
     def want(self, client, entry, sheets):
         """Fetches these sheets in this order, dropping what an earlier tile still wanted."""
-        self.generation += 1
+        self.cancel()
         for sheet in sheets:
             self.wanted.put((self.generation, client, entry, sheet))
 
@@ -121,6 +125,8 @@ class Sheets(threading.Thread):
                 continue
             if self.stopped:
                 return  # the folder is gone: writing would make it anew
+            if generation != self.generation:
+                continue
             try:
                 files.write(target, data)
             except OSError as e:  # the disk is full, say

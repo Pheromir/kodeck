@@ -261,7 +261,7 @@ class ChatFeed:
         self.messages, self.ats = [], []  # and when each was written
         self.start = self.end = None
         self.more = False  # whether there are others before `start`
-        self.running = False  # whether the last fetch ended where the recording did
+        self.overlap = False  # whether to look for late messages on the next live fetch
         self.lock = threading.Lock()  # the player fetches on its worker and shows from its ticker
 
     def needs(self, secs, until=None):
@@ -269,9 +269,11 @@ class ChatFeed:
         with self.lock:
             if self.start is None or secs < self.start or self.short(secs):
                 return True
-            if secs <= self.end - 20:
+            # At high rates twenty seconds can exceed the whole buffer. Fetching another page then
+            # would evict the lines still on screen and make the next tick start over.
+            if secs <= self.end - 20 or len(self.ats) - bisect.bisect_right(self.ats, secs) >= self.LIMIT:
                 return False
-            return until is None or until - self.end >= self.GROWN
+            return until is None or until - self.end >= self.GROWN or (not self.overlap and self.end < until)
 
     def short(self, secs):
         """Whether the chat would be all but empty at `secs`, though there is more before what is here."""
@@ -282,18 +284,18 @@ class ChatFeed:
         if not self.needs(secs, until):
             return []
         with self.lock:
-            start, end, messages, running, more = self.start, self.end, self.messages, self.running, self.more
+            start, end, messages, overlap, more = self.start, self.end, self.messages, self.overlap, self.more
             # in a running recording the video may be a little past what was fetched: it goes on from there all the same
             reach = 0 if until is None else self.AHEAD
             goes_on = start is not None and start <= secs <= end + reach and not self.short(secs)
         ahead = secs + self.AHEAD if until is None else max(secs, min(secs + self.AHEAD, until))
         if goes_on:
-            since = max(start, end - self.LATE) if running else end
+            since = max(start, end - self.LATE) if overlap else end
             found = self.fetch(since, ahead, 0)
             seen = {(m["at"], m.get("user"), m.get("text")) for m in messages if m["at"] >= since - 1}
             new = [m for m in found if (m["at"], m.get("user"), m.get("text")) not in seen]
             messages = messages + new
-            if running:
+            if overlap:
                 messages.sort(key=lambda m: m["at"])  # a late one belongs between those that are here
             if len(messages) > 3 * self.LIMIT:
                 messages = messages[-3 * self.LIMIT:]
@@ -304,13 +306,18 @@ class ChatFeed:
             new = messages = list(found)
             start = min([secs] + [m["at"] for m in found])
             more = sum(m["at"] < since for m in found) >= self.EARLIER
+        full = len(found) >= self.LIMIT
+        previous = end if goes_on else since
         end = ahead
-        if len(found) >= self.LIMIT:
+        if full:
             # more than a fetch gives: it goes on from the last one there is (a little later, were all of one moment)
-            end = max(since + 1, found[-1]["at"])
+            end = max(previous, found[-1]["at"])
+            if end <= since:
+                end = since + 0.1  # Tapedeck takes times to a tenth of a second
         with self.lock:
             self.messages, self.ats = messages, [m["at"] for m in messages]
-            self.start, self.end, self.more, self.running = start, end, more, until is not None
+            # A full page can fit entirely inside LATE. Continue from its end before overlapping again.
+            self.start, self.end, self.more, self.overlap = start, end, more, until is not None and not full
         return new
 
     def shown(self, secs, count):

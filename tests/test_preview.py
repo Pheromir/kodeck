@@ -1,6 +1,7 @@
 import threading
 import time
 import unittest
+from unittest.mock import Mock, patch
 
 from . import kodi_stubs
 
@@ -21,6 +22,9 @@ class Sheets:
         pass
 
     def stop(self):
+        pass
+
+    def cancel(self):
         pass
 
     def want(self, client, entry, sheets):
@@ -76,6 +80,29 @@ class PreviewTest(unittest.TestCase):
         self.window = Window()
         self.preview = gui.Preview(self.window)
         self.addCleanup(self.preview.stopped.set)
+
+    def test_only_a_settled_tile_fetches_and_a_missing_sheet_does_not_block_it(self):
+        sheets = Mock()
+        sheets.ready.return_value = False
+        items.preview_frames = lambda entry, now: [0, 100, 200]
+        items.frame_cell = lambda frame: (frame // 100 + 1, 0, 0)
+        items.sheet_order = lambda frames: [items.frame_cell(f)[0] for f in frames]
+        state = (None, [], 0, 0.0)
+        with patch.object(gui.time, "monotonic", return_value=100) as clock:
+            for x in range(10):
+                tile = dict(TILE, x=x)
+                state = self.preview.step(sheets, tile, *state)
+            sheets.want.assert_not_called()
+            clock.return_value += gui.PREVIEW_DELAY
+            state = self.preview.step(sheets, tile, *state)
+            sheets.want.assert_called_once_with(None, tile["entry"], [1, 2])
+            clock.return_value += gui.SHEET_WAIT
+            state = self.preview.step(sheets, tile, *state)
+            sheets.ready.return_value = True
+            state = self.preview.step(sheets, tile, *state)
+            sheets.frame_path.assert_called_once_with(tile["entry"], 100)
+            self.preview.step(sheets, None, *state)
+            sheets.cancel.assert_called_once()
 
     def test_after_playback_with_no_tile_focused_it_goes_on(self):
         self.preview.start()

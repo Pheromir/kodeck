@@ -8,7 +8,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from .api import ApiError, Unreachable
+from .api import TIMEOUT, ApiError, Unreachable
 
 PATIENCE = 12  # seconds without a byte more before a file is given up; Kodi waits for 20
 PAUSES = (0, 0.5, 1, 2, 4)  # seconds before each try in a row that brings nothing
@@ -32,8 +32,18 @@ def span(answer):
     return 0, int(length) if length.isdigit() else None
 
 
+def read_timeout(answer, timeout):
+    """The socket of an HTTPResponse, also where urllib or our connection pool wraps it.
+    A server closing after its response already detached the socket from the connection."""
+    response = getattr(answer, "response", answer)
+    raw = getattr(getattr(response, "fp", None), "raw", None)
+    sock = getattr(raw, "_sock", None)
+    if sock is not None:
+        sock.settimeout(timeout)
+
+
 class Source:
-    """`open(address, range)` asks Tapedeck (see api.Client.open), as `open` here does; `note(text)` is told of what broke
+    """`open(address, range, deadline=...)` asks Tapedeck (see api.Client.open); `note(text)` is told of what broke
     off. After `stop` nothing is waited for any more."""
 
     def __init__(self, open, note=lambda text: None):
@@ -80,6 +90,8 @@ class Reading:
                 data = b""
             if data:
                 self.at += len(data)
+                if self.tries:
+                    read_timeout(self.answer, TIMEOUT)  # only the first bytes had to meet the deadline
                 self.tries = 0
                 return data
             if self.end is None or self.at >= self.end:
@@ -96,13 +108,17 @@ class Reading:
         if self.breaks & self.breaks - 1 == 0:  # the first time, the second, the fourth …
             self.tell("broke off after %.1f of %.1f MB%s: asking for the rest"
                       % (self.at / 1e6, self.end / 1e6, " (%d times by now)" % self.breaks if self.breaks > 1 else ""))
-        while time.monotonic() - self.lost_at < PATIENCE:
+        deadline = self.lost_at + PATIENCE
+        while time.monotonic() < deadline:
             pause = PAUSES[min(self.tries, len(PAUSES) - 1)]
             self.tries += 1
-            if self.source.stopped.wait(pause):
+            if self.source.stopped.wait(min(pause, deadline - time.monotonic())):
                 return
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
             try:
-                answer = self.source.ask(self.address, "bytes=%d-%d" % (self.at, self.end - 1))
+                answer = self.source.ask(self.address, "bytes=%d-%d" % (self.at, self.end - 1), deadline=deadline)
             except Unreachable:
                 continue
             except ApiError as e:
@@ -110,7 +126,12 @@ class Reading:
                     continue  # a proxy whose Tapedeck starts anew, say
                 self.tell("is refused by now: %s" % e.message)
                 return
+            left = deadline - time.monotonic()
+            if left <= 0 or self.source.stopped.is_set():
+                answer.close()
+                break
             if answer.status == 206 and span(answer) == (self.at, self.end) and described(answer) == self.version:
+                read_timeout(answer, left)
                 self.answer = answer
                 return
             answer.close()

@@ -24,8 +24,10 @@ NAV = {"channel": "channels"}  # pages without an entry of their own in the side
 LATEST = 20  # how many of the newest recordings the home page shows
 PREVIEW_DELAY = 0.9  # seconds on a tile before its preview starts, so scrolling past doesn't load sheets
 FRAME_SECS = 1.0
+SHEET_WAIT = 3.0  # skip a missing preview sheet rather than leave the preview stuck on it
 STATES_SECS = 30  # how often running recordings, their states (reconnecting …) and pictures are asked for again
 TILES = L.ROW_LISTS + (L.GRID,)
+HISTORY_PAGES = ("library", "starred", "channel", "search")
 DIMMED = "FF6A6B70"  # a setting that has no effect while the one it needs is off
 HINT_AFTER = 0.7  # seconds a page may take before it says that it is on its way
 ASLEEP = 60  # seconds the clock went on without the window's threads: the device slept
@@ -119,6 +121,9 @@ class Window(xbmcgui.WindowXML):
         kodi.home().setProperty("kodeck.nav", NAV.get(page, page))  # for the sidebar's layout (see make_skin.ringed)
         self.setProperty("kodeck.empty", "")
         with self.loading:
+            self.badged = self.seen_tile = None
+            self.setProperty("kodeck.focuslive", "")
+            self.setProperty("kodeck.focusstate", "")
             self.page, self.query, self.more = page, query, None
             try:
                 self.load()
@@ -429,15 +434,16 @@ class Window(xbmcgui.WindowXML):
     def show_picture(self, item, entry, now):
         """A tile's picture: a running recording's latest where States has it, else once it is here."""
         history_id = entry["id"]
-        if self.live_pictures.get(history_id):
+        live = items.is_live(entry)
+        if live and self.live_pictures.get(history_id):
             item.setArt({"thumb": self.live_pictures[history_id]})
             return
 
         def put(path):
-            if not self.live_pictures.get(history_id):
+            if not live or not self.live_pictures.get(history_id):
                 item.setArt({"thumb": path})
         path, version = items.thumbnail_path(entry, now)
-        self.pictures.show(self.client, self.client.url(path, v=version), put, live=items.is_live(entry))
+        self.pictures.show(self.client, self.client.url(path, v=version), put, live=live)
 
     @staticmethod
     def badge(item, entry, now):
@@ -455,7 +461,7 @@ class Window(xbmcgui.WindowXML):
         pictures = pictures or {}
         now = int(time.time())
         with self.loading:
-            for control_id in TILES:
+            for control_id in self.visible_tiles():
                 control = self.getControl(control_id)
                 for index, entry in enumerate(self.entries.get(control_id) or []):
                     if not items.is_live(entry) or index >= control.size():
@@ -514,10 +520,43 @@ class Window(xbmcgui.WindowXML):
         if picture:
             item.setArt({"thumb": picture})
 
+    def sync_history(self, recordings):
+        """A running recording missing from /recordings may now have an MP4. Ask just for those entries,
+        outside the lock: a library may have many pages, or the viewer may leave while we wait."""
+        running = {r["history_id"] for r in recordings}
+        with self.loading:
+            if self.page not in HISTORY_PAGES:
+                return False
+            client, entries = self.client, self.entries.get(L.GRID)
+            missing = [e["id"] for e in entries or [] if items.is_live(e) and e["id"] not in running]
+        changed = {}
+        for history_id in missing:
+            if self.left() or self.client is not client or self.entries.get(L.GRID) is not entries:
+                return False
+            try:
+                entry = client.get("/history/%d" % history_id)
+            except api.ApiError as e:
+                if e.status == 404:
+                    return True  # removed: the next page may have to move up
+                kodi.log("Updating recording %d: %s" % (history_id, e), xbmc.LOGWARNING)
+                continue
+            except api.Unreachable:
+                break  # leave the remaining entries alone until the next look
+            if entry and entry["id"] == history_id and not items.is_live(entry):
+                changed[history_id] = entry
+        with self.loading:
+            if (changed and not self.left() and self.client is client and self.entries.get(L.GRID) is entries
+                    and self.page in HISTORY_PAGES):
+                with self.keeping_place(L.GRID):
+                    self.fill(L.GRID, [changed.get(e["id"], e) for e in entries])
+        return False
+
     def sync_running(self, recordings):
         """Takes recordings that started into the list of running ones (Home's first row, the Now page) and leaves
         those that ended out, item by item. True when the page has to be loaded anew: Home's first row comes or goes, or
         the page couldn't be loaded before."""
+        if self.page in HISTORY_PAGES:
+            return self.sync_history(recordings)
         with self.loading:
             control_id = {"home": L.ROW_LISTS[0], "live": L.GRID}.get(self.page)
             if control_id is None or self.left():
@@ -556,17 +595,23 @@ class Window(xbmcgui.WindowXML):
             if any(bool(entries) != bool(self.entries.get(row)) for row, entries in fresh.items()):
                 return True
             for row, entries in fresh.items():
-                if [e["id"] for e in entries] != [e["id"] for e in self.entries[row]]:
+                if entries != self.entries[row]:  # the position may have changed on another device
                     with self.keeping_place(row):
                         self.fill(row, entries)
         return False
+
+    def visible_tiles(self):
+        """Other pages keep their lists, but need neither countdowns nor new pictures."""
+        if self.page == "home":
+            return L.ROW_LISTS
+        return () if self.page in (None, "channels", "settings") else (L.GRID,)
 
     def watches_running(self):
         """Whether running recordings are shown, or may come: Home and the Now page list them as they start."""
         return self.page in ("home", "live") or self.shows_running()
 
     def shows_running(self):
-        return any(items.is_live(e) for control_id in TILES for e in self.entries.get(control_id) or [])
+        return any(items.is_live(e) for control_id in self.visible_tiles() for e in self.entries.get(control_id) or [])
 
     # -- focus and keys
 
@@ -767,6 +812,7 @@ class Preview(threading.Thread):
         super().__init__(daemon=True)
         self.window = window
         self.stopped = threading.Event()
+        self.requested = None
 
     def run(self):
         monitor = xbmc.Monitor()
@@ -780,6 +826,9 @@ class Preview(threading.Thread):
             if xbmc.getCondVisibility("Player.HasVideo"):
                 # the player is in front: no tile to preview, and no need to ask Kodi ten times a second. Its frames
                 # go too: with no tile focused afterwards, nothing would be new, and they would be shown for no tile
+                if self.requested is not None:
+                    sheets.cancel()
+                    self.requested = None
                 shown, frames = None, []
                 self.stopped.wait(1.0)
                 continue
@@ -796,26 +845,36 @@ class Preview(threading.Thread):
 
     def step(self, sheets, tile, shown, frames, index, next_at):
         """One look at the focused tile: its frames once it is new, else its next frame when it is time."""
-        key = tile and (tile["clip"], tile["entry"]["id"], tile["x"], tile["y"])
+        key = tile and (tile["clip"], tile["entry"]["id"], tile["x"], tile["y"],
+                        tile["entry"].get("previews_at"), tile["entry"].get("previews"))
         now = time.monotonic()
         if key != shown:
             self.window.setProperty("kodeck.preview", "")
             frames = items.preview_frames(tile["entry"], int(time.time())) if tile else []
-            if frames:
-                sheets.want(self.window.client, tile["entry"], items.sheet_order(frames))
+            if self.requested is not None:
+                sheets.cancel()
+                self.requested = None
             return key, frames, 0, now + PREVIEW_DELAY
         if tile is None or not frames or now < next_at:
             return shown, frames, index, next_at
         frame = frames[index % len(frames)]
         sheet = items.frame_cell(frame)[0]
+        if self.requested != sheet:
+            # Only once the focus has settled. Fetch at most one more sheet ahead.
+            order = items.sheet_order(frames[index % len(frames):])
+            sheets.want(self.window.client, tile["entry"], order[:2])
+            self.requested = sheet
+            self.wait_until = now + SHEET_WAIT
         # a frame waits for its sheet, and the next one comes a full second after it
         if sheets.ready(tile["entry"], sheet):
             path = sheets.frame_path(tile["entry"], frame)
-            if not path:
-                return shown, [], index, next_at  # no Pillow, or a sheet it can't read: no preview
-            self.window.show_frame(tile, path)
-            return shown, frames, index + 1, now + FRAME_SECS
-        return shown, frames, index, next_at
+            if path:
+                self.window.show_frame(tile, path)
+                return shown, frames, index + 1, now + FRAME_SECS
+        elif now < self.wait_until:
+            return shown, frames, index, next_at
+        # A failed sheet gets another chance the next time this tile gets the focus.
+        return shown, [f for f in frames if items.frame_cell(f)[0] != sheet], 0, now
 
 
 class States(threading.Thread):
@@ -855,9 +914,15 @@ class States(threading.Thread):
                 recordings, pictures = None, None
                 if now - asked >= STATES_SECS:
                     asked = now
+                    client, page = self.window.client, self.window.page
                     answer = self.ask()
+                    if client is not self.window.client or page != self.window.page or self.stopped.is_set():
+                        continue
                     if answer is not None:
                         recordings, rows = answer
+                        running = {r["history_id"] for r in recordings}
+                        for history_id in self.window.live_pictures.keys() - running:
+                            self.replaced.append(self.window.live_pictures.pop(history_id))
                         if self.window.sync_running(recordings) or rows and self.window.sync_home(*rows):
                             self.window.refresh()
                         pictures = self.pictures()
@@ -896,14 +961,21 @@ class States(threading.Thread):
 
     def pictures(self):
         """Fetches the shown running recordings' latest pictures: {id: local file}."""
-        shown = {e["id"] for control_id in TILES for e in self.window.entries.get(control_id) or [] if items.is_live(e)}
+        with self.window.loading:
+            client, page = self.window.client, self.window.page
+            shown = {e["id"] for control_id in self.window.visible_tiles()
+                     for e in self.window.entries.get(control_id) or [] if items.is_live(e)}
         fetched = {}
         for history_id in shown:
+            if self.stopped.is_set() or page != self.window.page or client is not self.window.client:
+                break
             try:
-                data = self.window.client.request("GET", "/history/%d/thumbnail" % history_id, raw=True)
+                data = client.request("GET", "/history/%d/thumbnail" % history_id, raw=True)
             except (api.ApiError, api.Unreachable) as e:
                 kodi.log("The latest picture of %d: %s" % (history_id, e), xbmc.LOGWARNING)
                 continue
+            if client is not self.window.client:
+                break
             self.fetched += 1
             path = os.path.join(self.folder, "%d-%d.jpg" % (history_id, self.fetched))
             files.write(path, data)

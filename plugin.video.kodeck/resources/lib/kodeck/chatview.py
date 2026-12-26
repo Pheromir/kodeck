@@ -141,7 +141,8 @@ class Chat:
             self.pictures.submit("sets", self.load_sets)
 
     def fetch(self, start, end, earlier):
-        params = {"from": "%.1f" % start, "to": "%.1f" % end, "earlier": earlier or None}
+        # A full page may end between tenths. Round down so the next page cannot skip a message.
+        params = {"from": "%.1f" % (int(start * 10) / 10), "to": "%.1f" % end, "earlier": earlier or None}
         return self.window.client.get("/history/%d/chat" % self.window.entry["id"], **params) or []
 
     def stop(self):

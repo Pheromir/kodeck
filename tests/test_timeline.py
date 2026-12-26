@@ -223,6 +223,25 @@ class ChatFeedTest(unittest.TestCase):
         self.feed.update(10)
         self.assertEqual((self.calls, len(self.feed.shown(10, 28))), ([(50, 140, 40)], 3))
 
+    def test_a_full_page_inside_the_overlap_does_not_repeat(self):
+        self.chat = [message(n / 120.0) for n in range(12000)]
+        fetch = self.feed.fetch
+        self.feed.fetch = lambda *args: fetch(*args)[:self.feed.LIMIT]
+        for t in range(20):
+            self.feed.update(t, 100)
+            self.assertEqual(self.feed.shown(t, 40), self.chat[max(0, t * 120 - 39):t * 120 + 1])
+        self.assertGreaterEqual(self.feed.end, 19)
+        self.assertLess(len(self.calls), 10)
+
+    def test_a_full_page_of_one_timestamp_does_not_loop_forever(self):
+        self.chat = [message(2, str(n)) for n in range(1100)] + [message(3)]
+        fetch = self.feed.fetch
+        self.feed.fetch = lambda *args: fetch(*args)[:self.feed.LIMIT]
+        for _ in range(5):
+            self.feed.update(2, 60)
+        self.assertEqual(self.feed.shown(3, 1), [message(3)])
+        self.assertEqual([start for start, _, _ in self.calls], [2, 2.1])
+
     def test_a_busy_live_chat_has_no_holes(self):
         # the video is further than what one fetch gives: what is between isn't here yet
         self.chat = [message(n / 25.0) for n in range(25 * 2000)]

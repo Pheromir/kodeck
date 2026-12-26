@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.32" provider-name="Pheromir">
+<addon id="plugin.video.kodeck" name="Kodeck" version="0.3.33" provider-name="Pheromir">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -17,7 +17,8 @@
     <license>MIT</license>
     <source>https://github.com/Pheromir/kodeck</source>
     <website>https://github.com/Pheromir/kodeck</website>
-    <news>v0.3.32: bold, script, circled and other decorative letters, digits and signs in titles, names and chat are shown as ordinary ones where the skin's font lacks them, in place of being left out
+    <news>v0.3.33: Home follows progress from other devices and library tiles follow recordings as they finish. Manual pauses survive stream interruptions, retries respect their time limit and playback errors save the last position. Fewer picture requests while browsing, and busy live chats keep up.
+v0.3.32: bold, script, circled and other decorative letters, digits and signs in titles, names and chat are shown as ordinary ones where the skin's font lacks them, in place of being left out
 v0.3.31: lists keep their place as more is loaded and as recordings start or end; the Home key ends Kodeck; playback goes on where a transfer broke off, and starts where a kept file is gone; Left and Right pressed again keep jumping; the chat is full after jumps back; a page says that it is loading, or why it can't
 v0.3.30: behind a menu of Kodi's the focus ring and the preview stay on their tile, rather than go to the first one
 v0.3.29: Kodi no longer hangs when Kodeck was open as the device woke up; a page just opened always gets the focus

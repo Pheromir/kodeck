@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from kodeck import heads, localserver, steady
 from kodeck.api import Client
 
-from .stub_server import StubServer, refused
+from .stub_server import refused, served, StubServer
 
 
 def box(kind, size):
@@ -73,11 +73,11 @@ class HeadsTest(unittest.TestCase):
 
     def ask(self, number=1, start=None):
         headers = {} if start is None else {"Range": "bytes=%d-" % start}
-        with urlopen(Request("%s/media/%d.mp4" % (self.proxy.address, number), headers=headers), timeout=10) as answer:
+        with urlopen(Request(served(self.proxy, "/media/%d.mp4" % number), headers=headers), timeout=10) as answer:
             return answer.status, answer.headers, answer.read()
 
     def prepared(self, number=1):
-        urlopen("%s/ahead/%d.mp4" % (self.proxy.address, number), timeout=5).close()
+        urlopen(served(self.proxy, "/ahead/%d.mp4" % number), timeout=5).close()
         self.assertTrue(wait_for(lambda: self.heads.get(self.address(number)).over))
         self.stub.requests.clear()
 
@@ -240,7 +240,7 @@ class HeadsTest(unittest.TestCase):
     def test_tapedeck_going_away_ends_the_answer(self):
         self.prepared()
         self.stub.close()
-        self.assertEqual(refused(urlopen, "%s/media/1.mp4" % self.proxy.address, timeout=10), 502)
+        self.assertEqual(refused(urlopen, served(self.proxy, "/media/1.mp4"), timeout=10), 502)
 
     def test_only_the_last_few_are_kept(self):
         for number in range(1, 8):

@@ -60,10 +60,15 @@ class NoService(Exception):
 
 def served(form, history_id):
     """The service's address for what plays (see localserver.py), so that Kodi doesn't get to see the token."""
-    address = kodi.service_address(SERVICE_WITHIN)
+    address = kodi.service_address(form, history_id, SERVICE_WITHIN)
     if not address:
         raise NoService
-    return "%s/%s/%d.%s" % (address, form, history_id, "mp4" if form == "media" else "m3u8")
+    return address + (".mp4" if form == "media" else ".m3u8")
+
+
+def plugin_address(**query):
+    """The plugin's address for playing a recording (router.play)."""
+    return "plugin://%s/play?%s" % (kodi.ID, urlencode(query))
 
 
 def playable_item(client, entry, snapshot=False):
@@ -83,6 +88,8 @@ def playable_item(client, entry, snapshot=False):
     shown = items.describe(entry, kodi.t, now)
     tag = item.getVideoInfoTag()
     tag.setMediaType("video")
+    # Kodi's remote interface tells this as the file that plays, in place of the service's address
+    tag.setFilenameAndPath(plugin_address(id=history_id))
     tag.setTitle(shown["label"])
     tag.setPlot(shown["plot"])
     tag.setStudios([shown["channel"]])
@@ -100,13 +107,13 @@ def playable_item(client, entry, snapshot=False):
 
 def prepare(entry):
     """Has the service fetch the beginning of a saved recording's file while its page is open (see heads.py)."""
-    address = kodi.service_address()
-    if not address or items.is_live(entry):
+    address = None if items.is_live(entry) else kodi.service_address("ahead", entry["id"])
+    if not address:
         return
 
     def ask():
         try:
-            urlopen("%s/ahead/%d.mp4" % (address, entry["id"]), timeout=2).close()
+            urlopen(address + ".mp4", timeout=2).close()
         except OSError as e:
             kodi.log("Preparing %d: %s" % (entry["id"], e), xbmc.LOGDEBUG)
     threading.Thread(target=ask, daemon=True).start()
@@ -139,7 +146,7 @@ def start(entry, offset=None, snapshot=False):
         query["from"] = "%.1f" % offset
     if snapshot:
         query["snapshot"] = "1"
-    address = "plugin://%s/play?%s" % (kodi.ID, urlencode(query))
+    address = plugin_address(**query)
     item = xbmcgui.ListItem(path=address, offscreen=True)
     if offset and (snapshot or not items.is_live(entry)):
         # Kodi keeps the start of the item it was asked to play for what the address resolves to

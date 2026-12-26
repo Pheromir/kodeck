@@ -13,7 +13,7 @@ import xbmcaddon
 import xbmcgui
 import xbmcvfs
 
-from . import api, fonts, items, po
+from . import addresses, api, fonts, items, po
 from . import layout as L
 from .pictures import Pictures
 
@@ -182,7 +182,8 @@ def secret_file():
 
 def note_service(port, secret):
     """Leaves where the service serves what plays for the plugin and the windows. Kodi's remote interface tells what is on
-    a window: there is the port only, and the secret in the address is in a file, beside the settings with the token."""
+    a window: there is the port only, and the secret the addresses are made with is in a file, beside the settings with the
+    token."""
     path = secret_file()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="ascii") as f:
@@ -190,8 +191,8 @@ def note_service(port, secret):
     home().setProperty(PROXY, str(port))
 
 
-def service_address(within=0.0):
-    """Where the service serves what plays, once it does `within` seconds; "" while it doesn't."""
+def service_address(form, history_id, within=0.0):
+    """Where the service serves a recording in one of its forms, once it runs `within` seconds; "" while it doesn't."""
     until = time.monotonic() + within
     while True:
         port = home().getProperty(PROXY)
@@ -200,7 +201,7 @@ def service_address(within=0.0):
                 with open(secret_file(), encoding="ascii") as f:
                     kept_port, secret = f.read().split()
                 if kept_port == port:
-                    return "http://127.0.0.1:%s/%s" % (port, secret)
+                    return addresses.address(port, secret, form, history_id)
             except (OSError, ValueError):
                 pass  # it is just being written
         if time.monotonic() >= until or xbmc.Monitor().waitForAbort(0.1):

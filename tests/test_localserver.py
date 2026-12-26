@@ -7,7 +7,7 @@ from urllib.request import Request, urlopen
 from kodeck import localserver
 from kodeck.api import Client
 
-from .stub_server import StubServer, refused
+from .stub_server import refused, served, StubServer
 
 PLAYLIST = """#EXTM3U
 #EXT-X-VERSION:9
@@ -98,9 +98,9 @@ class ProxyTest(unittest.TestCase):
         self.addCleanup(self.proxy.close)
 
     def test_serves_both_forms(self):
-        with urlopen(self.proxy.address + "/live/7.m3u8") as answer:
+        with urlopen(served(self.proxy, "/live/7.m3u8")) as answer:
             live = answer.read().decode()
-        with urlopen(self.proxy.address + "/snapshot/7.m3u8") as answer:
+        with urlopen(served(self.proxy, "/snapshot/7.m3u8")) as answer:
             snapshot = answer.read().decode()
         self.assertNotIn("DISCONTINUITY", live)
         self.assertIn("ENDLIST", snapshot)
@@ -109,18 +109,18 @@ class ProxyTest(unittest.TestCase):
 
     def test_head_answers_at_once(self):
         # Kodi asks when it saves what it knows of a played item
-        with urlopen(Request(self.proxy.address + "/live/7.m3u8", method="HEAD")) as answer:
+        with urlopen(Request(served(self.proxy, "/live/7.m3u8"), method="HEAD")) as answer:
             self.assertEqual(answer.status, 200)
         self.assertEqual(self.fetched, [])
 
     def test_length_and_stall(self):
         now = [100.0]
         self.proxy.clock = lambda: now[0]
-        urlopen(self.proxy.address + "/live/7.m3u8").read()
+        urlopen(served(self.proxy, "/live/7.m3u8")).read()
         self.assertEqual(self.proxy.length[7], 16.0)
         self.assertFalse(self.proxy.stalled(7, 20))
         now[0] = 130.0
-        urlopen(self.proxy.address + "/live/7.m3u8").read()  # the same: not grown
+        urlopen(served(self.proxy, "/live/7.m3u8")).read()  # the same: not grown
         self.assertTrue(self.proxy.stalled(7, 20))
         self.assertFalse(self.proxy.stalled(8, 20))  # one it never served
         self.proxy.ended.add(7)
@@ -138,7 +138,7 @@ class ProxyTest(unittest.TestCase):
 
     def test_errors(self):
         for path, status in (("/live/9.m3u8", 502), ("/other/7.m3u8", 404), ("/live/x.m3u8", 404)):
-            self.assertEqual(refused(urlopen, self.proxy.address + path), status)
+            self.assertEqual(refused(urlopen, served(self.proxy, path)), status)
 
     def test_only_with_the_secret(self):
         for address in ("http://127.0.0.1:%d/live/7.m3u8" % self.proxy.port,
@@ -154,7 +154,7 @@ class ProxyTest(unittest.TestCase):
 
     def test_only_for_this_host(self):
         # a page elsewhere reaching 127.0.0.1 through a name of its own (DNS rebinding) names that host
-        request = Request(self.proxy.address + "/live/7.m3u8", headers={"Host": "evil.example:%d" % self.proxy.port})
+        request = Request(served(self.proxy, "/live/7.m3u8"), headers={"Host": "evil.example:%d" % self.proxy.port})
         self.assertEqual(refused(urlopen, request), 404)
         self.assertEqual(self.fetched, [])
 
@@ -194,7 +194,7 @@ class PassingOn(unittest.TestCase):
         self.addCleanup(self.proxy.close)
 
     def ask(self, path, **headers):
-        return urlopen(Request(self.proxy.address + path, headers=headers), timeout=5)
+        return urlopen(Request(served(self.proxy, path), headers=headers), timeout=5)
 
     def test_a_saved_recording_whole(self):
         with self.ask("/media/7.mp4") as answer:
@@ -219,10 +219,20 @@ class PassingOn(unittest.TestCase):
     def test_segments_come_the_same_way(self):
         with self.ask("/live/7.m3u8") as answer:
             address = next(line for line in answer.read().decode().splitlines() if not line.startswith("#"))
-        self.assertTrue(address.startswith(self.proxy.address + "/segment/7/"))
+        self.assertTrue(address.startswith(served(self.proxy, "/segment/7/")))
         with urlopen(address, timeout=5) as answer:
             self.assertEqual(answer.read(), b"segment")
         self.assertEqual(self.stub.requests[-1][2]["Authorization"], "Bearer tok")
+
+    def test_a_recordings_address_opens_no_other(self):
+        """Kodi's remote interface tells where what plays comes from, until Kodi has played it once."""
+        with self.ask("/live/7.m3u8") as answer:
+            segment = next(line for line in answer.read().decode().splitlines() if not line.startswith("#"))
+        for address in (served(self.proxy, "/media/7.mp4"), segment):
+            self.assertNotIn(self.proxy.secret, address)
+            for other in ("8", "70", "-7", "x"):
+                self.assertEqual(refused(urlopen, address.replace("/7", "/" + other), timeout=5), 404)
+        self.assertEqual(self.stub.requests, [])
 
     def test_nothing_but_the_recordings_own_files(self):
         for path in ("/segment/7/%252e%252e/%252e%252e/auth/devices", "/segment/7/a%2525/b.ts",  # a proxy may decode once more
@@ -257,7 +267,7 @@ class PassingOn(unittest.TestCase):
         self.assertEqual(caught.exception.partial, VIDEO[:5000])
 
     def test_head_answers_without_asking_tapedeck(self):
-        with urlopen(Request(self.proxy.address + "/media/7.mp4", method="HEAD"), timeout=5) as answer:
+        with urlopen(Request(served(self.proxy, "/media/7.mp4"), method="HEAD"), timeout=5) as answer:
             self.assertEqual((answer.status, answer.headers["Content-Type"]), (200, "video/mp4"))
         self.assertEqual(self.stub.requests, [])
 

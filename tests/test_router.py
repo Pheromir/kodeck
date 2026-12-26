@@ -9,7 +9,7 @@ from . import kodi_stubs
 
 kodi_stubs.install()
 
-from kodeck import kodi, link, playback, progress, router  # noqa: E402
+from kodeck import addresses, kodi, link, playback, progress, router  # noqa: E402
 
 from .stub_server import StubServer  # noqa: E402
 
@@ -24,6 +24,11 @@ def entry(history_id, **fields):
     }
     base.update(fields)
     return base
+
+
+def at(path, port=5, secret="s3cret"):
+    """Where Kodeck's service serves a recording ("media/4.mp4")."""
+    return "http://127.0.0.1:%d/%s/%s" % (port, addresses.key(secret, int(path.split("/")[1].split(".")[0])), path)
 
 
 class RouterTest(unittest.TestCase):
@@ -125,7 +130,7 @@ class Playing(RouterTest):
         self.run_route("play", "?id=4")
         succeeded, item = self.kodi.resolved[0]
         self.assertTrue(succeeded)
-        self.assertEqual(item.path, "http://127.0.0.1:5/s3cret/media/4.mp4")
+        self.assertEqual(item.path, at("media/4.mp4"))
         self.assertEqual(item.mime, "video/mp4")
         with open(item.subtitles[0], "rb") as f:
             self.assertTrue(f.read().startswith(b"WEBVTT"))
@@ -142,10 +147,20 @@ class Playing(RouterTest):
         self.kodi.answers.append(False)
         self.run_route("play", "?id=11")  # with Kodi's own reader
         found = [item for _, item in self.kodi.resolved]
-        self.assertEqual([item.path for item in found], ["http://127.0.0.1:5/s3cret/" + path for path in (
+        self.assertEqual([item.path for item in found], [at(path) for path in (
             "media/4.mp4", "live/11.m3u8", "snapshot/11.m3u8", "stream/11.m3u8")])
         for item in found:
-            self.assertNotIn("tok", json.dumps([item.path, item.properties, item.art, item.subtitles]))
+            for word in ("tok", "s3cret"):
+                self.assertNotIn(word, json.dumps([item.path, item.properties, item.art, item.subtitles]))
+
+    def test_what_plays_goes_by_the_plugins_address(self):
+        """Kodi's remote interface tells the file that plays, and its playlist: where the item names none, the service's
+        address until Kodi has played the recording once, which is none to play it from again."""
+        self.kodi.conditions["System.AddonIsEnabled(inputstream.adaptive)"] = True
+        for query, address in (("?id=4&from=60", "play?id=4"), ("?id=11", "play?id=11"), ("?id=11&snapshot=1", "play?id=11")):
+            self.run_route("play", query)
+            item = self.kodi.resolved[-1][1]
+            self.assertEqual(item.tag.values.get("filenameandpath"), "plugin://plugin.video.kodeck/" + address)
 
     def test_without_the_service_nothing_plays(self):
         """Kodi would need the token, and writes the address it plays into its log once that is to tell everything."""
@@ -160,13 +175,28 @@ class Playing(RouterTest):
                 self.assertEqual(len(self.kodi.notifications), number)
         self.assertEqual(self.kodi.window[kodi.PLAY_FAILED], "1")
 
+    def test_a_recordings_page_has_its_beginning_fetched(self):
+        asked = []
+        with mock.patch.object(playback, "urlopen", lambda address, timeout: asked.append(address) or mock.Mock()):
+            playback.prepare(entry(11, status="recording", ended_at=None))  # it has no file yet
+            playback.prepare(entry(4))
+            for _ in range(100):
+                if asked:
+                    break
+                time.sleep(0.01)
+            self.assertEqual(asked, [at("ahead/4.mp4")])
+            kodi.forget_service()
+            playback.prepare(entry(4))
+            time.sleep(0.05)
+        self.assertEqual(len(asked), 1)
+
     def test_one_started_with_kodi_waits_for_the_service(self):
         kodi.forget_service()
         timer = threading.Timer(0.3, kodi.note_service, (6, "late"))
         timer.start()
         self.addCleanup(timer.join)
         self.run_route("play", "?id=4")
-        self.assertEqual(self.kodi.resolved[0][1].path, "http://127.0.0.1:6/late/media/4.mp4")
+        self.assertEqual(self.kodi.resolved[0][1].path, at("media/4.mp4", 6, "late"))
 
     def test_the_pages_data_is_passed_on_to_the_player(self):
         kodi.hand_over(entry(4, title="From its page"))
@@ -192,7 +222,7 @@ class Playing(RouterTest):
         self.kodi.conditions["System.AddonIsEnabled(inputstream.adaptive)"] = True
         self.run_route("play", "?id=11")
         item = self.kodi.resolved[0][1]
-        self.assertEqual(item.path, "http://127.0.0.1:5/s3cret/live/11.m3u8")
+        self.assertEqual(item.path, at("live/11.m3u8"))
         self.assertEqual(item.properties["inputstream"], "inputstream.adaptive")
 
     def test_turns_it_on_when_it_is_off_and_the_viewer_agrees(self):
@@ -237,7 +267,7 @@ class Playing(RouterTest):
     def test_without_it_kodis_own_reader_plays_it(self):
         self.run_route("play", "?id=11")
         item = self.kodi.resolved[0][1]
-        self.assertEqual(item.path, "http://127.0.0.1:5/s3cret/stream/11.m3u8")
+        self.assertEqual(item.path, at("stream/11.m3u8"))
         self.assertNotIn("inputstream", item.properties)
 
 

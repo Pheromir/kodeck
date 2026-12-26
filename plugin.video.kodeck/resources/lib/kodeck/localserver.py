@@ -18,8 +18,9 @@ a seek across a discontinuity brings Kodi down. So there are:
   going back to an earlier part.
 - stream: as Tapedeck has it, for Kodi's own HLS reader where inputstream.adaptive is missing.
 
-It is there for this Kodi only: the address has a secret no other program on the machine is told, and a request must name
-127.0.0.1 as its host, so a web page can't reach it through a name that resolves there. Nothing here imports Kodi."""
+It is there for this Kodi only: a recording's address has a key made from a secret no other program on the machine is
+told (see addresses.py), and a request must name 127.0.0.1 as its host, so a web page can't reach it through a name that
+resolves there. Nothing here imports Kodi."""
 
 import http.client
 import re
@@ -29,6 +30,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urljoin
 
+from . import addresses
 from .api import ApiError, Unreachable
 
 LL_HLS = ("#EXT-X-SERVER-CONTROL", "#EXT-X-PART-INF", "#EXT-X-PART:", "#EXT-X-PRELOAD-HINT", "#EXT-X-RENDITION-REPORT",
@@ -117,13 +119,14 @@ class Handler(BaseHTTPRequestHandler):
             return None
         path, _, query = self.path.partition("?")
         try:
-            secret, form, name = path.lstrip("/").split("/", 2)
+            key, form, name = path.lstrip("/").split("/", 2)
             name, _, rest = name.partition("/")
             history_id = int(name.split(".")[0])
         except ValueError:
             return None
         # as bytes: a text with other characters than ASCII can't be compared
-        if not secrets.compare_digest(secret.encode("utf-8", "replace"), self.proxy.secret.encode()) or form not in TYPES:
+        its_own = addresses.key(self.proxy.secret, history_id)
+        if not secrets.compare_digest(key.encode("utf-8", "replace"), its_own.encode()) or form not in TYPES:
             return None
         if form == "segment":
             return (form, history_id, rest + ("?" + query if query else "")) if stays_below(rest) else None
@@ -235,7 +238,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Proxy:
-    """Serves on 127.0.0.1 at a free port, below a secret path (`address`). `fetch(history_id)` returns Tapedeck's
+    """Serves on 127.0.0.1 at a free port, each recording below a key of its own. `fetch(history_id)` returns Tapedeck's
     playlist text, `base(history_id)` the address its files are below, and `open(address, range)` one of them to read
     from (see api.Client.open, or steady.Source.open, which goes on where an answer breaks off). `heads` keeps recordings'
     beginnings (heads.Heads). Keeps where each running recording's last part begins and how long its playlist is, for the
@@ -252,12 +255,14 @@ class Proxy:
         self.server = Server(("127.0.0.1", 0), type("ProxyHandler", (Handler,), {"proxy": self}))
         self.port = self.server.server_address[1]
         self.hosts = ("127.0.0.1:%d" % self.port, "localhost:%d" % self.port)
-        self.address = "http://127.0.0.1:%d/%s" % (self.port, self.secret)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def address(self, form, history_id):
+        return addresses.address(self.port, self.secret, form, history_id)
 
     def playlist(self, form, history_id):
         text = self.fetch(history_id)
-        playlist, last_part = rewrite(text, self.base(history_id), "%s/segment/%d/" % (self.address, history_id), form)
+        playlist, last_part = rewrite(text, self.base(history_id), self.address("segment", history_id) + "/", form)
         length = playlist_length(playlist)
         with self.lock:
             if history_id not in self.length:

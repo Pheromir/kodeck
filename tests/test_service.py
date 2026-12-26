@@ -96,14 +96,15 @@ class Service(unittest.TestCase):
     def test_its_secret_is_for_kodeck_alone(self):
         proxy, _ = progress.start_proxy()
         self.addCleanup(proxy.close)
-        self.assertEqual(kodi.service_address(), proxy.address)
+        self.assertEqual(kodi.service_address("media", 7), proxy.address("media", 7))
+        self.assertNotIn(proxy.secret, proxy.address("media", 7))
         self.assertNotIn(proxy.secret, json.dumps(self.kodi.window))  # Kodi's remote interface tells what is there
         self.assertNotIn(proxy.secret, json.dumps(self.kodi.log))
         # the port of a Kodi that ended without a word, and that of the next
         self.kodi.window[kodi.PROXY] = "1"
-        self.assertEqual(kodi.service_address(), "")
+        self.assertEqual(kodi.service_address("media", 7), "")
         kodi.forget_service()
-        self.assertEqual((kodi.service_address(), kodi.PROXY in self.kodi.window), ("", False))
+        self.assertEqual((kodi.service_address("media", 7), kodi.PROXY in self.kodi.window), ("", False))
 
     def test_what_plays_goes_on_where_an_answer_breaks_off(self):
         proxy, source = progress.start_proxy()

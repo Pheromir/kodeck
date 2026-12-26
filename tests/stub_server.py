@@ -1,8 +1,11 @@
 import json
+import re
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
+
+from kodeck import addresses
 
 
 class Quiet(ThreadingHTTPServer):
@@ -10,6 +13,12 @@ class Quiet(ThreadingHTTPServer):
         """The other side hangs up in several tests: that is no error to look for in their output."""
         if not isinstance(sys.exc_info()[1], ConnectionError):
             super().handle_error(request, client_address)
+
+
+def served(proxy, path):
+    """The address of `path` ("/live/7.m3u8") at Kodeck's service, with the key of the recording it names (or else 7's)."""
+    named = re.match(r"/\w+/(\d+)", path)
+    return "http://127.0.0.1:%d/%s%s" % (proxy.port, addresses.key(proxy.secret, int(named.group(1)) if named else 7), path)
 
 
 def refused(ask, *args, **kwargs):

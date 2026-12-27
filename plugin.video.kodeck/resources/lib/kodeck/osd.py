@@ -14,6 +14,7 @@ where playback is four times a second; and a worker for what asks Tapedeck (the 
 that neither of the others waits for the network. A running recording's own steps are in live.py, the chat's view in
 chatview.py."""
 
+import functools
 import os
 import threading
 import time
@@ -49,6 +50,19 @@ FULLSCREEN_VIDEO = 12005
 
 # Kodi's own dialogs for what plays, as its fullscreen video opens them
 SETTINGS = (("osdvideosettings", 30527), ("osdaudiosettings", 30528), ("osdsubtitlesettings", 30510))
+
+
+def until_the_end(handler):
+    """For what a key or a click does: as playback ends, Kodi has no place in the video to tell or to go to any more, and
+    raises. The window closes with it."""
+    @functools.wraps(handler)
+    def handled(self, *args):
+        try:
+            handler(self, *args)
+        except RuntimeError:
+            if self.player.isPlayingVideo():
+                raise
+    return handled
 
 
 class Controls(Seeking):
@@ -364,7 +378,9 @@ class Controls(Seeking):
         else:
             left = max(0.0, length - position)
             self.set("kodeck.remaining", "-" + items.length_text(left))
-            self.set("kodeck.ends", kodi.t(30515) % time.strftime("%H:%M", time.localtime(time.time() + left)))
+            # in Kodi's words, as its clock stands right above: with 12 hours or 24
+            ends = xbmc.getInfoLabel("Player.FinishTime")
+            self.set("kodeck.ends", kodi.t(30515) % ends if ends else "")
         title = timeline.span_at(self.entry.get("titles"), position)
         self.set("kodeck.title", items.plain((title or {}).get("title")) or self.default_title)
         chapter = timeline.span_at(self.entry.get("chapters"), position)
@@ -390,6 +406,7 @@ class Controls(Seeking):
 
     # -- keys and buttons
 
+    @until_the_end
     def onAction(self, action):
         action_id = action.getId()
         if action_id in PLAYER_KEYS:
@@ -427,6 +444,7 @@ class Controls(Seeking):
         elif focus == L.OSD_SEEKBAR and action_id in (RIGHT, STEP_FORWARD):
             self.move_seek(1)
 
+    @until_the_end
     def onClick(self, control_id):
         if control_id == L.OSD_SEEKBAR:
             if not self.osd:

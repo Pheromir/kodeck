@@ -2,6 +2,7 @@ import json
 import os
 import time
 import unittest
+from unittest.mock import patch
 
 from . import kodi_stubs
 
@@ -87,6 +88,14 @@ class OsdTest(unittest.TestCase):
         """The pictures the window shows, by where they are."""
         return {image[:4]: image[4] for image in kodi_stubs.Drawn(self.look.XML, dict(self.dialog.properties)).images}
 
+    def test_the_end_is_told_as_kodis_clock_tells_the_time(self):
+        """With 12 hours or 24, as the viewer set Kodi: the clock stands right above."""
+        for finish in ("11:30 PM", "23:30"):
+            self.kodi.player["finish"] = finish
+            self.assertTrue(wait_for(lambda finish=finish: self.prop("kodeck.ends") == "Ends at " + finish), finish)
+        self.kodi.player["finish"] = ""  # Kodi doesn't know it yet
+        self.assertTrue(wait_for(lambda: self.prop("kodeck.ends") == ""))
+
     def test_shows_the_recording_and_where_it_plays(self):
         # the heatmap comes from the worker: the tick after it has the chat's rate too
         self.assertTrue(wait_for(lambda: "messages" in self.prop("kodeck.stats")))
@@ -119,6 +128,22 @@ class OsdTest(unittest.TestCase):
         self.dialog.show_osd(False)
         self.dialog.onAction(Action(osd.LEFT))
         self.assertEqual(self.kodi.player["seeks"][-1], 100.0)
+
+    def test_a_key_or_click_as_playback_ends_is_no_error(self):
+        """Kodi then has no place in the video to tell or to go to, and raises; its log would show an error of Kodeck's."""
+        self.dialog.show_osd()
+        self.kodi.player["playing"] = False
+        for key in (osd.RIGHT, osd.LEFT, osd.CHAPTER_FORWARD, osd.CHAPTER_BACK):
+            self.dialog.onAction(Action(key))
+        for name in ("back", "forward", "previous", "next", "highlight", "bookmark"):
+            self.dialog.getControl(L.OSD_BUTTONS).selectItem(list(self.dialog.buttons).index(name))
+            self.dialog.onClick(L.OSD_BUTTONS)
+        self.assertEqual((self.kodi.player["seeks"], self.bookmarks), ([], []))
+
+    def test_an_error_while_it_plays_isnt_hidden(self):
+        with patch.object(self.dialog, "jump", side_effect=RuntimeError("something else")):
+            with self.assertRaises(RuntimeError):
+                self.dialog.onAction(Action(osd.RIGHT))
 
     def test_pressed_in_a_row_each_one_jumps(self):
         # the controls that a jump shows for a moment weren't asked for: the next press moved their cursor, which waits for OK

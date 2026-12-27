@@ -400,7 +400,13 @@ class Player:
         return self.playing_file
 
     def getTime(self):
+        self.still_playing()
         return state.player["time"]
+
+    @staticmethod
+    def still_playing():
+        if not state.player["playing"]:
+            raise RuntimeError("Kodi is not playing any media file")
 
     def getTotalTime(self):
         return state.player["total"]
@@ -409,6 +415,7 @@ class Player:
         return self.playing and state.player["playing"]
 
     def seekTime(self, secs):
+        self.still_playing()
         state.player["time"] = secs
         state.player["seeks"].append(secs)
 
@@ -451,6 +458,8 @@ def _builtin(command, wait=False):
 def _info_label(label):
     if label == "System.FriendlyName":
         return "LibreELEC"
+    if label == "Player.FinishTime":
+        return state.player.get("finish", "")
     in_front = next((window for window in reversed(state.windows) if not window.closed.is_set()), None)
     field = re.match(r"Control\.GetLabel\((\d+)\)\.index\(1\)$", label)
     if field:

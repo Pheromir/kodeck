@@ -487,6 +487,19 @@ class LiveTest(unittest.TestCase):
         # no frame from Kodi: the message over the paused video
         self.assertEqual(dialog.getProperty("kodeck.heldstill"), "")
 
+    def test_waits_at_once_where_tapedeck_says_the_stream_is_away(self):
+        # opened during a private show: the end came before the playlist could show that it doesn't grow
+        self.kodi.player.update(time=3586.0)
+        self.entry["live"] = {"capturing": False, "held": "private", "saved_at": None}
+        dialog = self.open()
+        self.assertTrue(wait_for(lambda: self.kodi.player["paused"]))
+        self.assertEqual(dialog.getProperty("kodeck.heldstate"), "Private show")
+        # captured again, and grown: on it goes
+        self.kodi.conditions["Player.Paused"] = True
+        self.entry["live"] = {"capturing": True, "held": None}
+        osd.PROXY.length[7] = 3650.0
+        self.assertTrue(wait_for(lambda: not self.kodi.player["paused"]))
+
     def test_a_manual_pause_survives_a_stall(self):
         self.kodi.player.update(time=3586, paused=True)
         self.kodi.conditions["Player.Paused"] = self.stall = True
@@ -539,6 +552,34 @@ class LiveTest(unittest.TestCase):
         self.addCleanup(setattr, live, "START_AFTER", 3.0)
         self.open(start_at=2400.0)
         self.assertTrue(wait_for(lambda: self.kodi.player["seeks"] == [2400.0]))
+
+    def test_starts_where_the_recording_is_also_while_its_stream_is_away(self):
+        """inputstream.adaptive goes back by as many segments as the last one fits into its delay: that one is short where
+        the stream broke off, and playback began minutes before the end."""
+        live.START_AFTER = 0.2
+        self.addCleanup(setattr, live, "START_AFTER", 3.0)
+        self.kodi.player["time"] = 3200.0
+        self.open()
+        self.assertTrue(wait_for(lambda: self.kodi.player["seeks"] == [3574.0]))
+        self.kodi.player["time"] = 3200.0  # the viewer went back from there: only the start is put right
+        time.sleep(0.6)
+        self.assertEqual((self.kodi.player["seeks"], self.played), ([3574.0], []))
+
+    def test_no_seek_where_it_starts_right_or_the_viewer_went_elsewhere(self):
+        live.START_AFTER = 0.2
+        self.addCleanup(setattr, live, "START_AFTER", 3.0)
+        for at, extra, press, seeks in ((3570.0, {}, None, []), (3200.0, {}, 2500.0, [2500.0]), (600.0, {"snapshot": True}, None, []),
+                                        (3200.0, {"start_at": 2400.0}, 2500.0, [2500.0]),
+                                        # Kodi starts a snapshot at the chosen place itself: it went back there once more
+                                        (606.0, {"snapshot": True, "start_at": 600.0}, None, []),
+                                        (1.0, {"snapshot": True, "start_at": 600.0}, None, [600.0])):
+            self.kodi.player.update(time=at, seeks=[])
+            dialog = self.open(**extra)
+            if press:
+                dialog.seek(press)
+            time.sleep(0.55)
+            self.assertEqual(self.kodi.player["seeks"], seeks, (at, extra))
+            dialog.finish()
 
 
 class NoChatTest(unittest.TestCase):

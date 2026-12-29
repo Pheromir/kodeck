@@ -6,11 +6,13 @@ import time
 
 import xbmc
 
-from . import kodi, playback
+from . import items, kodi, playback
 
 START_AFTER = 3.0  # seconds of playback before going to the place chosen to start from: a seek while it loads fails
 AT_EDGE = 30  # seconds from where the recording is now that count as live
 LIVE_AT = 8  # seconds before the end of what is recorded that a running recording plays at when it is live
+DELAY = 16  # seconds before the end inputstream.adaptive means to start at
+THERE = 15  # seconds from the place chosen to start from that count as there: by START_AFTER, and a segment off
 HOLD_BEFORE = 6  # seconds before the end of what was recorded where playback pauses while the recording doesn't grow
 STALLED_AFTER = 20  # seconds without a new segment after which a recording counts as not growing
 SNAPSHOT_END = 20  # seconds before a snapshot's end where playback goes on in the live playlist
@@ -25,6 +27,7 @@ class Live:
         self.window, self.proxy, self.clock = window, proxy, clock
         self.snapshot = snapshot  # played as it was when it started, to reach its earlier parts
         self.start_at = start_at  # where to go once it plays: the live playlist starts where the recording is now
+        self.settled = False  # whether it is where it is to start, or went where the viewer said
         self.opened_at = clock()
         self.restarting, self.restarted_at = False, 0.0
         self.held = False
@@ -46,6 +49,7 @@ class Live:
     def seek(self, secs):
         """Plays the recording anew for a place the playing form can't reach: the live playlist only its last part,
         a snapshot only what there was when it began. True when it did, or does already."""
+        self.settled = True
         if self.starts_anew():
             return True
         if not self.snapshot and secs < self.proxy.last_part.get(self.history_id, 0.0) - 1:
@@ -77,10 +81,17 @@ class Live:
         """What a tick does for a running recording. The position, or None while it starts anew or seeks."""
         if self.starts_anew():
             return None
-        if self.start_at is not None and self.clock() - self.opened_at >= START_AFTER:
-            start_at, self.start_at = self.start_at, None
-            self.window.seek(start_at)
-            return None
+        if not self.settled and self.clock() - self.opened_at >= START_AFTER:
+            self.settled = True
+            # a snapshot is there already, as Kodi starts it at the place its item names
+            if self.start_at is not None and not (self.snapshot and abs(position - self.start_at) < THERE):
+                self.window.seek(self.start_at)
+                return None
+            if self.start_at is None and not self.snapshot and self.edge() - position > AT_EDGE:
+                # inputstream.adaptive goes back by as many segments as the last one fits into its delay. Where the stream
+                # broke off (for a private show, say) that one is short, and it starts up to minutes before the end
+                self.window.player.seekTime(max(0.0, self.edge() - DELAY))
+                return None
         if self.snapshot:
             end = self.window.player.getTotalTime()
             if end > 0 and position >= end - SNAPSHOT_END:
@@ -108,7 +119,10 @@ class Live:
                 self.paused_here = False
                 self.window.held_changed(False)
             return
-        if end - position <= HOLD_BEFORE and self.proxy.stalled(self.history_id, STALLED_AFTER):
+        # Tapedeck may say so from the start; else the playlist shows it after a while
+        state = items.live_state(self.window.entry) or {}
+        away = not state.get("capturing", True) or self.proxy.stalled(self.history_id, STALLED_AFTER)
+        if end - position <= HOLD_BEFORE and away:
             self.held = True
             self.window.set("kodeck.held", "1")
             self.paused_here = not xbmc.getCondVisibility("Player.Paused")
@@ -119,6 +133,7 @@ class Live:
             self.window.show_osd()
 
     def go_live(self):
+        self.settled = True
         if self.snapshot:
             self.restart(None, False)
         else:

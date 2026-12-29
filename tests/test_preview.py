@@ -78,7 +78,12 @@ class PreviewTest(unittest.TestCase):
             setattr(items, name, value)
         self.window = Window()
         self.preview = previews.Preview(self.window)
-        self.addCleanup(self.preview.stopped.set)
+        self.addCleanup(self.end)
+
+    def end(self):
+        self.preview.stopped.set()
+        if self.preview.ident:
+            self.preview.join(3)  # what it logs yet would be the next test's
 
     def test_only_a_settled_tile_fetches_and_a_missing_sheet_does_not_block_it(self):
         sheets = Mock()

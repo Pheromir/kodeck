@@ -115,8 +115,8 @@ def from_recording(recording):
 
 def idle_since(entry):
     """When a running recording's last part ended while no capture runs (its stream away, Tapedeck waiting for it to
-    come back), as Tapedeck is to tell (Mindus1/tapedeck#459): nothing is recorded after it, and until the next part
-    begins Tapedeck's `missing` doesn't count that stretch."""
+    come back): nothing is recorded after it, and until the next part begins Tapedeck's `missing` doesn't count that
+    stretch."""
     return entry.get("idle_since") or (entry.get("live") or {}).get("idle_since")
 
 
@@ -270,7 +270,8 @@ def meta_line(entry, now):
     return " · ".join(parts)
 
 
-# Why a Chaturbate room isn't public, as Tapedeck's web app names it
+# Why a stream is on but can't be recorded, where its service has no words of its own for it (see services.held): before
+# 0.2.0 Tapedeck had Chaturbate built in, and these for its rooms
 HELD = {"private": 30415, "hidden": 30416, "group": 30417, "away": 30418, "password protected": 30419}
 # The state badge's widths: Kodi gives a label no background that grows with it, so the badge picks the narrowest
 # that holds its text
@@ -286,9 +287,10 @@ def live_state(entry):
     return entry if "capturing" in entry else None
 
 
-def state_text(entry, now, t):
+def state_text(entry, now, t, held=lambda login, reason: ""):
     """What a running recording's badge says in place of LIVE, as Tapedeck's web app has it: nothing is captured
-    right now but the recording goes on, or a word in its title is about to pause it. None while it records."""
+    right now but the recording goes on, or a word in its title is about to pause it. None while it records.
+    `held(login, reason)` is what the channel's service calls a reason why its stream can't be recorded."""
     live = live_state(entry) if is_live(entry) else None
     if not live or (live.get("capturing", True) and live.get("held") is None and live.get("pause_at") is None):
         return None
@@ -297,8 +299,8 @@ def state_text(entry, now, t):
         return t(30413) % length_text(left) if left > 0 else t(30412)
     if live.get("pause_word") is not None:
         return t(30414)
-    if live.get("held"):
-        return t(HELD.get(live["held"], 30420))
+    if live.get("held") is not None:  # "" where it gives none
+        return held(entry.get("login"), live["held"]) or t(HELD.get(live["held"], 30420))
     if live.get("disk_full"):
         return t(30421)
     if live.get("limited"):
@@ -325,7 +327,7 @@ def state_width(text):
 def update_live(entry, recording):
     """Takes a fresh `/recordings` entry's state into `entry`, as `live_state` reads it."""
     fresh = {key: recording.get(key) for key in
-             ("capturing", "held", "saved_at", "limited", "disk_full", "pause_word", "pause_at")}
+             ("capturing", "held", "idle_since", "saved_at", "limited", "disk_full", "pause_word", "pause_at")}
     if isinstance(entry.get("live"), dict):
         entry["live"] = fresh
     else:

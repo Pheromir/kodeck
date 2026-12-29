@@ -86,6 +86,19 @@ class Page(unittest.TestCase):
         page = self.open_page(entry(status="recording", ended_at=None, profile_image_url="/api/channels/c/avatar"))
         self.assertEqual([address.rsplit("/", 1)[-1].partition("?")[0] for address in page.pictures.live], ["thumbnail"])
 
+    def test_whose_channel_it_is(self):
+        def marks(**fields):
+            page = self.open_page(entry(login="kick:sam", display_name="sam", **fields))
+            self.assertEqual(page.getProperty("kodeck.channel"), "sam[COLOR FF9A9CA3] · Kick[/COLOR]")
+            drawn = kodi_stubs.Drawn("script-kodeck-detail.xml", page.properties).images
+            return [image[2] for image in drawn if image[4] == page.getProperty("kodeck.mark")], \
+                [image[2] for image in drawn if image[4] == page.getProperty("kodeck.avatar")]
+        (small,), avatar = marks(profile_image_url="/api/channels/kick:sam/avatar")
+        (large,), none = marks()  # in the picture's place where there is none
+        self.assertEqual((avatar, none), ([64.0], []))
+        self.assertLess(small, 28)
+        self.assertGreater(large, 40)
+
     def test_a_started_one_has_both(self):
         page = self.open(entry(position=1200.0))
         self.assertEqual(self.marks(page), (kodi.t(30035), kodi.t(30036)))

@@ -26,6 +26,11 @@ def recording(history_id, **state):
     return base
 
 
+# one an extension adds, as Tapedeck's `/services` has it
+SERVICES = [{"id": "demo", "name": "Demo", "prefix": "dm:", "icon": {"path": "M4 4h16v16H4z", "color": "#f97316"},
+             "held": {"break": {"en": "On a break"}}}]
+
+
 def saved(history_id):
     return {"id": history_id, "login": "vexa", "title": "Stream %d" % history_id, "status": "done", "started_at": 1000,
             "ended_at": 2000, "missing": 0, "position": None, "watched_at": None}
@@ -200,6 +205,49 @@ class RunningTiles(unittest.TestCase):
         self.window.follow_focus(1000)
         left = self.row.getListItem(0)
         self.assertEqual((left.art["thumb"], left.getProperty("live")), ("/tmp/1-b.jpg", "true"))
+
+    def test_a_tile_has_its_services_mark(self):
+        self.home_answers()
+        self.stub.routes[("GET", "/api/services")] = (200, SERVICES)
+        self.stub.routes[("GET", "/api/recordings")] = (200, [recording(1, login="dm:anna", capturing=False, held="break"),
+                                                             recording(2)])
+        self.window.open_page("home")
+        anna, other = self.row.getListItem(0), self.row.getListItem(1)
+        mark = anna.getProperty("mark")
+        self.assertTrue(os.path.isfile(mark) and os.path.isfile(other.getProperty("mark")))
+        self.assertNotEqual(mark, other.getProperty("mark"))
+        self.assertEqual(anna.getProperty("state"), "On a break")  # in the service's own words
+        # the window draws the latest picture over the focused one: the mark stays where it was
+        self.window.live_pictures[1] = "/tmp/1-a.jpg"
+        self.focus(NOW_ROW, 0)
+        self.window.follow_focus(1000)
+        tile = self.window.focused_tile()
+        drawn = [i for i in kodi_stubs.Drawn("script-kodeck-main.xml", self.window.properties).images if i[4] == mark]
+        self.assertEqual(len(drawn), 1)
+        left, top, width, height = drawn[0][:4]
+        self.assertEqual((left + width / 2, top + height / 2), (tile["x"] + L.RING + L.ROW_TILE[0] - L.BADGE_INSET - L.MARK / 2,
+                                                                tile["y"] + L.RING + L.BADGE_INSET + L.MARK / 2))
+        # its state beside it, however long that is
+        for size in range(len(items.STATE_WIDTHS)):
+            shown = dict(self.window.properties, **{"kodeck.focusstate": "Held", "kodeck.focusstatesize": str(size)})
+            badge, = [i for i in kodi_stubs.Drawn("script-kodeck-main.xml", shown).labels if i[4] == "Held"]
+            self.assertLess(badge[0] + badge[2], left, size)
+        # Tapedeck is asked for its services now and then, not with every look, and not for the settings
+        self.window.refresh()
+        self.window.open_page("settings")
+        self.assertEqual(sum(request[1] == "/api/services" for request in self.stub.requests), 1)
+
+    def test_channels_tell_their_service(self):
+        self.stub.routes[("GET", "/api/services")] = (200, SERVICES)
+        self.stub.routes[("GET", "/api/channels")] = (200, [{"login": "anna", "display_name": "anna", "recordings": 1},
+                                                           {"login": "dm:anna", "display_name": "anna", "recordings": 3}])
+        self.stub.routes[("GET", "/api/unscheduled")] = (200, [{"login": "gone:bea", "display_name": "bea", "recordings": 2}])
+        self.window.open_page("channels")
+        listed = self.window.getControl(L.CHANNELS).items
+        self.assertEqual([(item.label, item.label2) for item in listed],
+                         [("anna[COLOR FF9A9CA3] · Twitch[/COLOR]", "1 recording"),
+                          ("anna[COLOR FF9A9CA3] · Demo[/COLOR]", "3 recordings"), ("bea", "2 recordings")])
+        self.assertEqual(len({item.getProperty("mark") for item in listed}), 3)
 
     def test_a_tiles_picture_has_no_token_in_its_address(self):
         address, put = self.window.pictures.wanted[0]

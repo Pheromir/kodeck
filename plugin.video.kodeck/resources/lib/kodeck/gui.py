@@ -150,11 +150,17 @@ class Window(RunningTiles, FocusedTile, SettingsView, xbmcgui.WindowXML):
             "library": self.ask_history, "starred": self.ask_history, "channel": self.ask_history,
             "search": self.ask_history, "channels": self.ask_channels, "settings": lambda: self.load_settings,
         }[self.page]
-        if again:
+
+        def answers():
             show = self.fetch(ask)
+            if self.page != "settings":
+                kodi.learn_services(self.client)  # once Tapedeck answered: else its silence would be waited for twice
+            return show
+        if again:
+            show = answers()
         else:
             with self.hint():
-                show = self.fetch(ask)
+                show = answers()
         if self.left():
             raise Left  # while its entries came
         said = self.getProperty("kodeck.empty")
@@ -305,7 +311,9 @@ class Window(RunningTiles, FocusedTile, SettingsView, xbmcgui.WindowXML):
         control.reset()
         listed = []
         for channel in channels:
-            item = xbmcgui.ListItem(channel["name"], kodi.recordings_text(channel["recordings"]), offscreen=True)
+            item = xbmcgui.ListItem(kodi.channel_text(channel["login"], channel["name"]),
+                                    kodi.recordings_text(channel["recordings"]), offscreen=True)
+            item.setProperty("mark", kodi.service_mark(channel["login"]))
             address = items.picture(self.client, channel["picture"])
             if address:
                 self.pictures.show(self.client, address, lambda path, item=item: item.setArt({"thumb": path}))
@@ -332,6 +340,7 @@ class Window(RunningTiles, FocusedTile, SettingsView, xbmcgui.WindowXML):
     def tile(self, entry, now):
         shown = items.describe(entry, kodi.t, now)
         item = xbmcgui.ListItem(shown["title"], items.tile_details(entry), offscreen=True)
+        item.setProperty("mark", kodi.service_mark(entry.get("login")))
         self.show_picture(item, entry, now)
         if shown["live"]:
             self.badge(item, entry, now)

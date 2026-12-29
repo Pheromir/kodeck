@@ -136,10 +136,11 @@ def show_history(client, handle, params):
 
 def show_channels(client, handle, params):
     channels = items.channels(client.get("/channels"), client.get("/unscheduled"))
+    kodi.learn_services(client)
     addresses = [items.picture(client, channel["picture"]) for channel in channels]
     pictures = list_pictures(client, addresses)
     for channel, address in zip(channels, addresses):
-        item = xbmcgui.ListItem(channel["name"], offscreen=True)
+        item = xbmcgui.ListItem(kodi.channel_text(channel["login"], channel["name"]), offscreen=True)
         picture = pictures.get(address) or "DefaultActor.png"
         item.setArt({"thumb": picture, "icon": picture, "fanart": FANART})
         item.getVideoInfoTag().setPlot(kodi.recordings_text(channel["recordings"]))

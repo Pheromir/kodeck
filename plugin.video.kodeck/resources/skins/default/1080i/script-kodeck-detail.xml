@@ -9,8 +9,11 @@
 <control type="image"><left>560</left><top>0</top><width>1360</width><height>765</height><aspectratio>scale</aspectratio>
 <texture background="true">$INFO[Window.Property(kodeck.picture)]</texture></control>
 <control type="image"><left>560</left><top>0</top><width>1360</width><height>765</height><texture>kodeck-fade.png</texture></control>
-<control type="image"><left>120</left><top>150</top><width>64</width><height>64</height><aspectratio>scale</aspectratio>
-<texture diffuse="kodeck-mask-channel.png" background="true">$INFO[Window.Property(kodeck.avatar)]</texture></control>
+<control type="image"><left>120</left><top>150</top><width>64</width><height>64</height><aspectratio>scale</aspectratio><texture diffuse="kodeck-mask-channel.png" background="true">$INFO[Window.Property(kodeck.avatar)]</texture></control>
+<control type="image"><left>161</left><top>191</top><width>28</width><height>28</height><texture colordiffuse="FF111215">kodeck-dot.png</texture><visible>!String.IsEmpty(Window.Property(kodeck.mark)) + !String.IsEmpty(Window.Property(kodeck.avatar))</visible></control>
+<control type="image"><left>165</left><top>195</top><width>20</width><height>20</height><texture>$INFO[Window.Property(kodeck.mark)]</texture><visible>!String.IsEmpty(Window.Property(kodeck.mark)) + !String.IsEmpty(Window.Property(kodeck.avatar))</visible></control>
+<control type="image"><left>120</left><top>150</top><width>64</width><height>64</height><texture colordiffuse="FF24252B">kodeck-dot.png</texture><visible>!String.IsEmpty(Window.Property(kodeck.mark)) + String.IsEmpty(Window.Property(kodeck.avatar))</visible></control>
+<control type="image"><left>129</left><top>159</top><width>45</width><height>45</height><texture>$INFO[Window.Property(kodeck.mark)]</texture><visible>!String.IsEmpty(Window.Property(kodeck.mark)) + String.IsEmpty(Window.Property(kodeck.avatar))</visible></control>
 <control type="label"><left>204</left><top>150</top><width>900</width><height>64</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window.Property(kodeck.channel)]</label><aligny>center</aligny></control>
 <control type="image"><left>120</left><top>96</top><width>86</width><height>34</height><texture border="17" colordiffuse="FFE5484D">kodeck-pill.png</texture><visible>String.IsEqual(Window.Property(kodeck.live),true)</visible></control>
 <control type="label"><left>120</left><top>96</top><width>86</width><height>34</height><font>font_flag</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window(Home).Property(kodeck.t30400)]</label><align>center</align><aligny>center</aligny><visible>String.IsEqual(Window.Property(kodeck.live),true)</visible></control>

@@ -13,7 +13,7 @@ import xbmcaddon
 import xbmcgui
 import xbmcvfs
 
-from . import addresses, api, fonts, items, po
+from . import addresses, api, fonts, items, marks, po, services
 from . import layout as L
 from .pictures import Pictures
 
@@ -76,6 +76,54 @@ def t(string_id):
 
 def recordings_text(count):
     return t(30407) if count == 1 else t(30406) % count
+
+
+SERVICES_FOR = 600  # seconds Tapedeck's list of its services is good for: an extension may come, or bring new words
+_services = {"base": None, "known": services.Services(), "until": 0.0}
+
+
+def learn_services(client):
+    """Asks Tapedeck for its services where what is known of them is old or another server's: for whoever is about to show
+    channels or recordings."""
+    now = time.monotonic()
+    if _services["base"] != client.base:
+        _services.update(base=client.base, known=services.Services(), until=0.0)
+    if now < _services["until"]:
+        return
+    try:
+        _services["known"] = services.Services(client.get("/services"))
+    except (api.Unauthorized, api.Unreachable):
+        return  # what is loaded next fails as well, and says so: they are asked for again with it
+    except api.ApiError as e:
+        log("Tapedeck lists no services, which one before 0.2.0 doesn't: %s" % e, xbmc.LOGDEBUG)
+    _services["until"] = now + SERVICES_FOR
+
+
+def service_name(login):
+    """What a channel's service is called; "" where that isn't known."""
+    return t(30423) if services.built_in(login) == "other" else _services["known"].name(login)
+
+
+def service_mark(login):
+    """The local file with the mark of a channel's service; "" where there is no room for one."""
+    try:
+        return marks.picture(os.path.join(temp_dir(), "pictures"), _services["known"].mark(login))
+    except OSError as e:
+        log("A service's mark: %s" % e, xbmc.LOGWARNING)
+        return ""
+
+
+def channel_text(login, name):
+    """A channel's name with its service's behind it, in grey: many are on several, under the same name."""
+    service = service_name(login)
+    return "%s[COLOR FF9A9CA3] · %s[/COLOR]" % (name, service) if service else name
+
+
+def state_text(entry, now):
+    """What a running recording's badge says in place of LIVE (see items.state_text), in Kodeck's language."""
+    texts()  # looks whether that changed
+    return items.state_text(entry, now, t,
+                            lambda login, reason: _services["known"].held(login, reason, _texts["language"]))
 
 
 def _settings():

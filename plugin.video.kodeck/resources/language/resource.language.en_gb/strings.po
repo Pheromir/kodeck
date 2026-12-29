@@ -505,7 +505,11 @@ msgid "Disk almost full"
 msgstr ""
 
 msgctxt "#30422"
-msgid "Held back by the recording limit"
+msgid "Recording limit reached"
+msgstr ""
+
+msgctxt "#30423"
+msgid "Other site"
 msgstr ""
 
 msgctxt "#30123"

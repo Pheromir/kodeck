@@ -77,6 +77,25 @@ PREVIEW_GRID = 901
 BADGE_INSET = 14  # where a tile's badges sit in it
 RING = 5  # the focus ring's width around a tile
 
+# A service's mark (see marks.py) on a round plate, which is so wide: on a tile's picture at the upper right, on a channel's
+# in Kodeck's window and beside its name
+MARK = 34
+MARK_GAP = 8  # between a tile's state badge, at the upper left, and the mark
+CHANNEL_MARK = 52
+AVATAR, AVATAR_MARK = 64, 28
+MARK_DRAWN = 0.7  # how much of its plate's width a mark takes
+
+
+def badge_room(width):
+    """How wide the state badge of a tile that wide may be."""
+    return width - 2 * BADGE_INSET - MARK - MARK_GAP
+
+
+def on_edge(size, plate):
+    """Where a plate goes in the box of a round picture, from its left and its top: its middle is on the circle's edge at
+    the lower right, as in Tapedeck."""
+    return int(round((size * (1 + 0.5 ** 0.5) - plate) / 2))
+
 
 def row_y(index):
     return ROW_TOP + index * (ROW_HEIGHT + ROW_GAP)

@@ -14,6 +14,7 @@ from urllib.parse import quote
 
 from .files import EXTENSIONS, extension, file_name, tidy, used, write
 from .items import KODI_TAGS
+from .services import built_in
 
 ALL, PLATFORM, OFF = "all", "platform", "off"  # the setting chat_emotes: which emotes are pictures
 SETS_FOR = 6 * 3600  # seconds a channel's third-party emotes are kept before they are asked for again
@@ -43,19 +44,14 @@ class Emote:
         return "Emote(%r)" % self.url
 
 
-def platform_of(login):
-    """The recording's platform by its login, as Tapedeck tells them apart."""
-    for prefix, platform in (("yt:", "youtube"), ("cb:", "chaturbate"), ("kick:", "kick"), ("web:", "other")):
-        if (login or "").startswith(prefix):
-            return platform
-    return "twitch"
-
-
 def sources(platform, user_id):
     """`(url, reader)` of the third-party lists for a channel, the global ones first: a channel's own come later and
-    win a name both have, 7TV's last."""
-    found = [("https://api.frankerfacez.com/v1/set/global", ffz), ("https://api.betterttv.net/3/cached/emotes/global", bttv),
-             ("https://7tv.io/v3/emote-sets/global", seventv)]
+    win a name both have, 7TV's last. Each service's only where it is at home, and none for a channel of an extension's,
+    where they would make pictures of ordinary words ("Clap")."""
+    found = [(url, reader) for url, reader, homes in (
+        ("https://api.frankerfacez.com/v1/set/global", ffz, ("twitch",)),
+        ("https://api.betterttv.net/3/cached/emotes/global", bttv, ("twitch", "youtube")),
+        ("https://7tv.io/v3/emote-sets/global", seventv, ("twitch", "youtube", "kick"))) if platform in homes]
     user_id = quote(str(user_id or ""), safe="")
     if user_id and platform == "twitch":
         found += [("https://api.frankerfacez.com/v1/room/id/%s" % user_id, ffz),
@@ -211,7 +207,7 @@ class Emotes:
     def __init__(self, entry, which, animated, folder, fetch_json, fetch_bytes, clock=time.time):
         self.which, self.animated, self.folder = which, animated, folder
         self.fetch_json, self.fetch_bytes, self.clock = fetch_json, fetch_bytes, clock
-        self.platform = platform_of(entry.get("login"))
+        self.platform = built_in(entry.get("login"))
         self.user_id = entry.get("user_id")
         self.named = {}
         self.ready = {}  # url: (path, width, height)

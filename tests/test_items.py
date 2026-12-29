@@ -1,7 +1,12 @@
+import os
 import unittest
 
-from kodeck import items
+from kodeck import items, po
+from kodeck import layout as L
 from kodeck.api import Client
+
+LANGUAGES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugin.video.kodeck", "resources",
+                         "language", "resource.language.%s")
 
 STRINGS = {30401: "Channel: %s", 30402: "Started: %s", 30403: "Resolution: %s", 30404: "Missing: %s", 30405: "Game: %s"}
 NOW = 2_000_000_000
@@ -133,7 +138,7 @@ class Lines(unittest.TestCase):
 STATE_TEXTS = {
     30410: "Reconnecting", 30411: "Reconnecting · %s", 30412: "Pausing", 30413: "Pausing · %s", 30414: "Paused",
     30415: "Private show", 30418: "Away", 30420: "Not public", 30421: "Disk almost full",
-    30422: "Held back by the recording limit",
+    30422: "Recording limit reached",
 }
 
 
@@ -159,11 +164,23 @@ class States(unittest.TestCase):
         self.assertEqual(self.text(capturing=False, held="private"), "Private show")
         self.assertEqual(self.text(held="away"), "Away")
         self.assertEqual(self.text(capturing=False, held="spaceship"), "Not public")
+        self.assertEqual(self.text(capturing=False, held=""), "Not public")  # an extension needs to give no reason
         self.assertEqual(self.text(capturing=False, disk_full=True, limited=True), "Disk almost full")
-        self.assertEqual(self.text(capturing=False, limited=True), "Held back by the recording limit")
+        self.assertEqual(self.text(capturing=False, limited=True), "Recording limit reached")
         self.assertEqual(self.text(capturing=False, saved_at=NOW + 1474), "Reconnecting · 24:34")
         self.assertEqual(self.text(capturing=False, saved_at=NOW - 3), "Reconnecting")
         self.assertEqual(self.text(capturing=False), "Reconnecting")
+
+    def test_why_a_stream_is_held_in_the_services_own_words(self):
+        asked = []
+
+        def held(login, reason):
+            asked.append((login, reason))
+            return {"private": "Closed", "club": "Club show"}.get(reason, "")
+        shown = [items.state_text(entry(status="recording", login="dm:anna", live=running(capturing=False, held=reason)), NOW,
+                                  STATE_TEXTS.get, held) for reason in ("private", "club", "away", "spaceship")]
+        self.assertEqual(shown, ["Closed", "Club show", "Away", "Not public"])
+        self.assertEqual(asked[0], ("dm:anna", "private"))
 
     def test_a_running_recording_from_recordings_carries_its_state_itself(self):
         recording = items.from_recording(dict(running(capturing=False, held="private"), history_id=9, login="x",
@@ -172,12 +189,21 @@ class States(unittest.TestCase):
 
     def test_fresh_states_go_where_they_are_read(self):
         listed = entry(status="recording", live=running())
-        items.update_live(listed, running(capturing=False, saved_at=NOW + 60))
+        items.update_live(listed, dict(running(capturing=False, saved_at=NOW + 60), idle_since=NOW - 5))
         self.assertTrue(items.counts_down(listed))
+        self.assertEqual(items.idle_since(listed), NOW - 5)
         recording = items.from_recording(dict(running(), history_id=9, started_at=NOW, missing=0))
         items.update_live(recording, running(capturing=False, limited=True))
-        self.assertEqual(items.state_text(recording, NOW, STATE_TEXTS.get), "Held back by the recording limit")
+        self.assertEqual(items.state_text(recording, NOW, STATE_TEXTS.get), "Recording limit reached")
         self.assertFalse(items.counts_down(recording))
+
+    def test_kodecks_own_states_fit_beside_the_mark(self):
+        """On Home's tiles, the narrowest, with the longest times there are."""
+        for language in ("en_gb", "de_de"):
+            texts = po.read(os.path.join(LANGUAGES % language, "strings.po"))
+            for string_id in range(30410, 30423):
+                text = texts[string_id] % "23:59:59" if "%s" in texts[string_id] else texts[string_id]
+                self.assertLessEqual(len(text) * items.STATE_CHAR + items.STATE_PADDING, L.badge_room(L.ROW_TILE[0]), text)
 
     def test_the_badge_takes_the_narrowest_width_that_holds_it(self):
         self.assertEqual(items.STATE_WIDTHS[items.state_width("Away")], 100)

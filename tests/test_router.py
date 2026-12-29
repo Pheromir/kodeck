@@ -111,6 +111,8 @@ class Browsing(RouterTest):
             "plugin://plugin.video.kodeck/history?login=cb%3Amoss", "plugin://plugin.video.kodeck/history?login=vexa"])
         self.assertTrue(os.path.exists(self.kodi.directory[1][1].art["thumb"]))
         self.assertEqual(self.kodi.directory[0][1].art["thumb"], "DefaultActor.png")
+        self.assertEqual([(d[1].label, d[1].tag.values["plot"]) for d in self.kodi.directory],
+                         [("Moss", "1 recording"), ("VexaPlays[COLOR FF9A9CA3] · Twitch[/COLOR]", "3 recordings")])
 
     def test_search_opens_its_results_as_a_folder(self):
         self.kodi.inputs.append(" boss ")

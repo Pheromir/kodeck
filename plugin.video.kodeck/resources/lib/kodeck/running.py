@@ -28,7 +28,7 @@ class RunningTiles:
     @staticmethod
     def badge(item, entry, now):
         """LIVE, or the state Tapedeck's web app shows in its place (Reconnecting · 4:12, Private show …)."""
-        state = items.state_text(entry, now, kodi.t)
+        state = kodi.state_text(entry, now)
         item.setProperty("state", state or "")
         item.setProperty("statesize", str(items.state_width(state)) if state else "")
         item.setProperty("live", "" if state else "true")
@@ -78,7 +78,7 @@ class RunningTiles:
             inset = L.RING + L.BADGE_INSET
             self.setProperty("kodeck.at.badge", L.spot(tile["x"] + inset, tile["y"] + inset))
             self.badged, self.overlay_picture = key, None
-        state = items.state_text(entry, now, kodi.t)
+        state = kodi.state_text(entry, now)
         self.setProperty("kodeck.focusstate", state or "")
         self.setProperty("kodeck.focusstatesize", str(items.state_width(state)) if state else "")
         self.setProperty("kodeck.focuslive", "" if state else "true")
@@ -271,6 +271,7 @@ class States(threading.Thread):
         answer."""
         try:
             running = self.window.client.get("/recordings")
+            kodi.learn_services(self.window.client)
             return running, self.window.ask_rows() if self.window.page == "home" else None
         except (api.ApiError, api.Unreachable) as e:
             kodi.log("Asking for the running recordings failed: %s" % e, xbmc.LOGWARNING)

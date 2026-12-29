@@ -66,9 +66,10 @@ def reset():
     state = State()
     loaded = sys.modules.get("kodeck.kodi")
     if loaded:
-        # what stays with the module, in Kodi for as long as a window is open: the texts of another test's language, and
-        # that Kodeck's window shows what is told
+        # what stays with the module, in Kodi for as long as a window is open: the texts of another test's language, its
+        # Tapedeck's services, and that Kodeck's window shows what is told
         loaded._texts.update(language=None, strings={}, checked=0.0)
+        loaded._services.update(base=None)
         loaded.own_toasts = False
     return state
 

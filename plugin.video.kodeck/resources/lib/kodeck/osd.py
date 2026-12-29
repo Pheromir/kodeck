@@ -144,12 +144,18 @@ class Controls(Seeking):
     def show_entry(self):
         entry, now = self.entry, int(time.time())
         shown = items.describe(entry, kodi.t, now)
-        self.set("kodeck.channel", shown["channel"])
+        self.show_channel()
         self.show_avatar(items.picture(self.client, entry.get("profile_image_url")))
         self.default_title = shown["title"]
         self.set("kodeck.title", shown["title"])
         self.set("kodeck.meta", items.meta_line(entry, now))
         self.set("kodeck.live", "true" if self.live else "")
+
+    def show_channel(self):
+        """The channel's name and service: again once Tapedeck's services are known."""
+        login = self.entry.get("login")
+        self.set("kodeck.mark", kodi.service_mark(login))
+        self.set("kodeck.channel", kodi.channel_text(login, items.channel_name(self.entry)))
 
     def show_avatar(self, address):
         picture = self.pictures.here(self.client, address) if address else ""
@@ -238,6 +244,8 @@ class Controls(Seeking):
         worker."""
         history_id = self.entry["id"]
         fresh, self.fresh = self.fresh, False
+        kodi.learn_services(self.client)
+        self.show_channel()
         try:
             if self.live and not fresh:
                 self.entry = self.client.get("/history/%d" % history_id)
@@ -322,7 +330,7 @@ class Controls(Seeking):
             self.drop_still()
 
     def show_held(self):
-        state = items.state_text(self.entry, int(time.time()), kodi.t)
+        state = kodi.state_text(self.entry, int(time.time()))
         self.set("kodeck.heldstate", state or kodi.t(30525))
         self.set("kodeck.heldwarn", "1" if state else "")
 

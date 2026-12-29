@@ -78,6 +78,7 @@ class FocusedTile:
         self.setProperty("kodeck.frame", path)
         if self.getProperty("kodeck.preview") != str(tile["clip"]):
             self.setProperty("kodeck.at.tile", L.spot(tile["x"], tile["y"]))
+            self.setProperty("kodeck.framemark", kodi.service_mark(tile["entry"].get("login")))  # as the tile has it
             self.setProperty("kodeck.preview", str(tile["clip"]))
 
 

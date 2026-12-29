@@ -88,6 +88,11 @@ class OsdTest(unittest.TestCase):
         """The pictures the window shows, by where they are."""
         return {image[:4]: image[4] for image in kodi_stubs.Drawn(self.look.XML, dict(self.dialog.properties)).images}
 
+    def test_whose_channel_it_is(self):
+        self.assertTrue(wait_for(lambda: self.prop("kodeck.channel") == "VexaPlays[COLOR FF9A9CA3] · Twitch[/COLOR]"))
+        self.assertTrue(os.path.isfile(self.prop("kodeck.mark")))
+        self.assertIn(self.prop("kodeck.mark"), self.images().values())
+
     def test_the_end_is_told_as_kodis_clock_tells_the_time(self):
         """With 12 hours or 24, as the viewer set Kodi: the clock stands right above."""
         for finish in ("11:30 PM", "23:30"):
@@ -99,7 +104,7 @@ class OsdTest(unittest.TestCase):
     def test_shows_the_recording_and_where_it_plays(self):
         # the heatmap comes from the worker: the tick after it has the chat's rate too
         self.assertTrue(wait_for(lambda: "messages" in self.prop("kodeck.stats")))
-        self.assertEqual(self.prop("kodeck.channel"), "VexaPlays")
+        self.assertTrue(self.prop("kodeck.channel").startswith("VexaPlays"))
         self.assertEqual(self.prop("kodeck.title"), "Speedruns all day")
         self.assertEqual(self.prop("kodeck.chapter"), "Intro")
         self.assertEqual(self.prop("kodeck.position"), "1:40")

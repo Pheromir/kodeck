@@ -25,16 +25,16 @@ FFZ = {"sets": {"3": {"emoticons": [{"name": "LilZ", "width": 28, "height": 28, 
 
 
 class Lists(unittest.TestCase):
-    def test_platform_and_lists_of_a_channel(self):
-        self.assertEqual(emotes.platform_of("kick:sam"), "kick")
-        self.assertEqual(emotes.platform_of("teosgame"), "twitch")
+    def test_the_lists_of_a_channel(self):
         urls = [url for url, _ in emotes.sources("twitch", "981")]
         self.assertEqual(urls[-1], "https://7tv.io/v3/users/twitch/981")  # the channel's 7TV last: it wins a name
         self.assertIn("https://api.betterttv.net/3/cached/users/twitch/981", urls)
         kick = [url for url, _ in emotes.sources("kick", "55")]
-        self.assertEqual(kick[-1], "https://7tv.io/v3/users/kick/55")
-        self.assertFalse(any("betterttv.net/3/cached/users" in url or "/room/" in url for url in kick))
-        self.assertEqual(len(emotes.sources("youtube", None)), 3)  # the global ones only
+        # each where it is at home, as in Tapedeck: a word of Kick's chat is none of BetterTTV's emotes
+        self.assertEqual(kick, ["https://7tv.io/v3/emote-sets/global", "https://7tv.io/v3/users/kick/55"])
+        self.assertEqual([url for url, _ in emotes.sources("youtube", None)],
+                         ["https://api.betterttv.net/3/cached/emotes/global", "https://7tv.io/v3/emote-sets/global"])
+        self.assertEqual((emotes.sources(None, "981"), emotes.sources("other", "981")), ([], []))
 
     def test_an_id_stays_an_id_in_an_address(self):
         self.assertIn("https://7tv.io/v3/users/twitch/7%2F..%3Fa%23", [url for url, _ in emotes.sources("twitch", "7/..?a#")])
@@ -108,7 +108,7 @@ class Loading(unittest.TestCase):
         emotes.Emotes.LISTS.clear()
         emotes.Emotes.PICTURES.clear()
 
-    def make(self, which=emotes.ALL, answers=None, pictures=None):
+    def make(self, which=emotes.ALL, answers=None, pictures=None, entry=None):
         answers = answers if answers is not None else {}
 
         def fetch_json(url):
@@ -122,7 +122,8 @@ class Loading(unittest.TestCase):
             if url not in (pictures or {}):
                 raise OSError("down")
             return pictures[url]
-        return emotes.Emotes({"login": "teosgame", "user_id": "981"}, which, True, os.path.join(self.state.temp, "e"),
+        entry = entry or {"login": "teosgame", "user_id": "981"}
+        return emotes.Emotes(entry, which, True, os.path.join(self.state.temp, "e"),
                              fetch_json, fetch_bytes, clock=lambda: self.now)
 
     def test_lists_a_channel_has_and_the_ones_that_fail(self):
@@ -185,6 +186,14 @@ class Loading(unittest.TestCase):
         self.now += emotes.SETS_FOR + 1
         self.make(answers=answers).load_sets()
         self.assertEqual(len(self.asked), 2 * asked)  # old: asked again
+
+    def test_an_extensions_channel_has_nobodys_emotes(self):
+        """It was taken for one of Twitch's: "Clap" and "EZ" became pictures in its chat, where Tapedeck has words."""
+        found = self.make(answers={}, entry={"login": "dm:anna", "user_id": ""})
+        found.load_sets()
+        self.assertEqual((self.asked, found.named), ([], {}))
+        message = {"text": "Clap :wave:", "emoji": {":wave:": "https://demo.example/wave.png"}}
+        self.assertEqual([text for text, emote in found.pieces(message) if emote is None and text.strip()], ["Clap"])
 
     def test_a_list_that_failed_is_asked_for_again_later(self):
         self.make().load_sets()

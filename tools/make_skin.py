@@ -23,6 +23,7 @@ ACCENT = "FF7C3AED"
 LIVE = "FFE5484D"
 WARN = "FFFCD34D"  # Tapedeck's warn colours (dark): its state badges
 WARN_SOFT = "FF2A2009"
+PLATE = "D0000000"  # behind a tile's length and its service's mark
 LINK_TEXT = "FFB4B6BC"
 PAGE = "Window.Property(kodeck.page)"
 LISTED = "String.IsEmpty(Window.Property(kodeck.empty))"  # a page's message has it to itself
@@ -88,6 +89,25 @@ def state_badges(left, top, max_width, text, size):
     return parts
 
 
+def service_mark(left, top, size, picture, plate=PLATE, when=""):
+    """A service's mark on its round plate: `picture` is the infolabel with its file (kodeck/marks.py)."""
+    shown, drawn = visible("!String.IsEmpty(%s)%s" % (picture, when)), int(round(size * L.MARK_DRAWN))
+    inset = (size - drawn) // 2
+    return [image(left, top, size, size, "kodeck-dot.png", plate, shown),
+            image(left + inset, top + inset, drawn, drawn, "$INFO[%s]" % picture, None, shown)]
+
+
+def channel_picture(left, top):
+    """A channel's picture beside its name, its service's mark at its edge; without one the mark in its place."""
+    picture, mark = "Window.Property(kodeck.avatar)", "Window.Property(kodeck.mark)"
+    size, edge = L.AVATAR, L.on_edge(L.AVATAR, L.AVATAR_MARK)
+    return "\n".join([
+        '<control type="image"><left>%d</left><top>%d</top><width>%d</width><height>%d</height><aspectratio>scale</aspectratio>'
+        '<texture diffuse="kodeck-mask-channel.png" background="true">$INFO[%s]</texture></control>' % (left, top, size, size, picture),
+        *service_mark(left + edge, top + edge, L.AVATAR_MARK, mark, BACKGROUND, " + !String.IsEmpty(%s)" % picture),
+        *service_mark(left, top, size, mark, PLACEHOLDER, " + String.IsEmpty(%s)" % picture)])
+
+
 def ringed(container):
     """Whether a list's selected item has the focus ring. A list's layout asks about the window in front: behind a menu
     or box, no list of Kodeck's window has focus and the window no properties. The one that had it keeps its ring, as the
@@ -106,11 +126,12 @@ def tile(width, height, name, focused, container):
         '<texture border="17" colordiffuse="%s">kodeck-pill.png</texture>%s</control>' % (LIVE, visible("String.IsEqual(ListItem.Property(live),true)")),
         label(14, 14, 86, 34, s(30400), "font_flag", TEXT, "<align>center</align><aligny>center</aligny>"
               + visible("String.IsEqual(ListItem.Property(live),true)")),
-        *state_badges(L.BADGE_INSET, L.BADGE_INSET, width - 2 * L.BADGE_INSET, "ListItem.Property(state)",
+        *state_badges(L.BADGE_INSET, L.BADGE_INSET, L.badge_room(width), "ListItem.Property(state)",
                       "ListItem.Property(statesize)"),
+        *service_mark(width - L.BADGE_INSET - L.MARK, L.BADGE_INSET, L.MARK, "ListItem.Property(mark)"),
         '<control type="image"><left>%d</left><top>%d</top><width>118</width><height>34</height>'
-        '<texture border="17" colordiffuse="D0000000">kodeck-pill.png</texture>%s</control>'
-        % (width - 132, height - 48, visible("!String.IsEmpty(ListItem.Property(length))")),
+        '<texture border="17" colordiffuse="%s">kodeck-pill.png</texture>%s</control>'
+        % (width - 132, height - 48, PLATE, visible("!String.IsEmpty(ListItem.Property(length))")),
         label(width - 132, height - 48, 118, 34, "$INFO[ListItem.Property(length)]", "font_flag", TEXT,
               "<align>center</align><aligny>center</aligny>"),
         '<control type="progress"><left>16</left><top>%d</top><width>%d</width><height>6</height>'
@@ -204,6 +225,8 @@ def channels():
                          '<texture colordiffuse="%s">kodeck-focus-channel.png</texture>%s</control>'
                          % (left - L.RING, 10 - L.RING, size + 2 * L.RING, size + 2 * L.RING, ACCENT,
                             visible(ringed(L.CHANNELS))))
+        edge = L.on_edge(size, L.CHANNEL_MARK)
+        parts += service_mark(left + edge, 10 + edge, L.CHANNEL_MARK, "ListItem.Property(mark)", BACKGROUND)
         layouts.append('<%s width="%d" height="%d">\n%s\n</%s>' % (tag, L.CHANNEL_ITEM[0], L.CHANNEL_ITEM[1],
                                                                "\n".join(parts), tag))
     return ('<control type="panel" id="%d"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
@@ -272,16 +295,20 @@ def value_and_switch(value, switch, value_shown):
 
 def preview(control_id, tile_size, name):
     """A focused tile's preview: a frame (a picture of its own, cut out of its sheet by kodeck/sheets.py) in the
-    tile's rounded shape, and the ring around it; the window says where the tile is."""
+    tile's rounded shape, the tile's mark once more over that, and the ring around it; the window says where the tile
+    is."""
     w, h = tile_size
     return ('<control type="group" id="%d"><left>0</left><top>0</top>%s'
             '<control type="image"><left>%d</left><top>%d</top><width>%d</width><height>%d</height>'
             '<aspectratio>scale</aspectratio><texture diffuse="kodeck-mask-%s.png">$INFO[Window.Property(kodeck.frame)]'
-            '</texture></control>'
+            '</texture></control>%s'
             '<control type="image"><left>0</left><top>0</top><width>%d</width><height>%d</height>'
             '<texture colordiffuse="%s">kodeck-focus-%s.png</texture></control></control>'
             % (control_id, visible("String.IsEqual(Window.Property(kodeck.preview),%d)" % control_id) + at("kodeck.at.tile"),
-               L.RING, L.RING, w, h, name, w + 2 * L.RING, h + 2 * L.RING, ACCENT, name))
+               L.RING, L.RING, w, h, name,
+               "".join(service_mark(L.RING + w - L.BADGE_INSET - L.MARK, L.RING + L.BADGE_INSET, L.MARK,
+                                    "Window.Property(kodeck.framemark)")),
+               w + 2 * L.RING, h + 2 * L.RING, ACCENT, name))
 
 
 def focus_badge():
@@ -291,7 +318,7 @@ def focus_badge():
     parts = ['<control type="image"><left>0</left><top>0</top><width>86</width><height>34</height>'
              '<texture border="17" colordiffuse="%s">kodeck-pill.png</texture>%s</control>' % (LIVE, live),
              label(0, 0, 86, 34, s(30400), "font_flag", TEXT, "<align>center</align><aligny>center</aligny>" + live)]
-    parts += state_badges(0, 0, L.ROW_TILE[0] - 2 * L.BADGE_INSET, "Window.Property(kodeck.focusstate)",
+    parts += state_badges(0, 0, L.badge_room(L.ROW_TILE[0]), "Window.Property(kodeck.focusstate)",
                           "Window.Property(kodeck.focusstatesize)")
     return ('<control type="group"><left>0</left><top>0</top>%s\n%s\n</control>'
             % (visible("!String.IsEmpty(Window.Property(kodeck.focusstate)) | "
@@ -383,8 +410,7 @@ def detail_window():
 <control type="image"><left>560</left><top>0</top><width>1360</width><height>765</height><aspectratio>scale</aspectratio>
 <texture background="true">$INFO[Window.Property(kodeck.picture)]</texture></control>
 %(fade)s
-<control type="image"><left>120</left><top>150</top><width>64</width><height>64</height><aspectratio>scale</aspectratio>
-<texture diffuse="kodeck-mask-channel.png" background="true">$INFO[Window.Property(kodeck.avatar)]</texture></control>
+%(channel_picture)s
 %(channel)s
 %(live)s
 %(live_label)s
@@ -429,6 +455,7 @@ def detail_window():
         # window's tiles, bright ones most) showed faintly through one
         "background": image(0, 0, 1920, 1080, "kodeck-white.png", BACKGROUND) * 2,
         "fade": image(560, 0, 1360, 765, "kodeck-fade.png"),
+        "channel_picture": channel_picture(120, 150),
         "channel": label(204, 150, 900, 64, "$INFO[Window.Property(kodeck.channel)]", "font13", TEXT,
                          "<aligny>center</aligny>"),
         "live": '<control type="image"><left>120</left><top>96</top><width>86</width><height>34</height>'
@@ -573,9 +600,7 @@ def osd_window(theater):
     status = [
         image(0, 0, frame.video[2] if theater else 1920, 320, "kodeck-shade-top.png"),
         image(0, 640, frame.video[2] if theater else 1920, 440, "kodeck-shade-bottom.png"),
-        '<control type="image"><left>%d</left><top>56</top><width>64</width><height>64</height>'
-        '<aspectratio>scale</aspectratio><texture diffuse="kodeck-mask-channel.png" background="true">$INFO[%s]'
-        '</texture></control>' % (frame.x, prop("kodeck.avatar")),
+        channel_picture(frame.x, 56),
         label(frame.x + 84, 56, 900, 64, "$INFO[%s]" % prop("kodeck.channel"), "font13", TEXT,
               "<aligny>center</aligny>"),
         label(frame.x, 136, frame.width - 360, 60, "$INFO[%s]" % prop("kodeck.title"), "font30_title", TEXT),

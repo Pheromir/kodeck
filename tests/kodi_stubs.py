@@ -51,6 +51,7 @@ class State:
         self.dialog = None
         self.windows = []  # those opened, the one in front last
         self.kodi_dialog = 9999  # Kodi's own dialog in front (its power menu, say), 9999 for none
+        self.folder = ""  # what Kodi's own list in front lists
         self.places = {}  # where a list's selected item is on the screen: {(list, "Position", "Column" or "Row"): it}
         self.player = {"time": 0.0, "total": 0.0, "playing": True, "paused": False, "seeks": [], "stops": 0,
                        "subtitles": False}
@@ -459,6 +460,8 @@ def _builtin(command, wait=False):
 def _info_label(label):
     if label == "System.FriendlyName":
         return "LibreELEC"
+    if label == "Container.FolderPath":
+        return state.folder
     if label == "Player.FinishTime":
         return state.player.get("finish", "")
     in_front = next((window for window in reversed(state.windows) if not window.closed.is_set()), None)

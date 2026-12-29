@@ -7,7 +7,8 @@ import xbmcplugin
 
 from . import api, device, gui, items, kodi, link, pickers, playback
 
-BASE = "plugin://%s/" % kodi.ID
+ROOT = "plugin://%s" % kodi.ID
+BASE = ROOT + "/"
 FANART = playback.FANART
 LIVE_COLOR = "FFE5484D"
 PICTURES_WITHIN = 4  # seconds a list waits for pictures it hasn't got yet
@@ -46,11 +47,24 @@ def folder(handle, label, url, icon, plot=None):
     xbmcplugin.addDirectoryItem(handle, url, item, True)
 
 
+def leave_videos():
+    """Has Kodi leave its Videos window, which it opened for Kodeck's list alone. As there is none, it goes to the root of
+    Videos, and that would be what Back leads to from Kodeck's window."""
+    until = time.monotonic() + 2
+    while xbmc.getInfoLabel("Container.FolderPath").startswith(ROOT) and time.monotonic() < until:
+        time.sleep(0.02)  # it is still on its way there
+    xbmc.executebuiltin("Action(Back,videos)", True)
+
+
 def open_window(handle):
     """Kodeck's own window, the device linked first where it has to be. What stands in the way is told in Kodeck's box,
     which leads to the address: without the window there are no settings to change it in."""
+    # by a shortcut or a remote app; from a list of Kodi's, that is what it lists yet, and is there again afterwards
+    straight = xbmc.getInfoLabel("Container.FolderPath").startswith(ROOT)
     # Kodi waits for a listing until this ends: end it first, or its busy dialog sits over the windows
     xbmcplugin.endOfDirectory(handle, succeeded=False)
+    if straight:
+        leave_videos()
     kodi.own_toasts = True
     while True:
         try:

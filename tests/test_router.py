@@ -81,6 +81,29 @@ class Browsing(RouterTest):
         self.assertEqual((self.kodi.ended, self.kodi.directory), ([False], []))
         self.assertEqual(opened[0].token, "tok")
 
+    def test_back_from_kodecks_window_leads_where_the_viewer_came_from(self):
+        """Kodi opens its Videos window for the list a shortcut names. As that is none, it shows the root of Videos, which
+        was behind Kodeck's window then: Back led there."""
+        self.kodi.settings["classic_view"] = "false"
+        opened = []
+        self.addCleanup(setattr, router.gui, "open_window", router.gui.open_window)
+        router.gui.open_window = lambda client: opened.append((self.kodi.folder, list(self.kodi.builtins)))
+        self.addCleanup(setattr, router.xbmcplugin, "endOfDirectory", router.xbmcplugin.endOfDirectory)
+
+        def to_the_root(handle, succeeded=True):
+            if self.kodi.folder.startswith("plugin:"):  # a moment later
+                threading.Timer(0.1, setattr, (self.kodi, "folder", "")).start()
+        router.xbmcplugin.endOfDirectory = to_the_root
+        for folder in ("plugin://plugin.video.kodeck/", "plugin://plugin.video.kodeck"):
+            self.kodi.folder, self.kodi.builtins = folder, []
+            self.run_route("")
+            self.assertEqual(opened.pop(), ("", ["Action(Back,videos)"]), folder)
+        # chosen from a list of Kodi's, that one is there again
+        for folder in ("addons://sources/video", ""):
+            self.kodi.folder, self.kodi.builtins = folder, []
+            self.run_route("")
+            self.assertEqual(opened.pop(), (folder, []), folder)
+
     def test_a_full_page_links_the_next(self):
         self.kodi.settings["page_size"] = "2"
         self.run_route("history", "?login=vexa")

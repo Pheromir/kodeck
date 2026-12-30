@@ -321,7 +321,7 @@ def _tree(path):
 
 
 def chat_drawn(theater, properties):
-    """The chat's lines and its emotes' pictures as the player shows them, from the lines' left and top: each
+    """The chat's lines and the pictures of their emotes and badges as the player shows them, from the lines' left and top: each
     `(left, top, text)` and `(left, top, height, path)`, top to bottom."""
     from kodeck import layout as L
     frame = L.THEATER if theater else L.OVERLAY
@@ -329,7 +329,7 @@ def chat_drawn(theater, properties):
     drawn = Drawn("script-kodeck-%s.xml" % ("theater" if theater else "osd"), dict(properties, **{"kodeck.chat": "1"}))
     texts = {str(value) for key, value in properties.items() if key.startswith("kodeck.chat.line") and value}
     paths = {str(value) for key, value in properties.items()
-             if key.startswith("kodeck.chat.emote") and not key.endswith(".at") and value}
+             if key.startswith(("kodeck.chat.emote", "kodeck.chat.badge")) and not key.endswith(".at") and value}
     return (sorted((label[0] - left, label[1] - top, label[4]) for label in drawn.labels
                    if label[4] in texts and label[3] == L.CHAT_LINE and label[0] == left),
             sorted((image[0] - left, image[1] - top, image[3], image[4]) for image in drawn.images if image[4] in paths))

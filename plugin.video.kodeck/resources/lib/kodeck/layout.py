@@ -118,8 +118,10 @@ CHAT_TOP = 70  # the chat's lines below its panel's top
 CHAT_EM = 22.5  # the chat's font size in pixels, measured in Kodi, for its line breaks
 CHAT_LEFT = 20  # the chat's lines from its panel's left
 CHAT_EMOTE = 28  # an emote's height in the chat's lines
-CHAT_BADGE = 22  # a badge's icon before a name, square
-CHAT_EMOTE_SLOTS = 48  # pictures for the emotes the chat shows at once
+CHAT_EMOTES_A_LINE = 3  # pictures for emotes, a line: real chats' busiest minutes need more once or twice in a hundred looks
+CHAT_BADGE = 22  # a badge before a name, square
+CHAT_BADGE_STEP = 26  # from one badge to the next, and at least as much from the last one to the name
+CHAT_BADGES = 4  # badges a message has places for; Twitch's have three at most
 
 
 # Where the windows put what moves, as window properties that the XML's animations read (see make_skin.slides). The
@@ -149,12 +151,11 @@ def chat_scrolled(top, ring):
             + "".join("b%x" % bit for bit in range(6) if emotes >> bit & 1) + ("z" if emotes >= ring else ""))
 
 
-def chat_emote(x, height, number, ring):
+def chat_emote(x, number, ring):
     """Where an emote is: `x` in line `number`, `r` which of twice `ring` lines that is, `h` where it is one of the
-    first half, which are below the second once that has moved up; `s` a small picture, a badge's."""
+    first half, which are below the second once that has moved up."""
     line = number % (2 * ring)
-    return (spot(x) + "".join("r%x" % bit for bit in range(6) if line >> bit & 1) + ("h" if line < ring else "")
-            + ("s" if height < CHAT_EMOTE else ""))
+    return spot(x) + "".join("r%x" % bit for bit in range(6) if line >> bit & 1) + ("h" if line < ring else "")
 
 
 class Frame:

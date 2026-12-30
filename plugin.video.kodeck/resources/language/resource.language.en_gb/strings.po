@@ -565,7 +565,7 @@ msgid "Emotes in the chat"
 msgstr ""
 
 msgctxt "#30136"
-msgid "Which of the chat's emotes are pictures: Twitch's, YouTube's and Kick's own, and those a channel has on 7TV, BetterTTV and FrankerFaceZ. Their pictures come from those services, which then see this device's address and the channel being watched. None: the chat as text only, the lightest for a weak device."
+msgid "Which of the chat's emotes are pictures: Twitch's, YouTube's and Kick's own, and those a channel has on 7TV, BetterTTV and FrankerFaceZ. Their pictures and the badges' come from those services, which then see this device's address and the channel being watched. None: text only, with Kodeck's own badges, the lightest for a weak device."
 msgstr ""
 
 msgctxt "#30137"

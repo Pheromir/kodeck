@@ -1,8 +1,9 @@
-"""Emotes in the player's chat, as Tapedeck's web app shows them: the platforms' own (Twitch's by their place in a
-message, YouTube's custom emoji and Kick's emotes by name) and, where wanted, the third-party ones a channel has on
-7TV, BetterTTV and FrankerFaceZ (Twitch; 7TV for Kick too), by name. Their pictures are fetched once and kept in a
-folder: GIFs for animated ones, since Kodi plays animated GIFs but neither animated WebP nor APNG, and still pictures
-where animation is off. Nothing here imports Kodi: fetching is handed in."""
+"""Emotes and badges in the player's chat, as Tapedeck's web app shows them: the platforms' own emotes (Twitch's by their
+place in a message, YouTube's custom emoji and Kick's emotes by name) and, where wanted, the third-party ones a channel
+has on 7TV, BetterTTV and FrankerFaceZ (Twitch; 7TV for Kick too), by name; Twitch's badges, and YouTube's for a
+channel's members. Their pictures are fetched once and kept in a folder: GIFs for animated ones, since Kodi plays
+animated GIFs but neither animated WebP nor APNG, and still pictures where animation is off. Nothing here imports Kodi:
+fetching is handed in."""
 
 import json
 import os
@@ -105,6 +106,15 @@ def ffz(answer, animated):
     return emotes
 
 
+def badge_pictures(answer):
+    """The pictures of Twitch's badges by the name a message has for each, as Tapedeck tells them (`{"subscriber/12":
+    {"url": …, "title": …}}`). ValueError for none: the channel isn't on Twitch, or Twitch couldn't be asked just now."""
+    found = {name: Emote(badge["url"]) for name, badge in (answer or {}).items() if badge.get("url")}
+    if not found:
+        raise ValueError("no badges")
+    return found
+
+
 def twitch(emote_id, animated):
     return Emote(TWITCH % (quote(emote_id, safe=""), "default" if animated else "static"))
 
@@ -191,9 +201,10 @@ def forget_old(folder):
 
 
 class Emotes:
-    """A recording's emotes for the player's chat. `fetch_json(url)` and `fetch_bytes(url)` ask the network (and
-    raise for what fails), `folder` keeps the pictures and lists. `named` is ready once `load_sets` ran (`lists`
-    counts that); a picture is ready once `load_pictures` has it (`generation` counts those).
+    """A recording's emotes and badges for the player's chat. `fetch_json(url)` and `fetch_bytes(url)` ask the network,
+    `fetch_badges()` Tapedeck (and raise for what fails), `folder` keeps the pictures and lists. `named` is ready once
+    `load_sets` ran, `twitch_badges` once `load_badges` did (`lists` counts both); a picture is ready once
+    `load_pictures` has it (`generation` counts those, and the ones that failed).
 
     What was fetched once is kept on disk, so that another recording, or Kodi started anew, asks the services only
     for what it hasn't got: a picture for good (its address names its version), a channel's lists for SETS_FOR.
@@ -204,49 +215,67 @@ class Emotes:
     PICTURES = {}  # url: (path, width, height)
     SHARED_LOCK = threading.Lock()
 
-    def __init__(self, entry, which, animated, folder, fetch_json, fetch_bytes, clock=time.time):
+    def __init__(self, entry, which, animated, folder, fetch_json, fetch_bytes, fetch_badges, clock=time.time):
         self.which, self.animated, self.folder = which, animated, folder
-        self.fetch_json, self.fetch_bytes, self.clock = fetch_json, fetch_bytes, clock
-        self.platform = built_in(entry.get("login"))
+        self.fetch_json, self.fetch_bytes, self.fetch_badges, self.clock = fetch_json, fetch_bytes, fetch_badges, clock
+        self.login = entry.get("login") or ""
+        self.platform = built_in(self.login)
         self.user_id = entry.get("user_id")
         self.named = {}
+        self.twitch_badges = None  # "subscriber/12": Emote; None until Tapedeck was asked
         self.ready = {}  # url: (path, width, height)
         self.failed = set()
         self.wanted = []
         self.lock = threading.Lock()
-        self.generation = 0  # counts the pictures that came
+        self.generation = 0  # counts the pictures that came, and those that won't
         self.lists = 0  # counts the times the lists came
 
+    def load_badges(self):
+        """The pictures of Twitch's badges, where the recording's chat has any: the channel's own and those all of Twitch
+        has, which Tapedeck knows."""
+        if self.which == OFF:
+            return
+        self.twitch_badges = self.listed("badges of %s" % self.login, lambda: badge_pictures(self.fetch_badges()))
+        self.count_list()
+
     def load_sets(self):
-        """The third-party emotes of the recording's channel, where wanted: from memory, else from disk, else asked
-        for and kept on both. A list that fails is left out, and asked for again after FAILED_AGAIN."""
+        """The third-party emotes of the recording's channel, where wanted."""
         if self.which != ALL:
             return
         named = {}
         for url, reader in sources(self.platform, self.user_id):
-            key = (url, self.animated)
-            with self.SHARED_LOCK:
-                kept = self.LISTS.get(key)
-            if not self.fresh(kept):
-                kept = self.read_list(key)
-            if not self.fresh(kept):
-                try:
-                    kept = (self.clock(), reader(self.fetch_json(url), self.animated), True)
-                    self.write_list(key, kept)
-                except Exception:  # a service that is down, or no such channel there: its names stay words
-                    kept = (self.clock(), {}, False)
-            with self.SHARED_LOCK:
-                remember(self.LISTS, key, kept, KEEP_LISTS)
-            named.update(kept[1])
+            named.update(self.listed(url, lambda url=url, reader=reader: reader(self.fetch_json(url), self.animated)))
         self.named = named
-        self.lists += 1
+        self.count_list()
+
+    def count_list(self):
+        with self.lock:  # badges and emotes come on two threads
+            self.lists += 1
+
+    def listed(self, name, ask):
+        """The list of that name: from memory, else from disk, else what `ask()` gives, kept on both. One that fails is
+        empty, and asked for again after FAILED_AGAIN."""
+        key = (name, self.animated)
+        with self.SHARED_LOCK:
+            kept = self.LISTS.get(key)
+        if not self.fresh(kept):
+            kept = self.read_list(key)
+        if not self.fresh(kept):
+            try:
+                kept = (self.clock(), ask(), True)
+                self.write_list(key, kept)
+            except Exception:  # a service that is down, or no such channel there: its names stay words
+                kept = (self.clock(), {}, False)
+        with self.SHARED_LOCK:
+            remember(self.LISTS, key, kept, KEEP_LISTS)
+        return kept[1]
 
     def fresh(self, kept):
         return kept is not None and self.clock() - kept[0] < (SETS_FOR if kept[2] else FAILED_AGAIN)
 
     def list_path(self, key):
-        url, animated = key
-        return os.path.join(self.folder, "lists", "%s-%s.json" % (file_name(url), "a" if animated else "s"))
+        name, animated = key
+        return os.path.join(self.folder, "lists", "%s-%s.json" % (file_name(name), "a" if animated else "s"))
 
     def read_list(self, key):
         try:
@@ -270,23 +299,41 @@ class Emotes:
             return [(message.get("text") or "", None)]
         return pieces(message, self.named, self.animated)
 
+    def badges(self, message):
+        """The message's badges, `(name, Emote)`: Twitch's have a picture each, and a YouTube member's comes with the
+        message. None for one without (Kick and Tapedeck's extensions only name theirs), or whose picture failed. Until
+        Tapedeck was asked, each of Twitch's may have one: an Emote without an address."""
+        found = []
+        for badge in (message.get("badges") or "").split(","):
+            name, emote = badge.split("/")[0], None
+            if not name:
+                continue
+            if self.which != OFF and not message.get("src"):
+                emote = Emote("") if self.twitch_badges is None else self.twitch_badges.get(badge)
+            elif self.which != OFF and name == "member":
+                own = message.get("badge")
+                url = own.get("url") if isinstance(own, dict) else None
+                emote = Emote(url) if isinstance(url, str) and url.startswith("http") else None
+            found.append((name, None if emote is not None and emote.url in self.failed else emote))
+        return found
+
     def picture(self, emote):
-        """`(path, width, height)` of an emote's picture once it is here, else None."""
+        """`(path, width, height)` of an emote's or a badge's picture once it is here, else None."""
         return self.ready.get(emote.url)
 
     def want(self, messages):
         """Notes the pictures the messages need that aren't here; whether there are any to fetch."""
         with self.lock:
             for message in messages:
-                for _, emote in self.pieces(message):
-                    if emote is not None and emote.url not in self.ready and emote.url not in self.failed \
-                            and emote.url not in self.wanted:
+                for _, emote in self.pieces(message) + self.badges(message):
+                    if emote is not None and emote.url and emote.url not in self.ready \
+                            and emote.url not in self.failed and emote.url not in self.wanted:
                         self.wanted.append(emote.url)
             return bool(self.wanted)
 
     def load_pictures(self):
-        """Gets the pictures wanted, one after another: one kept from before, else fetched; one that fails stays a
-        word."""
+        """Gets the pictures wanted, one after another, on as many threads as run this: one kept from before, else
+        fetched; an emote whose picture fails stays a word."""
         while True:
             with self.lock:
                 if not self.wanted:
@@ -302,6 +349,7 @@ class Emotes:
             except Exception:
                 with self.lock:
                     self.failed.add(url)
+                    self.generation += 1
 
     def kept_picture(self, url):
         """A picture this Kodi has: in memory, or on disk from before (whose time of use is noted, see tidy)."""

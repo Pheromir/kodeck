@@ -505,15 +505,34 @@ def held_message(frame, prop):
     ])
 
 
-def chat_lines(ring, width):
-    """The chat's lines: `ring` labels, and pictures for their emotes, over the blanks the labels have for them. The
-    player's properties say which is where (kodeck/chatview.py, layout.chat_scrolled and layout.chat_emote)."""
-    line, bits = L.CHAT_LINE, (2 * ring - 1).bit_length()
-    labels = [label(0, i * line, width, line, "$INFO[Window.Property(kodeck.chat.line%d)]" % i, "font10", TEXT,
-                    "<aligny>center</aligny>" + slides("kodeck.chat.at", ("w" + L.DIGITS[i], 0, ring * line)))
+def chat_badges(line):
+    """The places for the badges line number `line` begins with, over the blanks its label has for them. Each is looked
+    at only once the one before it has its picture."""
+    places = ""
+    for n in reversed(range(L.CHAT_BADGES)):
+        name = "Window.Property(kodeck.chat.badge%d.%d)" % (line, n)
+        there = "!String.IsEmpty(%s)" % name
+        if n == 0:
+            there = "!String.IsEmpty(Window.Property(kodeck.chat.line%d)) + %s" % (line, there)
+        places = '<control type="group">%s%s%s</control>' % (visible(there), image(
+            n * L.CHAT_BADGE_STEP, (L.CHAT_LINE - L.CHAT_BADGE) // 2, L.CHAT_BADGE, L.CHAT_BADGE, "$INFO[%s]" % name,
+            extra="<aspectratio>keep</aspectratio>"), places)
+    return places
+
+
+def chat_lines(rows, width):
+    """The chat's lines, `rows` of which are shown: a label more than that, each with its places for badges, and pictures
+    for their emotes, over the blanks the labels have for them. The player's properties say which is where
+    (kodeck/chatview.py, layout.chat_scrolled and layout.chat_emote)."""
+    line, ring = L.CHAT_LINE, rows + 1
+    bits = (2 * ring - 1).bit_length()
+    labels = ['<control type="group"><top>%d</top>%s%s%s</control>'
+              % (i * line, slides("kodeck.chat.at", ("w" + L.DIGITS[i], 0, ring * line)),
+                 label(0, 0, width, line, "$INFO[Window.Property(kodeck.chat.line%d)]" % i, "font10", TEXT,
+                       "<aligny>center</aligny>"), chat_badges(i))
               for i in range(ring)]
     pictures = []
-    for i in range(L.CHAT_EMOTE_SLOTS):
+    for i in range(rows * L.CHAT_EMOTES_A_LINE):
         name, top = "kodeck.chat.emote%d" % i, (line - L.CHAT_EMOTE) // 2
         steps = [("x%x" % bit, 1 << bit, 0) for bit in range(width.bit_length())]
         steps += [("r%x" % bit, 0, line << bit) for bit in range(bits)]
@@ -522,13 +541,9 @@ def chat_lines(ring, width):
             '<control type="group">%s<control type="image"><left>0</left><top>%d</top><width>%d</width><height>%d</height>'
             '<aspectratio align="left">keep</aspectratio><texture>$INFO[Window.Property(%s)]</texture>%s'
             '<animation effect="slide" end="0,%d" time="0" condition="String.Contains(Window.Property(%s.at),h) + '
-            'String.Contains(Window.Property(kodeck.chat.at),z)">Conditional</animation>'
-            # last, as Kodi applies them from the last to the first: a badge is smaller, in the line's middle
-            '<animation effect="zoom" end="%.3f" center="0,%d" time="0" condition="String.Contains(Window.Property(%s.at),s)">'
-            'Conditional</animation></control></control>'
+            'String.Contains(Window.Property(kodeck.chat.at),z)">Conditional</animation></control></control>'
             % (visible("!String.IsEmpty(Window.Property(%s))" % name), top, width, L.CHAT_EMOTE, name,
-               slides(name + ".at", *steps), 2 * ring * line, name, 100.0 * L.CHAT_BADGE / L.CHAT_EMOTE,
-               top + L.CHAT_EMOTE // 2, name))
+               slides(name + ".at", *steps), 2 * ring * line, name))
     return ['<control type="group">%s\n%s\n</control>'
             % (slides("kodeck.chat.at", *[("%s%x" % (part, bit), 0, -(line << bit)) for bit in range(bits)]),
                "\n".join(controls)) for part, controls in (("a", labels), ("b", pictures))]
@@ -547,7 +562,7 @@ def osd_window(theater):
     timeline_height = L.OSD_TIMELINE_HEIGHT
     cx, cy, cw, ch = frame.chat
 
-    lines, emotes = chat_lines(frame.chat_lines + 1, cw - 44)
+    lines, emotes = chat_lines(frame.chat_lines, cw - 44)
     chat = "\n".join([
         '<control type="group"><left>%d</left><top>%d</top>' % (cx, cy),
         "" if theater else visible("String.IsEqual(%s,1)" % prop("kodeck.chat"))

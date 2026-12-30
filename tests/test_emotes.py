@@ -23,6 +23,9 @@ BTTV = {"channelEmotes": [{"id": "c1", "code": "Woweee", "animated": True}],
         "sharedEmotes": [{"id": "s1", "code": "Clap", "animated": False}]}
 FFZ = {"sets": {"3": {"emoticons": [{"name": "LilZ", "width": 28, "height": 28, "urls": {"1": "//cdn.ffz/1", "2": "https://cdn.ffz/2"}}]}}}
 
+BADGES = {"moderator/1": {"url": "https://static-cdn.jtvnw.net/badges/v1/m/2", "title": "Moderator"},
+          "subscriber/12": {"url": "https://static-cdn.jtvnw.net/badges/v1/s/2", "title": "1-Year Subscriber"}}
+
 
 class Lists(unittest.TestCase):
     def test_the_lists_of_a_channel(self):
@@ -108,7 +111,7 @@ class Loading(unittest.TestCase):
         emotes.Emotes.LISTS.clear()
         emotes.Emotes.PICTURES.clear()
 
-    def make(self, which=emotes.ALL, answers=None, pictures=None, entry=None):
+    def make(self, which=emotes.ALL, answers=None, pictures=None, entry=None, badges=None):
         answers = answers if answers is not None else {}
 
         def fetch_json(url):
@@ -122,9 +125,15 @@ class Loading(unittest.TestCase):
             if url not in (pictures or {}):
                 raise OSError("down")
             return pictures[url]
+
+        def fetch_badges():
+            self.asked.append("badges")
+            if badges is None:
+                raise OSError("down")
+            return badges
         entry = entry or {"login": "teosgame", "user_id": "981"}
         return emotes.Emotes(entry, which, True, os.path.join(self.state.temp, "e"),
-                             fetch_json, fetch_bytes, clock=lambda: self.now)
+                             fetch_json, fetch_bytes, fetch_badges, clock=lambda: self.now)
 
     def test_lists_a_channel_has_and_the_ones_that_fail(self):
         found = self.make(answers={"https://7tv.io/v3/users/twitch/981": SEVEN,
@@ -154,7 +163,7 @@ class Loading(unittest.TestCase):
         found.load_pictures()
         path, width, height = found.picture(Emote(url))
         self.assertTrue(path.endswith(".png") and os.path.exists(path))
-        self.assertEqual((width, height, found.generation), (56, 28, 1))
+        self.assertEqual((width, height, found.generation), (56, 28, 2))  # one came, and one won't
         self.assertIsNone(found.picture(Emote(emotes.TWITCH % ("9", "default"))))  # failed: stays a word
         self.assertFalse(found.want(messages))  # nothing to fetch again
         self.assertEqual(self.asked.count(url), 1)
@@ -194,6 +203,60 @@ class Loading(unittest.TestCase):
         self.assertEqual((self.asked, found.named), ([], {}))
         message = {"text": "Clap :wave:", "emoji": {":wave:": "https://demo.example/wave.png"}}
         self.assertEqual([text for text, emote in found.pieces(message) if emote is None and text.strip()], ["Clap"])
+
+    def test_twitchs_badges_have_the_pictures_tapedeck_knows(self):
+        found = self.make(emotes.PLATFORM, badges=BADGES, pictures={BADGES["subscriber/12"]["url"]: PNG})
+        message = {"text": "hi", "badges": "moderator/1,subscriber/12,new-one/1"}
+        # until Tapedeck answered, each may have one: their room is kept, and nothing is fetched
+        self.assertEqual([(name, emote.url) for name, emote in found.badges(message)],
+                         [("moderator", ""), ("subscriber", ""), ("new-one", "")])
+        self.assertFalse(found.want([message]))
+        found.load_badges()
+        self.assertEqual(found.lists, 1)  # the lines are made anew
+        self.assertEqual(found.badges(message), [("moderator", Emote(BADGES["moderator/1"]["url"])),
+                                                 ("subscriber", Emote(BADGES["subscriber/12"]["url"])), ("new-one", None)])
+        self.assertTrue(found.want([message]))
+        found.load_pictures()
+        self.assertEqual(found.picture(Emote(BADGES["subscriber/12"]["url"]))[1:], (56, 28))
+        # one that failed has none any more: Kodeck's own icon stands for it
+        self.assertEqual(found.badges(message)[0], ("moderator", None))
+        self.assertEqual(found.badges({"text": "hi", "badges": ""}), [])
+
+    def test_a_youtube_members_badge_comes_with_the_message(self):
+        found = self.make(emotes.PLATFORM, badges=BADGES, entry={"login": "yt:UC1", "user_id": ""})
+        found.load_badges()
+        own = {"url": "https://yt3.ggpht.com/a=s32-c-k", "title": "Member (1 year)"}
+        self.assertEqual(found.badges({"src": "yt", "badges": "moderator/1,member/1", "badge": own}),
+                         [("moderator", None), ("member", Emote(own["url"]))])
+        # the other services say what a badge is, not how it looks; and Twitch's in the same chat keep theirs
+        self.assertEqual(found.badges({"src": "kick", "badges": "moderator,sub_gifter"}), [("moderator", None), ("sub_gifter", None)])
+        self.assertEqual(found.badges({"badges": "moderator/1"}), [("moderator", Emote(BADGES["moderator/1"]["url"]))])
+        for strange in (None, "x", {}, {"url": None}, {"url": 7}, {"url": "file:///etc"}):
+            self.assertEqual(found.badges({"src": "yt", "badges": "member/1", "badge": strange}), [("member", None)], strange)
+
+    def test_without_pictures_badges_are_kodecks_own(self):
+        found = self.make(emotes.OFF, badges=BADGES)
+        found.load_badges()
+        self.assertEqual((self.asked, found.badges({"badges": "moderator/1"})), ([], [("moderator", None)]))
+
+    def test_a_channels_badges_are_asked_for_as_its_lists_are(self):
+        self.make(badges=BADGES).load_badges()
+        self.forget()
+        again = self.make(badges={})
+        again.load_badges()  # from disk
+        self.assertEqual((self.asked, again.badges({"badges": "moderator/1"})[0][1].url), (["badges"], BADGES["moderator/1"]["url"]))
+        self.now += emotes.SETS_FOR + 1
+        again.load_badges()
+        # none: the channel isn't on Twitch, or Twitch couldn't be asked just now, which the next player asks again
+        self.assertEqual((self.asked, again.badges({"badges": "moderator/1"})), (["badges"] * 2, [("moderator", None)]))
+        again.load_badges()
+        self.assertEqual(len(self.asked), 2)
+        self.now += emotes.FAILED_AGAIN + 1
+        self.make(badges=BADGES).load_badges()
+        self.assertEqual(len(self.asked), 3)
+        other = self.make(entry={"login": "other", "user_id": "5"})
+        other.load_badges()  # another channel's are its own; an older Tapedeck, or one that is down, has none
+        self.assertEqual((len(self.asked), other.badges({"badges": "moderator/1"})), (4, [("moderator", None)]))
 
     def test_a_list_that_failed_is_asked_for_again_later(self):
         self.make().load_sets()

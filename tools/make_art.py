@@ -327,10 +327,19 @@ def badge_check(d, u):
     d.line([(15 * u, 33 * u), (27 * u, 45 * u), (50 * u, 20 * u)], fill=WHITE, width=round(8 * u), joint="curve")
 
 
+def badge_gift(d, u):
+    d.rectangle((14 * u, 32 * u, 50 * u, 52 * u), fill=WHITE)
+    d.rectangle((11 * u, 21 * u, 53 * u, 29 * u), fill=WHITE)
+    for side in (-1, 1):  # the ribbon's two loops, tied in the middle
+        d.line([(32 * u, 20 * u), ((32 + side * 10) * u, 9 * u), ((32 + side * 14) * u, 17 * u), (32 * u, 20 * u)],
+               fill=WHITE, width=round(4 * u), joint="curve")
+
+
 # a badge's icon: its colour (as Twitch's and YouTube's) and its sign
 BADGES = {"broadcaster": ((233, 25, 22), badge_camera), "moderator": ((0, 173, 3), badge_sword),
           "vip": ((224, 5, 185), badge_diamond), "subscriber": ((130, 5, 180), badge_star),
-          "member": ((43, 166, 64), badge_star), "verified": ((145, 70, 255), badge_check)}
+          "member": ((43, 166, 64), badge_star), "verified": ((145, 70, 255), badge_check),
+          "gift": ((124, 58, 237), badge_gift)}
 
 
 def player_art(media):

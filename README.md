@@ -1,6 +1,6 @@
 # Kodeck
 
-Kodeck is a Kodi add-on for [Tapedeck](https://github.com/Mindus1/tapedeck), a server that records live streams from Twitch, YouTube, Kick and, with extensions, other services. It plays what Tapedeck recorded on a TV, for example with LibreELEC.
+Kodeck is a Kodi add-on for [Tapedeck](https://github.com/ferrichrome/tapedeck), a server that records live streams from Twitch, YouTube, Kick and, with extensions, other services. It plays what Tapedeck recorded on a TV, for example with LibreELEC.
 
 - Kodeck has a window of its own, with the pages of Tapedeck's web app in a sidebar.
 - **Home** shows what is recording now, what you were watching and what is new. Running recordings update by themselves.
